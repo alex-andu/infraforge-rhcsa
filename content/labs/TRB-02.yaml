@@ -1,0 +1,119 @@
+id: TRB-02
+title: The web site that worked yesterday
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 40
+summary: A web server fails after a change window with three independent faults - a configuration error, a file permission problem and a firewall change. Diagnose each from evidence and fix it persistently without weakening security.
+story: |
+  After last night's change window, nobody can open the intranet page served by **servera**. The change log only
+  says "httpd performance tuning, file cleanup, firewall review". Users test from **serverb** with
+  `curl http://servera/`.
+objectives: [RUN-07, RUN-09, FS-05, NET-04]
+skills: [logs, systemd, permissions, firewalld]
+commands: [systemctl, journalctl, ss, curl, firewall-cmd, ls]
+prerequisites: [SYS-01]
+learning:
+  - Follow a fixed order of checks from the unit to the client
+  - Use httpd -t and the journal to locate a configuration error
+  - Diagnose a permission problem from the service user's point of view
+  - Verify the fix from the client and make every change persistent
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Intranet web server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Employee workstation }
+setup:
+  - node: servera
+    component: httpd-site
+    with: { content: InfraForge intranet home }
+faults:
+  - { node: servera, component: file-mode, with: { path: /var/www/html/index.html, mode: "0600" } }
+  - { node: servera, component: firewall-service-removed, with: { service: http } }
+  - { node: servera, component: httpd-config-typo }
+tasks:
+  - id: service
+    title: httpd runs again
+    description: '`httpd` on servera must be running and start at boot. Keep the intended tuning (keep-alive enabled with a 5-second timeout).'
+    skills: [systemd, logs]
+    hints:
+      - Start with the unit itself. What does `systemctl status httpd` say, and what is in its journal?
+      - httpd can check its own configuration without starting - and it names the file and line.
+      - "`httpd -t` reports a misspelled directive in /etc/httpd/conf.d/zz-tuning.conf."
+      - "Correct `KeepAliveTimout` to `KeepAliveTimeout`, then `httpd -t && systemctl restart httpd`."
+    checks:
+      - { type: service, node: servera, unit: httpd, active: true, enabled: true }
+      - { type: command, node: servera, run: "httpd -t", label: "The httpd configuration is valid" }
+      - { type: file_contains, node: servera, path: /etc/httpd/conf.d/zz-tuning.conf, pattern: "^\\s*KeepAliveTimeout\\s+5\\s*$", label: "The keep-alive timeout is still configured (5 seconds)" }
+
+  - id: page
+    title: The page is served
+    description: The home page `/var/www/html/index.html` must be served with HTTP 200. Do not grant more access than a web page needs.
+    skills: [permissions]
+    hints:
+      - Request the page on servera itself. 403 means httpd found the file but may not read it.
+      - httpd's worker processes do not run as root. Which user do they run as, and what can that user read?
+      - "`namei -l /var/www/html/index.html` or `ls -l` - look at the file's mode."
+      - "`chmod 644 /var/www/html/index.html` (readable by others, writable only by the owner)."
+    checks:
+      - { type: http, node: servera, url: "http://localhost/", status: 200, body_regex: intranet home }
+      - { type: mode, node: servera, path: /var/www/html/index.html, mode: "644" }
+
+  - id: reachable
+    title: Reachable from the workstation
+    description: '`curl http://servera/` from **serverb** must return the home page, with firewalld running on servera.'
+    skills: [firewalld]
+    hints:
+      - A test on servera itself does not pass through its firewall. Test from serverb.
+      - "`firewall-cmd --list-all` on servera: is web traffic allowed in the active zone?"
+      - "`firewall-cmd --permanent --add-service=http` and `firewall-cmd --reload`."
+    checks:
+      - { type: http, url: "http://servera/", from: serverb, status: 200, body_regex: intranet home }
+      - { type: firewall_running, node: servera }
+      - { type: firewall_service, node: servera, service: http }
+      - { type: selinux_mode, node: servera, runtime: enforcing, label: "SELinux is still enforcing" }
+diagnosis:
+  symptom: "`curl http://servera/` from serverb fails, and on servera itself httpd is not running."
+  causes:
+    - httpd fails to start because its configuration is invalid
+    - The page is not readable by the user httpd runs as
+    - The page has a wrong SELinux type
+    - The firewall does not allow HTTP
+    - Name resolution of servera fails on serverb
+  inspect:
+    - { run: "systemctl status httpd; journalctl -u httpd -b --no-pager | tail", look_for: "`Syntax error on line 3 of /etc/httpd/conf.d/zz-tuning.conf` and `Invalid command 'KeepAliveTimout'`" }
+    - { run: "httpd -t", look_for: "the same syntax error, without starting the service" }
+    - { run: "curl -I http://localhost/; namei -l /var/www/html/index.html; ls -Z /var/www/html/index.html", look_for: "`403 Forbidden`, mode `-rw-------` root root, and a correct `httpd_sys_content_t` type" }
+    - { run: "firewall-cmd --list-all", look_for: "`services:` without http" }
+    - { run: "getent hosts servera   # on serverb", look_for: "servera resolves - name resolution is fine" }
+  evidence: |
+    The journal shows httpd exiting with a syntax error in zz-tuning.conf line 3 (`KeepAliveTimout`). Once it starts,
+    `curl localhost` returns 403; the file is mode 600 owned by root, while httpd workers run as `apache`; its SELinux
+    type is correct. From serverb the request times out: the active zone no longer lists the http service.
+  root_cause: |
+    Three independent changes: a misspelled directive in a new configuration file, an over-zealous `chmod 600` on
+    the page during "file cleanup", and removal of the http service from the firewall during "firewall review".
+  fix: |
+    ```bash
+    sed -i 's/KeepAliveTimout/KeepAliveTimeout/' /etc/httpd/conf.d/zz-tuning.conf
+    httpd -t && systemctl enable --now httpd && systemctl restart httpd
+    chmod 644 /var/www/html/index.html
+    firewall-cmd --permanent --add-service=http
+    firewall-cmd --reload
+    ```
+  verify: |
+    `curl http://servera/` from serverb returns the page; `systemctl is-enabled httpd` → enabled;
+    `firewall-cmd --permanent --list-services` includes http; then **Check with reboot**.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  systemctl status httpd ; httpd -t                    # line 3 of zz-tuning.conf: KeepAliveTimout
+  sed -i 's/KeepAliveTimout/KeepAliveTimeout/' /etc/httpd/conf.d/zz-tuning.conf
+  httpd -t && systemctl enable --now httpd && systemctl restart httpd
+  curl -I http://localhost/                            # 403
+  namei -l /var/www/html/index.html                    # -rw------- root root
+  chmod 644 /var/www/html/index.html
+  firewall-cmd --list-all                              # no http
+  firewall-cmd --permanent --add-service=http ; firewall-cmd --reload
+  ```
+  Never "fix" this with `chmod 777`, `setenforce 0` or by stopping firewalld.
+tags: [troubleshooting, httpd, permissions, firewalld, journal]

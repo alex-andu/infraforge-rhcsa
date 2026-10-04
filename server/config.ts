@@ -61,6 +61,8 @@ export const ConfigSchema = z.object({
     ssh_key_file: z.string().default('lab_ed25519'),
     networks: z.record(z.string(), NetworkConfig).default({}),
     repo_base_url: z.url().optional(),
+    /** Lab VMs can reach the internet (needed by Flatpak labs that use Flathub). */
+    internet: z.boolean().default(false),
     max_instances: z.number().int().positive().default(3),
     default_expiry_minutes: z.number().int().positive().default(180),
     ready_timeout_seconds: z.number().int().positive().default(600),
@@ -68,7 +70,7 @@ export const ConfigSchema = z.object({
     reset_strategy: z.enum(['snapshot', 'recreate']).default('snapshot'),
     /** Capacity guard: refuse new labs if the node's free memory would drop below this. */
     memory_reserve_mib: z.number().int().nonnegative().default(4096),
-  }).strict().default({ admin_user: 'infraforge', ssh_key_file: 'lab_ed25519', networks: {}, max_instances: 3, default_expiry_minutes: 180, ready_timeout_seconds: 600, reboot_timeout_seconds: 420, reset_strategy: 'snapshot', memory_reserve_mib: 4096 }),
+  }).strict().default({ admin_user: 'infraforge', ssh_key_file: 'lab_ed25519', networks: {}, internet: false, max_instances: 3, default_expiry_minutes: 180, ready_timeout_seconds: 600, reboot_timeout_seconds: 420, reset_strategy: 'snapshot', memory_reserve_mib: 4096 }),
 }).strict();
 export type TConfig = z.infer<typeof ConfigSchema>;
 

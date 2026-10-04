@@ -1,0 +1,94 @@
+id: PROC-01
+title: Runaway processes and priorities
+version: 1
+mode: assisted
+level: foundation
+minutes: 30
+summary: Find the process that saturates the CPU and end it, clean up every process of a departed user, change the niceness of a running process, and start a batch job with a low priority.
+story: |
+  Monitoring on **servera** shows a CPU at 100 % and complaints about slow responses. A user who left last week still
+  has processes running, an indexing job competes with interactive work, and a nightly batch job must be started so
+  that it never gets in anyone's way.
+objectives: [RUN-04, RUN-05]
+skills: [processes]
+commands: [ps, top, pgrep, kill, nice]
+learning:
+  - Identify the heaviest process and its owner with ps or top
+  - End processes by name and by user with the right signal
+  - Change the niceness of a running process and start one with a chosen niceness
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Shared application server }
+setup:
+  - component: background-process
+    with: { name: reportgen, source: /usr/bin/sha1sum, arg: /dev/zero, user: maria }
+  - component: background-process
+    with: { name: idle-task, user: guest, count: 3 }
+  - component: background-process
+    with: { name: indexer, user: root }
+  - component: background-process
+    with: { name: batchjob, count: 0 }
+tasks:
+  - id: hog
+    title: The CPU hog
+    description: |
+      One process is using almost all of a CPU. Write the **user name of its owner** (only the name) into
+      `/root/hog-owner.txt`, then terminate every instance of that program. Do not delete the program file.
+    skills: [processes]
+    hints:
+      - Sort the process list by CPU use; the top entry is the culprit. Note both its name and its owner.
+      - "`top` and press `P`, or `ps -eo pid,user,%cpu,comm --sort=-%cpu | head`."
+      - "`echo OWNER > /root/hog-owner.txt`, then `kill PID` (or `pkill -x NAME`). Confirm with `pgrep -a NAME`."
+      - "`ps -eo user,comm --sort=-%cpu | sed -n 2p` shows `maria reportgen`; then `echo maria > /root/hog-owner.txt; pkill -x reportgen`."
+    checks:
+      - { type: file_contains, path: /root/hog-owner.txt, pattern: "^maria$" }
+      - { type: command, run: "pgrep -x reportgen", expect_exit: 1, label: "No reportgen process is running" }
+      - { type: path_exists, path: /usr/local/bin/reportgen, kind: file, label: "The program file was left in place" }
+
+  - id: guest
+    title: Leftover processes
+    description: Terminate **all** processes that belong to the user `guest`. The account itself must remain.
+    skills: [processes]
+    hints:
+      - You need to select processes by owner rather than by name or PID.
+      - "`pgrep -u guest -l` shows what will be affected."
+      - "`pkill -u guest` sends SIGTERM to all of them; check again with `pgrep -u guest`."
+    checks:
+      - { type: command, run: "pgrep -u guest", expect_exit: 1, label: "guest has no running processes" }
+      - { type: user_exists, user: guest }
+
+  - id: renice
+    title: Slow down the indexer
+    description: The running `indexer` process must keep running but with a **niceness of 10**. Do not restart it.
+    skills: [processes]
+    hints:
+      - Changing the scheduling priority of a running process is called renicing.
+      - "Find the PID with `pgrep -x indexer`."
+      - "`renice -n 10 -p PID`, then `ps -o pid,ni,comm -p PID`."
+    checks:
+      - { type: command, run: "ps -o ni= -C indexer", stdout_regex: "^\\s*10\\s*$", label: "indexer runs with niceness 10" }
+
+  - id: batchjob
+    title: Start the batch job politely
+    description: |
+      As root, start `/usr/local/bin/batchjob 7200` in the background with a **niceness of 15**, so that it keeps
+      running while you continue to work (and after you close the terminal).
+    skills: [processes]
+    hints:
+      - The niceness must be set when the program starts.
+      - "`nice -n VALUE command &` starts a command in the background with a niceness."
+      - "`nohup nice -n 15 /usr/local/bin/batchjob 7200 &` also survives closing the terminal. Verify with `ps -o ni,args -C batchjob`."
+    checks:
+      - { type: command, run: "ps -o ni= -C batchjob", stdout_regex: "^\\s*15\\s*$", label: "batchjob runs with niceness 15" }
+grading: { reboot: false, pass_score: 80 }
+solution: |
+  ```bash
+  ps -eo pid,user,%cpu,comm --sort=-%cpu | head -3     # reportgen, owned by maria
+  echo maria > /root/hog-owner.txt
+  pkill -x reportgen
+  pkill -u guest ; pgrep -u guest || echo none
+  renice -n 10 -p "$(pgrep -x indexer)"
+  nohup nice -n 15 /usr/local/bin/batchjob 7200 >/dev/null 2>&1 &
+  ps -o pid,ni,comm -C indexer,batchjob
+  ```
+tags: [processes, ps, top, kill, pkill, nice, renice]

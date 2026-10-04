@@ -1,0 +1,83 @@
+lesson: documentation
+questions:
+  - id: doc-01
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-11]
+    skills: [documentation]
+    stem: You need the meaning of the fields in /etc/passwd. Which command shows it?
+    options:
+      - { id: a, text: "`man passwd`", why: "Opens section 1, the passwd command." }
+      - { id: b, text: "`man 5 passwd`", correct: true, why: "Section 5 documents file formats." }
+      - { id: c, text: "`man 8 passwd`", why: "There is no administrative passwd page in section 8." }
+      - { id: d, text: "`passwd --help`", why: "Describes the command's options." }
+    explanation: Section 5 = file formats and configuration files.
+
+  - id: doc-02
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-11]
+    skills: [documentation]
+    stem: "`man -k partition` answers \"nothing appropriate\" on a freshly installed system, although parted is installed. What do you do?"
+    options:
+      - { id: a, text: "Install the man-pages package.", why: "Pages exist; the index is missing." }
+      - { id: b, text: "Run `mandb` as root, then search again.", correct: true, why: "man -k searches the index mandb builds." }
+      - { id: c, text: "Use `info -k`.", why: "Does not fix the index." }
+      - { id: d, text: "Reboot.", why: "The index is rebuilt by a daily timer, not at boot." }
+    explanation: man -k / apropos depends on the mandb index.
+
+  - id: doc-03
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-11]
+    skills: [documentation]
+    stem: Search the manual page descriptions for the keyword `firewall`.
+    answers: ['man -k firewall', 'apropos firewall']
+    example: man -k firewall
+    explanation: "`man -k` and `apropos` are equivalent."
+
+  - id: doc-04
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-11]
+    skills: [documentation]
+    stem: Inside a man page, how do you jump to the examples section quickly?
+    options:
+      - { id: a, text: "Press E", why: "Not a less command." }
+      - { id: b, text: "Type `/^EXAMPLES` and press Enter", correct: true, why: "Search anchored to the start of the line." }
+      - { id: c, text: "Run `man --examples`", why: "No such option." }
+      - { id: d, text: "Press Tab", why: "That is for info links." }
+    explanation: man uses less; `/` searches, `n` repeats.
+
+  - id: doc-05
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-11]
+    skills: [documentation]
+    stem: Where would you look for a commented example sudoers file shipped with the sudo package?
+    options:
+      - { id: a, text: "/etc/sudoers.d/examples", why: "Not shipped there." }
+      - { id: b, text: "/usr/share/doc/sudo/", correct: true, why: "Packages put examples under /usr/share/doc/PACKAGE." }
+      - { id: c, text: "/var/lib/sudo", why: "Runtime state." }
+      - { id: d, text: "man 5 sudo-examples", why: "No such page." }
+    explanation: "`rpm -qd sudo` lists the package's documentation files."
+
+  - id: doc-06
+    type: order
+    kind: order
+    level: foundation
+    objectives: [TOOLS-11]
+    skills: [documentation]
+    stem: Order the steps for finding the right syntax when you do not remember a command's name.
+    items:
+      - "man -k KEYWORD (run mandb first if it finds nothing)"
+      - "Pick the page and section from the results"
+      - "Open it: man SECTION NAME"
+      - "Search /^EXAMPLES and adapt an example"
+      - "Verify the result with the subsystem's own tool"
+    explanation: Search, open, jump to examples, adapt, verify.

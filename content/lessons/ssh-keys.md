@@ -1,7 +1,7 @@
 ---
 id: ssh-keys
 title: SSH keys, sshd configuration and secure file transfer
-module: ssh
+module: networking
 minutes: 45
 level: intermediate
 summary: Log in to remote systems with key pairs instead of passwords, configure sshd safely through drop-ins, and copy files between systems with scp, sftp and rsync.

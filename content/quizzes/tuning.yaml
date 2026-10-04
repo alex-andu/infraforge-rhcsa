@@ -1,0 +1,66 @@
+lesson: tuning
+questions:
+  - id: tu-01
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-06]
+    skills: [tuning]
+    stem: Show the profile that tuned recommends for this system.
+    answers: ['tuned-adm recommend']
+    example: tuned-adm recommend
+    explanation: The recommendation depends on hardware and virtualisation.
+
+  - id: tu-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-06]
+    skills: [tuning]
+    stem: Make throughput-performance the active tuning profile.
+    answers: ['tuned-adm profile throughput-performance']
+    example: tuned-adm profile throughput-performance
+    explanation: The choice is saved in /etc/tuned/active_profile.
+
+  - id: tu-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-06]
+    skills: [tuning]
+    stem: You ran `tuned-adm profile virtual-guest` and `tuned-adm active` confirmed it. After a reboot no profile is applied. What is the most likely cause?
+    options:
+      - { id: a, text: "The profile does not exist.", why: "It was applied successfully before." }
+      - { id: b, text: "tuned.service is not enabled.", correct: true, why: "Nothing applies the saved profile at boot." }
+      - { id: c, text: "SELinux blocks tuned.", why: "Possible in theory, but the service state is the first thing to check." }
+      - { id: d, text: "The profile must also be written to /etc/sysctl.conf.", why: "tuned applies its own settings." }
+    explanation: "`systemctl enable --now tuned` is part of every tuning task."
+
+  - id: tu-04
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-06]
+    skills: [tuning]
+    stem: Where should a custom tuned profile named `dbserver` be created?
+    options:
+      - { id: a, text: "/usr/lib/tuned/dbserver/tuned.conf", why: "That directory belongs to the package." }
+      - { id: b, text: "/etc/tuned/dbserver/tuned.conf", correct: true, why: "Local profiles live under /etc/tuned (or /etc/tuned/profiles on newer releases)." }
+      - { id: c, text: "/etc/sysctl.d/dbserver.conf", why: "That is a sysctl file, not a profile." }
+      - { id: d, text: "/var/lib/tuned/dbserver", why: "Not a profile location." }
+    explanation: "A custom profile can start with `include=throughput-performance` and override single values."
+
+  - id: tu-05
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [RUN-06]
+    skills: [tuning]
+    select: 2
+    stem: Which commands confirm that the requested profile is really in effect?
+    options:
+      - { id: a, text: "`tuned-adm active` without a daemon error", correct: true, why: "Shows the profile the running daemon applies." }
+      - { id: b, text: "`tuned-adm verify`", correct: true, why: "Compares the current settings with the profile." }
+      - { id: c, text: "`tuned-adm list`", why: "Lists profiles; the last line repeats the active name only." }
+      - { id: d, text: "`tuned-adm recommend`", why: "Shows a suggestion, not the current state." }
+    explanation: The saved name alone is not proof; the daemon must be running and the settings must match.

@@ -1,0 +1,86 @@
+lesson: dnf-repositories
+questions:
+  - id: dn-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SW-01]
+    skills: [dnf]
+    stem: What must the `baseurl` of a repository point to?
+    options:
+      - { id: a, text: "The directory that contains the repodata/ directory.", correct: true, why: "dnf reads repodata/repomd.xml from there." }
+      - { id: b, text: "Any web page that links to RPM files.", why: "dnf needs metadata, not an index page." }
+      - { id: c, text: "The GPG key.", why: "That is gpgkey." }
+      - { id: d, text: "The parent of BaseOS and AppStream for both repositories.", why: "Each repository has its own baseurl." }
+    explanation: Test with `dnf repolist` right after writing the file.
+
+  - id: dn-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SW-02]
+    skills: [dnf]
+    stem: Find which package provides the command `semanage` (it is not installed).
+    answers: ["dnf (provides|whatprovides) '?(\\*/|\\*|/usr/sbin/|/usr/bin/|\\*/s?bin/)?semanage'?"]
+    example: dnf provides '*/semanage'
+    explanation: "`rpm -qf` only works for files of installed packages."
+
+  - id: dn-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [DEPLOY-05]
+    skills: [dnf]
+    stem: You have /root/app-2.1-1.el10.x86_64.rpm, which needs a library from AppStream. Which command installs it correctly?
+    options:
+      - { id: a, text: "`rpm -ivh /root/app-2.1-1.el10.x86_64.rpm`", why: "rpm does not fetch dependencies, so it fails." }
+      - { id: b, text: "`dnf install /root/app-2.1-1.el10.x86_64.rpm`", correct: true, why: "dnf installs the file and resolves dependencies from enabled repositories." }
+      - { id: c, text: "`dnf download /root/app-2.1-1.el10.x86_64.rpm`", why: "download fetches packages; it does not install." }
+      - { id: d, text: "`cp /root/app*.rpm /etc/yum.repos.d/`", why: "That directory holds .repo definitions." }
+    explanation: "`dnf info app` will then show `From repo : @commandline`."
+
+  - id: dn-04
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [SW-01]
+    skills: [dnf]
+    select: 3
+    stem: Which keys belong in a repository section that checks signatures?
+    options:
+      - { id: a, text: "`baseurl=`", correct: true, why: "Where the repository is." }
+      - { id: b, text: "`gpgcheck=1`", correct: true, why: "Turns signature checking on." }
+      - { id: c, text: "`gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release`", correct: true, why: "The key to check against." }
+      - { id: d, text: "`password=`", why: "Never store credentials in repository files for these labs." }
+    explanation: Plus `[id]`, `name=` and `enabled=1`.
+
+  - id: dn-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SW-02]
+    skills: [dnf]
+    stem: Show the configuration files that belong to the installed package chrony.
+    answers: ['rpm -qc chrony', 'rpm -q -c chrony', 'rpm --query --configfiles chrony']
+    example: rpm -qc chrony
+    explanation: "`-qd` lists documentation, `-ql` all files."
+
+  - id: dn-06
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SW-01]
+    skills: [dnf]
+    context: |
+      ```console
+      # dnf install -y zsh
+      Errors during downloading metadata for repository 'lab-baseos':
+        - Curl error (6): Couldn't resolve host name for http://repo.lab.exmaple.com/rhel10/BaseOS/repodata/repomd.xml
+      ```
+    stem: What is wrong?
+    options:
+      - { id: a, text: "The zsh package does not exist.", why: "dnf did not get as far as looking for packages." }
+      - { id: b, text: "The host name in baseurl is misspelled.", correct: true, why: "exmaple.com does not resolve." }
+      - { id: c, text: "gpgcheck is on.", why: "Signature checks come after download." }
+      - { id: d, text: "The system is not registered.", why: "Lab repositories do not need registration." }
+    explanation: Fix the baseurl, then `dnf clean all; dnf repolist`.

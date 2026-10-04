@@ -6,128 +6,123 @@ course:
   exam: EX200
   summary: Hands-on preparation for the Red Hat Certified System Administrator exam on Red Hat Enterprise Linux 10, with real lab machines, state-based grading and practical mock exams.
 modules:
-  - id: tools
+  - id: fundamentals
     number: 1
+    title: RHEL 10 fundamentals
+    summary: What RHEL is, the file system hierarchy, the shell and its syntax, switching users, editing files and the documentation available offline on every system.
+    lessons: [rhel-overview, shell-basics, documentation]
+    track: [TOOL-01, DOC-01]
+
+  - id: tools
+    number: 2
     title: Essential tools
-    summary: The shell, files and links, redirection, grep, archives and the documentation that is available offline on every RHEL system.
-    lessons:
-      - { id: shell-basics, title: "The shell, commands and switching users", planned: true, objectives: [TOOLS-01, TOOLS-05, TOOLS-07], skills: [shell-basics] }
-      - { id: files-and-links, title: "Files, directories, hard and soft links", planned: true, objectives: [TOOLS-08, TOOLS-09], skills: [files] }
-      - { id: redirection-grep, title: "Redirection, pipes and grep", planned: true, objectives: [TOOLS-02, TOOLS-03], skills: [redirection, grep-regex] }
-      - { id: archives, title: "tar, gzip and bzip2", planned: true, objectives: [TOOLS-06], skills: [archives] }
-      - { id: documentation, title: "man, info and /usr/share/doc", planned: true, objectives: [TOOLS-11], skills: [documentation] }
-    track: []
+    summary: Files, directories and links, redirection and pipes, grep and regular expressions, text processing, find, and archives.
+    lessons: [files-and-links, redirection-grep, text-processing, archives]
+    track: [TOOL-01, TOOL-02, TOOL-03]
 
   - id: users
-    number: 2
+    number: 3
     title: Users, groups and privileged access
     summary: Local accounts, primary and supplementary groups, passwords and aging, and delegating root with sudo.
     lessons: [users-groups, passwords-sudo]
     track: [USR-01]
 
   - id: permissions
-    number: 3
+    number: 4
     title: Permissions and default permissions
     summary: Ownership, ugo/rwx, the special bits, umask, and a method for diagnosing permission problems.
     lessons: [permissions]
     track: [PERM-01]
 
-  - id: software
-    number: 4
-    title: Software management
-    summary: RPM repositories, DNF, local packages and Flatpak.
-    lessons:
-      - { id: dnf-repositories, title: "Repositories and packages with DNF", planned: true, objectives: [SW-01, SW-02, DEPLOY-05], skills: [dnf] }
-      - { id: flatpak, title: "Flatpak remotes and applications", planned: true, objectives: [SW-03, SW-04], skills: [flatpak] }
-    track: []
-
   - id: services
     number: 5
-    title: Services, processes and logs
-    summary: systemd units and targets, the journal, processes and priorities, and tuning profiles.
+    title: Running systems
+    summary: Processes and signals, systemd units and targets, tuning profiles, scheduled tasks and time synchronisation.
     lessons:
+      - processes
       - systemd-services
-      - { id: logs-journal, title: "Logs and a persistent journal", planned: true, objectives: [RUN-07, RUN-08], skills: [logs] }
-      - { id: processes, title: "Processes, signals and priorities", planned: true, objectives: [RUN-04, RUN-05], skills: [processes] }
-      - { id: tuning, title: "Tuning profiles with tuned", planned: true, objectives: [RUN-06], skills: [tuning] }
-    track: [SYS-01]
+      - tuning
+      - scheduling
+      - time-sync
+    track: [PROC-01, SYS-01, TUNE-01, SCHED-01, TIME-01]
 
-  - id: scheduling
+  - id: software
     number: 6
-    title: Scheduling and time
-    summary: at, cron and systemd timers; chrony as a time client.
+    title: Software management
+    summary: RPM packages, DNF and repositories, local packages, and Flatpak remotes and applications.
     lessons:
-      - { id: scheduling, title: "at, cron and systemd timers", planned: true, objectives: [DEPLOY-01], skills: [scheduling] }
-      - { id: time-sync, title: "Time synchronisation with chrony", planned: true, objectives: [DEPLOY-04], skills: [time] }
-    track: []
+      - dnf-repositories
+      - flatpak
+    track: [SW-01, SW-02]
 
   - id: networking
     number: 7
-    title: Networking
-    summary: NetworkManager profiles, static IPv4 and IPv6, host names and name resolution.
-    lessons: [networkmanager]
-    track: [NET-01]
-
-  - id: ssh
-    number: 8
-    title: SSH and secure file transfer
-    summary: Key-based authentication, sshd configuration and copying files between systems.
-    lessons: [ssh-keys]
-    track: [SSH-01]
+    title: Networking and SSH
+    summary: NetworkManager profiles, static IPv4 and IPv6, host names and name resolution, key-based SSH and secure file transfer.
+    lessons: [networkmanager, ssh-keys]
+    track: [NET-01, SSH-01]
 
   - id: firewall
-    number: 9
+    number: 8
     title: firewalld
     summary: Zones, services and ports, runtime and permanent configuration.
     lessons: [firewalld]
     track: [FW-01]
 
   - id: selinux
-    number: 10
+    number: 9
     title: SELinux
     summary: Modes, contexts, file-context rules, port labels, booleans and troubleshooting denials without ever disabling SELinux.
     lessons:
       - selinux-fundamentals
       - selinux-troubleshooting
-      - { id: selinux-policy-modules, title: "Custom policy modules with audit2allow", planned: true, beyond: true, objectives: [SEC-05], skills: [selinux] }
-    track: [SEL-01, SEL-TRB-01]
+      - selinux-policy-modules
+    track: [SEL-01, SEL-TRB-01, SEL-02]
 
   - id: storage
-    number: 11
+    number: 10
     title: Partitions, file systems and swap
     summary: GPT partitioning, XFS, ext4 and VFAT, persistent mounts by UUID or label, and swap.
     lessons: [partitions-filesystems, persistent-mounts-swap]
     track: [STG-01, STG-05]
 
   - id: lvm
-    number: 12
+    number: 11
     title: Logical Volume Manager
     summary: Physical volumes, volume groups and logical volumes - create, extend and add swap without downtime.
     lessons:
       - lvm
-      - { id: lvm-snapshots, title: "LVM snapshots and thin provisioning", planned: true, beyond: true, objectives: [STOR-04], skills: [lvm] }
-    track: [LVM-01, LVM-02]
+      - lvm-snapshots
+    track: [LVM-01, LVM-02, LVM-03]
 
   - id: network-storage
-    number: 13
-    title: Network file systems
+    number: 12
+    title: NFS and autofs
     summary: Mounting NFS exports manually and at boot, and on-demand mounts with autofs.
     lessons: [nfs-autofs]
     track: [NFS-01, AUTOFS-01]
 
-  - id: boot
-    number: 14
-    title: Boot, targets and recovery
-    summary: Rebooting cleanly, boot targets, emergency and rescue mode, interrupting the boot, and the boot loader.
-    lessons:
-      - boot-troubleshooting
-      - { id: bootloader, title: "Kernel arguments and the boot loader", planned: true, objectives: [DEPLOY-06], skills: [boot] }
-    track: [TRB-01]
-
   - id: scripting
-    number: 15
+    number: 13
     title: Shell scripting
-    summary: Conditions, loops, arguments and command output in Bash scripts.
+    summary: Scripts that take arguments, test conditions, loop over input and use command output - practical automation for administrators.
+    lessons: [scripting-basics, scripting-automation]
+    track: [SCRIPT-01, SCRIPT-02]
+
+  - id: troubleshooting
+    number: 14
+    title: Logs, boot and troubleshooting
+    summary: A systematic diagnostic method, reading logs and the journal, the boot process, recovery from boot failures, and the boot loader.
     lessons:
-      - { id: scripting-basics, title: "Writing Bash scripts", planned: true, objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04], skills: [shell-scripting] }
-    track: []
+      - troubleshooting-method
+      - logs-journal
+      - boot-troubleshooting
+      - bootloader
+    track: [LOG-01, TRB-02, TRB-01, BOOT-02]
+
+  - id: exam-prep
+    number: 15
+    title: Exam preparation
+    summary: How to read and prioritise tasks, verify quickly, protect persistence, use local documentation and manage time on a practical exam.
+    lessons: [exam-strategy]
+    track: [INT-01]

@@ -1,0 +1,81 @@
+lesson: logs-journal
+questions:
+  - id: lj-01
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-07]
+    skills: [logs]
+    stem: Show the journal messages of the sshd unit from the current boot only.
+    answers: ['journalctl -u sshd(\.service)? -b( 0)?', 'journalctl -b( 0)? -u sshd(\.service)?', 'journalctl -bu sshd(\.service)?']
+    example: journalctl -u sshd -b
+    explanation: "`-b -1` would show the previous boot - if the journal is persistent."
+
+  - id: lj-02
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-07]
+    skills: [logs]
+    stem: Which messages does `journalctl -p warning` show?
+    options:
+      - { id: a, text: "Only warning messages.", why: "A single priority includes everything more severe." }
+      - { id: b, text: "warning, err, crit, alert and emerg.", correct: true, why: "The given priority and all more severe ones." }
+      - { id: c, text: "warning, notice, info and debug.", why: "That is the less severe direction." }
+      - { id: d, text: "Messages from the kernel only.", why: "That is -k." }
+    explanation: "Use a range such as `-p warning..warning` for exactly one level."
+
+  - id: lj-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-08]
+    skills: [logs]
+    stem: "/etc/systemd/journald.conf has `#Storage=auto` (commented) and /var/log/journal does not exist. What happens to the journal at reboot?"
+    options:
+      - { id: a, text: "It is kept in /var/log/journal.", why: "auto only persists if that directory exists." }
+      - { id: b, text: "It is lost - it lives in /run/log/journal.", correct: true, why: "auto without the directory means volatile." }
+      - { id: c, text: "It is copied into /var/log/messages.", why: "rsyslog writes text files, but the journal itself is lost." }
+      - { id: d, text: "journald refuses to start.", why: "Volatile storage is the normal default." }
+    explanation: Create /var/log/journal or set Storage=persistent, then restart systemd-journald.
+
+  - id: lj-04
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [RUN-07]
+    skills: [logs]
+    select: 2
+    stem: Where do you look for a failed SSH login of user maria?
+    options:
+      - { id: a, text: "/var/log/secure", correct: true, why: "authpriv messages, including sshd authentication." }
+      - { id: b, text: "journalctl -u sshd", correct: true, why: "The same messages in the journal." }
+      - { id: c, text: "/var/log/cron", why: "Only cron activity." }
+      - { id: d, text: "/var/log/audit/audit.log only", why: "auditd records some events, but sshd's messages are in secure and the journal." }
+    explanation: Authentication goes to the authpriv facility, routed to /var/log/secure.
+
+  - id: lj-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-07]
+    skills: [logs]
+    stem: Write the message "backup done" to the system log with the identifier backup.
+    answers: ["logger -t backup ['\"]?backup done['\"]?", "logger ['\"]?backup done['\"]? -t backup", "logger --tag backup ['\"]?backup done['\"]?"]
+    example: logger -t backup "backup done"
+    explanation: "Find it again with `journalctl -t backup`."
+
+  - id: lj-06
+    type: order
+    kind: order
+    level: foundation
+    objectives: [RUN-08]
+    skills: [logs]
+    stem: Order the steps to make the journal persistent and prove it.
+    items:
+      - "Set Storage=persistent in a journald.conf drop-in (or mkdir /var/log/journal)"
+      - "systemctl restart systemd-journald"
+      - "ls /var/log/journal/<machine-id>/ shows system.journal"
+      - "Reboot"
+      - "journalctl --list-boots shows the previous boot"
+    explanation: Configure, restart, check files, reboot, check boots.

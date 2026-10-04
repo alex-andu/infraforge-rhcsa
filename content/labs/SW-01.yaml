@@ -1,0 +1,100 @@
+id: SW-01
+title: Repositories and packages
+version: 1
+mode: assisted
+level: foundation
+minutes: 35
+summary: Configure the lab BaseOS and AppStream mirrors with signature checking, install a package from a repository, install another from a downloaded RPM file, and remove an unwanted package.
+story: |
+  **servera** was installed from minimal media and has no repositories configured. The team's mirror serves BaseOS at
+  `{{lab.baseos_url}}` and AppStream at `{{lab.appstream_url}}`. Configure them, then deliver the software the
+  application owners asked for.
+objectives: [SW-01, SW-02, DEPLOY-05]
+skills: [dnf]
+commands: [dnf, rpm]
+learning:
+  - Write repository definitions with GPG checking and confirm them with dnf repolist
+  - Install and remove packages and query the RPM database
+  - Download an RPM file and install it from the local file system
+requires: [repo]
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server }
+tasks:
+  - id: repos
+    title: Configure the mirrors
+    description: |
+      Configure two repositories on servera, both enabled and with GPG signature checking **on**, using the key
+      `/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release`:
+
+      - BaseOS: `{{lab.baseos_url}}`
+      - AppStream: `{{lab.appstream_url}}`
+    skills: [dnf]
+    hints:
+      - Repository definitions are INI sections in a file ending in `.repo` under /etc/yum.repos.d/.
+      - "Each section needs an id in brackets, `name=`, `baseurl=`, `enabled=1`, `gpgcheck=1` and `gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release`."
+      - "Write `/etc/yum.repos.d/lab.repo` with sections `[lab-baseos]` and `[lab-appstream]`, then run `dnf repolist`."
+    checks:
+      - { type: repo, baseurl: "{{lab.baseos_url}}", enabled: true, gpgcheck: true }
+      - { type: repo, baseurl: "{{lab.appstream_url}}", enabled: true, gpgcheck: true }
+      - { type: command, run: "dnf -q makecache", label: "dnf reads the metadata of every enabled repository without errors" }
+
+  - id: install
+    title: Install zsh
+    description: Install the package `zsh`.
+    skills: [dnf]
+    hints:
+      - Packages are installed from the configured repositories with dependency resolution.
+      - "`dnf install -y zsh`, then `rpm -q zsh`."
+    checks:
+      - { type: package, name: zsh, installed: true }
+
+  - id: local-rpm
+    title: Side-load vsftpd
+    description: |
+      The application owners want to keep the exact package file they install. Download the `vsftpd` RPM into the
+      directory `/root/rpms` (without installing it), then install vsftpd **from that local file**.
+    skills: [dnf]
+    hints:
+      - dnf can download a package file instead of installing it, and can install a package from a path.
+      - "`dnf download --destdir /root/rpms vsftpd`"
+      - "`dnf install -y /root/rpms/vsftpd-*.rpm` - dnf still resolves dependencies from the repositories."
+    checks:
+      - { type: command, run: "ls /root/rpms/vsftpd-*.rpm", label: "The vsftpd RPM file is in /root/rpms" }
+      - { type: package, name: vsftpd, installed: true }
+      - { type: command, run: "dnf -q repoquery --installed --qf '%{from_repo}\\n' vsftpd", stdout_regex: "commandline", label: "vsftpd was installed from the local file (@commandline)" }
+
+  - id: remove
+    title: Remove tree
+    description: The package `tree` was installed by mistake on this server. Remove it.
+    skills: [dnf]
+    hints:
+      - "`dnf remove -y tree`, then `rpm -q tree`."
+    checks:
+      - { type: package, name: tree, installed: false }
+grading: { reboot: false, pass_score: 80 }
+solution: |
+  ```bash
+  cat > /etc/yum.repos.d/lab.repo <<'REPO'
+  [lab-baseos]
+  name=Lab BaseOS
+  baseurl={{lab.baseos_url}}
+  enabled=1
+  gpgcheck=1
+  gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+
+  [lab-appstream]
+  name=Lab AppStream
+  baseurl={{lab.appstream_url}}
+  enabled=1
+  gpgcheck=1
+  gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+  REPO
+  dnf repolist
+  dnf install -y zsh
+  dnf download --destdir /root/rpms vsftpd
+  dnf install -y /root/rpms/vsftpd-*.rpm
+  dnf remove -y tree
+  rpm -q zsh vsftpd tree
+  ```
+tags: [dnf, rpm, repositories, gpg, packages]

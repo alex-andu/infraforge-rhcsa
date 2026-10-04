@@ -1,0 +1,134 @@
+id: SCRIPT-02
+title: Administration scripts from a specification
+version: 1
+mode: independent
+level: intermediate
+minutes: 50
+summary: Without hints, write an idempotent account loader, a disk-usage reporter with input validation and a dated backup script, run the loader, and schedule the backup with cron.
+story: |
+  Three new colleagues start on **servera** next week and the team wants less manual work. You are handed three
+  short specifications. Each script is called by other tooling, so names, output and exit codes must match exactly.
+objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04, DEPLOY-01]
+skills: [shell-scripting, scheduling]
+commands: [bash, test, date, df, tar, crontab, useradd]
+prerequisites: [SCRIPT-01]
+learning:
+  - Read a file line by line and act only where the state differs
+  - Validate numeric input and process command output
+  - Build dated file names with date and schedule the script with cron
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Operations server }
+setup:
+  - component: file-content
+    with:
+      path: /root/newhires.txt
+      content: |
+        # new hires, one login per line
+        ana
+
+        bogdan
+        carmen
+  - component: local-users
+    with: { users: "bogdan" }
+tasks:
+  - id: mkaccounts
+    title: Account loader
+    description: |
+      Create `/usr/local/bin/mkaccounts`, which takes one argument, a file with one login name per line:
+
+      - Blank lines and lines starting with `#` are ignored.
+      - For each name that does not exist yet, create the user with a home directory and the shell `/bin/bash`, and print `created NAME`.
+      - For each name that already exists, change nothing and print `exists NAME`.
+      - If the argument is missing, print a usage message to standard error and exit with status 2. If the file cannot be read, exit with status 1.
+
+      Then **run it** with `/root/newhires.txt`.
+    skills: [shell-scripting]
+    checks:
+      - { type: user_exists, user: ana, shell: /bin/bash, home: /home/ana }
+      - { type: user_exists, user: carmen, shell: /bin/bash, home: /home/carmen }
+      - { type: path_exists, path: /home/carmen, kind: dir }
+      - type: script
+        path: /usr/local/bin/mkaccounts
+        label: "mkaccounts is idempotent and validates its argument"
+        runs:
+          - { args: [/root/newhires.txt], expect_exit: 0, stdout_equals: "exists ana\nexists bogdan\nexists carmen" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+          - { args: [/root/no-such-list.txt], expect_exit: 1, stdout_equals: "" }
+
+  - id: diskuse
+    title: Disk-usage reporter
+    description: |
+      Create `/usr/local/bin/diskuse`, which takes one argument, a whole-number percentage THRESHOLD. It prints the
+      mount point of every file system whose use is **at least** THRESHOLD percent, one per line (in the order `df`
+      lists them), and exits with status 1 if it printed anything, 0 if not. If the argument is missing or is not a
+      whole number, it prints a message to standard error and exits with status 2.
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/diskuse
+        label: "diskuse reports mount points over the threshold and validates input"
+        runs:
+          - { args: ["0"], expect_exit: 1, stdout_regex: "^/$" }
+          - { args: ["101"], expect_exit: 0, stdout_equals: "" }
+          - { args: ["eighty"], expect_exit: 2, stdout_equals: "" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+
+  - id: backup-etc
+    title: Dated backup, scheduled nightly
+    description: |
+      Create `/usr/local/bin/backup-etc`. Each run creates the gzip-compressed archive
+      `/var/backups/etc-YYYY-MM-DD.tar.gz` (today's date) of the `/etc` directory, stored with relative paths
+      (`etc/...`), creating `/var/backups` if necessary, and prints the full path of the archive on standard output.
+
+      Schedule it in **root's crontab** to run every day at **02:30**.
+    skills: [shell-scripting, scheduling, archives]
+    checks:
+      - type: script
+        path: /usr/local/bin/backup-etc
+        label: "backup-etc creates today's archive and prints its path"
+        runs:
+          - { expect_exit: 0, stdout_regex: "^/var/backups/etc-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.tar\\.gz$" }
+      - { type: command, run: "tar -tzf /var/backups/etc-$(date +%F).tar.gz | grep -qx etc/hosts", label: "Today's archive is gzip-compressed and holds etc/hosts" }
+      - { type: cron, user: root, pattern: "^30\\s+2\\s+\\*\\s+\\*\\s+\\*\\s+(/usr/bin/bash\\s+|/bin/bash\\s+)?/usr/local/bin/backup-etc(\\s|$)" }
+grading: { reboot: false, pass_score: 80 }
+solution: |
+  ```bash
+  cat > /usr/local/bin/mkaccounts <<'EOF'
+  #!/bin/bash
+  [ "$#" -eq 1 ] || { echo "Usage: mkaccounts FILE" >&2; exit 2; }
+  [ -r "$1" ] || { echo "cannot read $1" >&2; exit 1; }
+  while read -r name; do
+      [ -z "$name" ] && continue
+      case "$name" in \#*) continue ;; esac
+      if id "$name" &>/dev/null; then echo "exists $name"
+      else useradd -m -s /bin/bash "$name" && echo "created $name"
+      fi
+  done < "$1"
+  exit 0
+  EOF
+
+  cat > /usr/local/bin/diskuse <<'EOF'
+  #!/bin/bash
+  case "$1" in ''|*[!0-9]*) echo "Usage: diskuse THRESHOLD (whole number)" >&2; exit 2 ;; esac
+  hits=$(df --output=pcent,target | tail -n +2 | while read -r pct mnt; do
+      [ "${pct%\%}" -ge "$1" ] && echo "$mnt"
+  done)
+  [ -n "$hits" ] || exit 0
+  echo "$hits"
+  exit 1
+  EOF
+
+  cat > /usr/local/bin/backup-etc <<'EOF'
+  #!/bin/bash
+  file=/var/backups/etc-$(date +%F).tar.gz
+  mkdir -p /var/backups
+  tar -czf "$file" -C / etc 2>/dev/null || { echo "backup failed" >&2; exit 1; }
+  echo "$file"
+  EOF
+
+  chmod 755 /usr/local/bin/mkaccounts /usr/local/bin/diskuse /usr/local/bin/backup-etc
+  mkaccounts /root/newhires.txt
+  (crontab -l 2>/dev/null; echo '30 2 * * * /usr/local/bin/backup-etc') | crontab -
+  ```
+tags: [bash, scripting, idempotence, df, date, cron, tar]

@@ -35,7 +35,8 @@ other storage. In addition, the platform itself:
 ## Lab isolation
 
 - Put lab VMs on an isolated bridge or VLAN with no route to production networks or the internet. Learners are
-  root; assume anything reachable from the lab network will be probed.
+  root; assume anything reachable from the lab network will be probed. If you enable `lab.internet` for the Flatpak
+  labs, allow only outbound HTTPS (ideally only to Flathub) and keep production networks unreachable.
 - The InfraForge server needs SSH to the lab network; the lab network does **not** need to reach the server.
   Firewall that direction off where you can.
 - Each environment belongs to one user. API calls and terminal connections for an environment are refused for any

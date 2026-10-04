@@ -1,0 +1,182 @@
+id: TOOL-01
+title: Organise project files, links and a configuration file
+version: 1
+mode: guided
+level: foundation
+minutes: 30
+summary: Create a project directory tree, copy and move files with the right attributes, create a hard and a symbolic link, repair a dangling link, write a small file and remove a temporary tree - and verify each step.
+story: |
+  The project team on **servera** dumped their files in /root/inbox. Organise them under /srv/projects so the
+  documentation, the "current plan" shortcut and the release link all work, and clean up the temporary data the
+  last build left behind.
+objectives: [TOOLS-01, TOOLS-07, TOOLS-08, TOOLS-09]
+skills: [shell-basics, files]
+commands: [mkdir, cp, mv, rm, ln, vim, ls, stat]
+learning:
+  - Create nested directories in one command and verify them
+  - Copy a file preserving its timestamps and move (rename) another
+  - Tell hard links from symbolic links by inode number and stored target
+  - Repair a symbolic link whose relative target does not resolve
+  - Create a text file with exact content and delete a directory tree safely
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Project server }
+setup:
+  - component: file-content
+    with: { path: /root/inbox/plan.txt, content: "Project Alpha plan\nMilestone 1: requirements\nMilestone 2: prototype", mode: "0640" }
+  - component: file-content
+    with: { path: /root/inbox/old-notes.txt, content: "Beta kickoff notes\nOwner: operations" }
+  - component: file-content
+    with: { path: /srv/projects/build-tmp/cache/obj1.tmp, content: "temporary build object" }
+  - component: symlink
+    with: { path: /srv/projects/latest, target: alpha }
+tasks:
+  - id: tree
+    title: Create the project directories
+    description: Create the directories `/srv/projects/alpha/docs` and `/srv/projects/beta`.
+    skills: [files]
+    steps:
+      - title: Create both trees with one command
+        explain: |
+          `-p` creates every missing parent directory and does not fail when a directory already exists.
+          Brace expansion (`{alpha/docs,beta}`) is done by the shell, so mkdir receives two finished paths.
+        command: mkdir -p /srv/projects/{alpha/docs,beta}
+      - title: Verify
+        explain: '`ls -ld` lists the directories themselves instead of their contents.'
+        command: ls -ld /srv/projects/alpha/docs /srv/projects/beta
+        expected: |
+          drwxr-xr-x. 2 root root 6 Oct  4 10:20 /srv/projects/alpha/docs
+          drwxr-xr-x. 2 root root 6 Oct  4 10:20 /srv/projects/beta
+    checks:
+      - { type: path_exists, path: /srv/projects/alpha/docs, kind: dir }
+      - { type: path_exists, path: /srv/projects/beta, kind: dir }
+
+  - id: copy-plan
+    title: Copy the plan, keeping its attributes
+    description: Copy `/root/inbox/plan.txt` to `/srv/projects/alpha/docs/plan.txt`, preserving its mode and modification time. The original stays in the inbox.
+    skills: [files]
+    steps:
+      - title: Look at the source
+        command: ls -l /root/inbox/plan.txt
+        expected: -rw-r-----. 1 root root 66 Oct  4 09:58 /root/inbox/plan.txt
+      - title: Copy with -p
+        explain: Without `-p` the copy would get a new timestamp and a mode derived from the umask.
+        command: cp -p /root/inbox/plan.txt /srv/projects/alpha/docs/plan.txt
+      - title: Compare
+        explain: '`stat -c` prints chosen fields: octal mode and modification time (seconds since 1970).'
+        command: stat -c '%a %Y %n' /root/inbox/plan.txt /srv/projects/alpha/docs/plan.txt
+        expected: |
+          640 1791108000 /root/inbox/plan.txt
+          640 1791108000 /srv/projects/alpha/docs/plan.txt
+    checks:
+      - { type: file_contains, path: /srv/projects/alpha/docs/plan.txt, pattern: "Milestone 2: prototype", fixed: true }
+      - { type: mode, path: /srv/projects/alpha/docs/plan.txt, mode: "640" }
+      - { type: command, run: '[ "$(stat -c %Y /root/inbox/plan.txt)" = "$(stat -c %Y /srv/projects/alpha/docs/plan.txt)" ]', label: The copy kept the original modification time }
+      - { type: path_exists, path: /root/inbox/plan.txt, kind: file }
+
+  - id: move-notes
+    title: Move the beta notes
+    description: Move `/root/inbox/old-notes.txt` to `/srv/projects/beta/notes.txt`. Nothing named old-notes.txt may remain in the inbox.
+    skills: [files]
+    steps:
+      - title: Move and rename in one step
+        explain: '`mv` renames when source and destination are on the same file system, and copies-then-deletes otherwise.'
+        command: mv /root/inbox/old-notes.txt /srv/projects/beta/notes.txt
+      - title: Verify both sides
+        command: ls /root/inbox; cat /srv/projects/beta/notes.txt
+        expected: |
+          plan.txt
+          Beta kickoff notes
+          Owner: operations
+    checks:
+      - { type: path_absent, path: /root/inbox/old-notes.txt }
+      - { type: file_contains, path: /srv/projects/beta/notes.txt, pattern: Beta kickoff notes, fixed: true }
+
+  - id: links
+    title: Hard link and symbolic links
+    description: |
+      - `/srv/projects/plan-current.txt` must be a **hard link** to `/srv/projects/alpha/docs/plan.txt`.
+      - The existing link `/srv/projects/latest` does not resolve. Make it a symbolic link to `/srv/projects/alpha/docs` (absolute target).
+    skills: [files]
+    steps:
+      - title: Create the hard link
+        explain: A hard link is a second name for the same inode. Both paths are on the same file system, so it is allowed.
+        command: ln /srv/projects/alpha/docs/plan.txt /srv/projects/plan-current.txt
+      - title: Prove it is the same inode
+        explain: Same inode number in the first column, link count 2.
+        command: ls -li /srv/projects/alpha/docs/plan.txt /srv/projects/plan-current.txt
+        expected: |
+          50331778 -rw-r-----. 2 root root 66 Oct  4 09:58 /srv/projects/alpha/docs/plan.txt
+          50331778 -rw-r-----. 2 root root 66 Oct  4 09:58 /srv/projects/plan-current.txt
+      - title: Inspect the broken link
+        explain: The stored target `alpha` is relative to /srv/projects and points at the directory, not at docs. `readlink` shows what is stored.
+        command: readlink /srv/projects/latest
+        expected: alpha
+      - title: Replace it with an absolute target
+        explain: '`-f` replaces the existing link, `-n` treats the old link as a file instead of following it into the directory.'
+        command: ln -sfn /srv/projects/alpha/docs /srv/projects/latest
+      - title: Verify
+        command: readlink /srv/projects/latest; ls /srv/projects/latest/
+        expected: |
+          /srv/projects/alpha/docs
+          plan.txt
+    checks:
+      - { type: hardlink, path: /srv/projects/plan-current.txt, other: /srv/projects/alpha/docs/plan.txt }
+      - { type: symlink, path: /srv/projects/latest, target: /srv/projects/alpha/docs }
+
+  - id: readme
+    title: Write the README
+    description: |
+      Create `/srv/projects/alpha/README` containing exactly these two lines:
+      ```
+      Project: alpha
+      Contact: ops@lab.example.com
+      ```
+    skills: [shell-basics]
+    steps:
+      - title: Write the file with vim
+        explain: '`i` enters insert mode, type both lines, Esc returns to normal mode, `:wq` writes and quits. (A here-document - `cat > file <<''EOF''` - is an equally good method.)'
+        command: vim /srv/projects/alpha/README
+      - title: Read it back
+        explain: '`cat -A` marks every line end with `$`, which reveals trailing spaces.'
+        command: cat -A /srv/projects/alpha/README
+        expected: |
+          Project: alpha$
+          Contact: ops@lab.example.com$
+    checks:
+      - { type: file_contains, path: /srv/projects/alpha/README, pattern: '^Project: alpha$' }
+      - { type: file_contains, path: /srv/projects/alpha/README, pattern: '^Contact: ops@lab\.example\.com$' }
+      - { type: command, run: '[ "$(grep -c . /srv/projects/alpha/README)" -eq 2 ]', label: The README has exactly two non-empty lines }
+
+  - id: cleanup
+    title: Remove the temporary build tree
+    description: Delete `/srv/projects/build-tmp` with everything inside it. Nothing else under /srv/projects may be removed.
+    skills: [files]
+    steps:
+      - title: Look before deleting
+        explain: Check exactly what will go. A typo or a stray space in a recursive delete is not recoverable.
+        command: find /srv/projects/build-tmp
+        expected: |
+          /srv/projects/build-tmp
+          /srv/projects/build-tmp/cache
+          /srv/projects/build-tmp/cache/obj1.tmp
+      - title: Delete the tree
+        command: rm -r /srv/projects/build-tmp
+      - title: Verify
+        command: ls /srv/projects
+        expected: alpha  beta  latest  plan-current.txt
+    checks:
+      - { type: path_absent, path: /srv/projects/build-tmp }
+      - { type: path_exists, path: /srv/projects/alpha/docs/plan.txt, kind: file }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  mkdir -p /srv/projects/{alpha/docs,beta}
+  cp -p /root/inbox/plan.txt /srv/projects/alpha/docs/plan.txt
+  mv /root/inbox/old-notes.txt /srv/projects/beta/notes.txt
+  ln /srv/projects/alpha/docs/plan.txt /srv/projects/plan-current.txt
+  ln -sfn /srv/projects/alpha/docs /srv/projects/latest
+  printf '%s\n' 'Project: alpha' 'Contact: ops@lab.example.com' > /srv/projects/alpha/README
+  rm -r /srv/projects/build-tmp
+  ```
+tags: [files, links, mkdir, cp, mv, ln, vim]

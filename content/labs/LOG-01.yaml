@@ -1,0 +1,90 @@
+id: LOG-01
+title: Evidence from the logs, and a journal that remembers
+version: 1
+mode: assisted
+level: foundation
+minutes: 30
+summary: Extract an application's error messages from the journal, route its syslog facility to a dedicated file with rsyslog, and make the journal persistent so that earlier boots can be examined.
+story: |
+  The payroll application on **servera** logs through syslog with the identifier `payroll` and the facility
+  `local5`. Last night's run had problems, but nobody can investigate older incidents because the journal is lost at
+  every reboot. Collect the evidence now, before anything else, and fix logging for the future.
+objectives: [RUN-07, RUN-08]
+skills: [logs]
+commands: [journalctl, logger, systemctl]
+learning:
+  - Filter the journal by identifier and priority and print only message text
+  - Add an rsyslog rule for a facility and test it with logger
+  - Make the journal persistent and verify where it is written
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Payroll server }
+setup:
+  - component: log-messages
+    with:
+      tag: payroll
+      facility: local5
+      lines: |
+        info payroll run 2026-10 started
+        info loaded 412 employee records
+        warning employee 1187 has no bank account, skipped
+        err cannot open /srv/payroll/exports/2026-10.csv: Permission denied
+        info retrying export in 30 seconds
+        err export failed after 3 attempts
+        notice payroll run finished with errors
+        crit ledger checksum mismatch, totals not posted
+tasks:
+  - id: errors
+    title: Collect the payroll errors
+    description: |
+      Save every journal message with the identifier `payroll` whose priority is **err or more severe** into
+      `/root/payroll-errors.txt` - **only the message text**, one message per line, in the order they were logged.
+    skills: [logs]
+    hints:
+      - The journal can filter by identifier (syslog tag) and by priority at the same time.
+      - "`-t` selects the identifier and `-p err` selects err and everything more severe."
+      - "An output format prints only the message text: `-o cat`. Add `--no-pager` when redirecting."
+      - "`journalctl -t payroll -p err -o cat --no-pager > /root/payroll-errors.txt`"
+    checks:
+      - { type: output_file, path: /root/payroll-errors.txt, reference: "journalctl -t payroll -p err -o cat --no-pager", sort: false, persistent: false }
+      - { type: file_contains, path: /root/payroll-errors.txt, pattern: "ledger checksum mismatch", fixed: true, label: "The critical message is included" }
+      - { type: file_contains, path: /root/payroll-errors.txt, pattern: "loaded 412", fixed: true, negate: true, label: "Informational messages are not included" }
+
+  - id: rsyslog
+    title: A log file for payroll
+    description: |
+      Configure rsyslog so that all messages of facility **local5** with priority **info or higher** are also
+      written to `/var/log/payroll.log`. The rule must survive a reboot.
+    skills: [logs]
+    hints:
+      - rsyslog reads extra rules from files in /etc/rsyslog.d/; a rule is `facility.priority  destination`.
+      - "Create `/etc/rsyslog.d/payroll.conf` with one line, then restart rsyslog."
+      - "`echo 'local5.info /var/log/payroll.log' > /etc/rsyslog.d/payroll.conf; systemctl restart rsyslog; logger -p local5.info test; tail /var/log/payroll.log`"
+    checks:
+      - { type: command, run: "m=grader-$RANDOM-$$; logger -p local5.info \"$m\"; sleep 2; grep -q \"$m\" /var/log/payroll.log", label: "A new local5.info message lands in /var/log/payroll.log" }
+      - { type: command, run: "m=grader-dbg-$RANDOM; logger -p local5.debug \"$m\"; sleep 2; ! grep -q \"$m\" /var/log/payroll.log", label: "local5.debug messages are not written there" }
+      - { type: service, unit: rsyslog, active: true, enabled: true }
+
+  - id: persistent
+    title: Keep the journal across reboots
+    description: Make the systemd journal persistent, so that messages from previous boots remain available.
+    skills: [logs]
+    hints:
+      - journald keeps the journal in memory unless it is told (or finds a directory) to store it on disk.
+      - "`Storage=` in a `[Journal]` section of `/etc/systemd/journald.conf` or a drop-in in `/etc/systemd/journald.conf.d/`."
+      - "Set `Storage=persistent` (or create `/var/log/journal`), then `systemctl restart systemd-journald` and check `ls /var/log/journal/`."
+    checks:
+      - { type: journal_persistent }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  journalctl -t payroll -p err -o cat --no-pager > /root/payroll-errors.txt
+  echo 'local5.info /var/log/payroll.log' > /etc/rsyslog.d/payroll.conf
+  systemctl restart rsyslog
+  logger -t payroll -p local5.info "rsyslog rule test" ; tail -1 /var/log/payroll.log
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\n' > /etc/systemd/journald.conf.d/persistent.conf
+  systemctl restart systemd-journald
+  ls /var/log/journal/$(cat /etc/machine-id)/
+  ```
+tags: [journalctl, rsyslog, logger, persistent-journal, logs]

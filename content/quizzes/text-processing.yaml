@@ -1,0 +1,98 @@
+lesson: text-processing
+questions:
+  - id: tp-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-02]
+    skills: [redirection]
+    stem: Why is `uniq` almost always preceded by `sort`?
+    options:
+      - { id: a, text: "uniq only reads sorted files.", why: "It reads anything." }
+      - { id: b, text: "uniq only removes adjacent duplicate lines.", correct: true, why: "Sorting puts duplicates next to each other." }
+      - { id: c, text: "sort adds counts.", why: "That is uniq -c." }
+      - { id: d, text: "For speed only.", why: "It is about correctness." }
+    explanation: "`sort | uniq -c | sort -rn` builds a frequency table."
+
+  - id: tp-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-02]
+    skills: [redirection]
+    stem: Print only the user names (first field) from /etc/passwd.
+    answers: ['cut -d: -f1 /etc/passwd', "cut -d ':' -f1 /etc/passwd", 'cut -d : -f1 /etc/passwd', 'cut -f1 -d: /etc/passwd', "awk -F: '\\{print \\$1\\}' /etc/passwd"]
+    example: "cut -d: -f1 /etc/passwd"
+    explanation: "`-d` sets the delimiter, `-f` the field list."
+
+  - id: tp-03
+    type: single
+    kind: output
+    level: foundation
+    objectives: [TOOLS-02]
+    skills: [redirection]
+    context: |
+      ```console
+      $ printf '9\n10\n100\n' | sort
+      ```
+    stem: What is the output order?
+    options:
+      - { id: a, text: "9, 10, 100", why: "That needs sort -n." }
+      - { id: b, text: "10, 100, 9", correct: true, why: "Alphabetical: '1' sorts before '9'." }
+      - { id: c, text: "100, 10, 9", why: "No." }
+      - { id: d, text: "Unchanged", why: "sort reorders." }
+    explanation: Use `sort -n` for numbers and `sort -h` for sizes like 2M, 1G.
+
+  - id: tp-04
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: Find all regular files under /home owned by user maria (hide error messages).
+    answers: ['find /home -type f -user maria 2>/dev/null', 'find /home -user maria -type f 2>/dev/null', 'find /home -type f -user maria 2> /dev/null', 'find /home -user maria -type f 2> /dev/null']
+    example: find /home -type f -user maria 2>/dev/null
+    explanation: Tests are ANDed; 2>/dev/null hides permission noise.
+
+  - id: tp-05
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: Copy every file owned by user `jdoe` anywhere on the system into /root/jdoe-files, keeping attributes. Which command is right?
+    options:
+      - { id: a, text: "`cp -p $(find / -user jdoe) /root/jdoe-files`", why: "Breaks on spaces and includes directories." }
+      - { id: b, text: "`find / -type f -user jdoe -exec cp -p {} /root/jdoe-files/ \\; 2>/dev/null`", correct: true, why: "Files only, one cp per match, attributes kept." }
+      - { id: c, text: "`find / -user jdoe | cp /root/jdoe-files`", why: "cp does not read names from stdin." }
+      - { id: d, text: "`locate -u jdoe > /root/jdoe-files`", why: "Writes names, not copies." }
+    explanation: Create the directory first, then compare counts afterwards.
+
+  - id: tp-06
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: "What does `find /etc -mtime -1` select?"
+    options:
+      - { id: a, text: "Files modified more than 1 day ago.", why: "That is +1." }
+      - { id: b, text: "Files modified less than 1 day ago.", correct: true, why: "-N = less than N days." }
+      - { id: c, text: "Files modified exactly 1 minute ago.", why: "Minutes are -mmin." }
+      - { id: d, text: "Files with permission 1.", why: "That is -perm." }
+    explanation: "`-mtime -N` newer than N days, `+N` older; `-mmin` works in minutes."
+
+  - id: tp-07
+    type: order
+    kind: order
+    level: foundation
+    objectives: [TOOLS-02]
+    skills: [redirection]
+    stem: Order the pipeline that lists login shells with their counts, most common first.
+    items:
+      - "getent passwd"
+      - "cut -d: -f7"
+      - "sort"
+      - "uniq -c"
+      - "sort -rn"
+    explanation: Extract, group, count, order.

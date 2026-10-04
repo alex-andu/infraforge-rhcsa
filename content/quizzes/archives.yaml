@@ -1,0 +1,85 @@
+lesson: archives
+questions:
+  - id: ar-01
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-06]
+    skills: [archives]
+    stem: Create a bzip2-compressed tar archive /root/etc.tar.bz2 of the /etc directory.
+    answers: ['tar -?cjf /root/etc.tar.bz2 /etc/?', 'tar -?jcf /root/etc.tar.bz2 /etc/?', 'tar -?cvjf /root/etc.tar.bz2 /etc/?', 'tar -?cjvf /root/etc.tar.bz2 /etc/?', 'tar -?jcvf /root/etc.tar.bz2 /etc/?', 'tar --bzip2 -cf /root/etc.tar.bz2 /etc/?', 'tar -c -j -f /root/etc.tar.bz2 /etc/?']
+    example: tar -cjf /root/etc.tar.bz2 /etc
+    explanation: "`-c` create, `-j` bzip2, `-f` file name (last before the name)."
+
+  - id: ar-02
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-06]
+    skills: [archives]
+    stem: Which tar option selects gzip compression when creating an archive?
+    options:
+      - { id: a, text: "-j", why: "bzip2." }
+      - { id: b, text: "-z", correct: true, why: "gzip." }
+      - { id: c, text: "-J", why: "xz." }
+      - { id: d, text: "-g", why: "Incremental listing file." }
+    explanation: z gzip, j bzip2, J xz.
+
+  - id: ar-03
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-06]
+    skills: [archives]
+    stem: You created an archive with `tar -czf /root/etc.tgz /etc` and extract it in /tmp with `tar -xf /root/etc.tgz`. Where are the files?
+    options:
+      - { id: a, text: "In /etc, overwriting the live configuration.", why: "The leading / was stripped." }
+      - { id: b, text: "In /tmp/etc.", correct: true, why: "Extraction is relative to the current directory." }
+      - { id: c, text: "In /root/etc.", why: "The archive's location does not matter." }
+      - { id: d, text: "Nowhere; -z is needed to extract.", why: "Compression is detected automatically." }
+    explanation: Use `-C DIR` to choose the destination explicitly.
+
+  - id: ar-04
+    type: single
+    kind: output
+    level: foundation
+    objectives: [TOOLS-06]
+    skills: [archives]
+    context: |
+      ```console
+      $ file /root/backup.tar.gz
+      /root/backup.tar.gz: bzip2 compressed data, block size = 900k
+      ```
+    stem: The task required a gzip archive. Is it correct?
+    options:
+      - { id: a, text: "Yes, the name ends in .tar.gz.", why: "The name does not define the format." }
+      - { id: b, text: "No, it was created with bzip2 (-j); recreate it with -z.", correct: true, why: "file reads the actual format." }
+      - { id: c, text: "Yes, bzip2 is a kind of gzip.", why: "Different algorithms." }
+      - { id: d, text: "It cannot be determined.", why: "file determined it." }
+    explanation: Confirm the format with `file` after creating archives.
+
+  - id: ar-05
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [TOOLS-06]
+    skills: [archives, selinux]
+    stem: You back up /srv/web and want an in-place restore to keep SELinux labels and ACLs. Which options must be used? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "--selinux", correct: true, why: "Stores and restores SELinux labels." }
+      - { id: b, text: "--acls", correct: true, why: "Stores and restores POSIX ACLs." }
+      - { id: c, text: "-h", why: "Follows symlinks." }
+      - { id: d, text: "--absolute-names", why: "Keeps leading /; not needed for metadata." }
+    explanation: Use them both when creating and when extracting (often with --xattrs).
+
+  - id: ar-06
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-06]
+    skills: [archives]
+    stem: Extract the archive /root/web.tar.gz into the directory /srv/restore.
+    answers: ['tar -?xzf /root/web.tar.gz -C /srv/restore/?', 'tar -?xf /root/web.tar.gz -C /srv/restore/?', 'tar -?xvzf /root/web.tar.gz -C /srv/restore/?', 'tar -?xvf /root/web.tar.gz -C /srv/restore/?', 'tar -?zxf /root/web.tar.gz -C /srv/restore/?', 'tar -C /srv/restore/? -xzf /root/web.tar.gz', 'tar -C /srv/restore/? -xf /root/web.tar.gz', 'tar -?xzvf /root/web.tar.gz -C /srv/restore/?']
+    example: tar -xzf /root/web.tar.gz -C /srv/restore
+    explanation: "`-C` sets the extraction directory (it must exist)."

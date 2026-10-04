@@ -1,0 +1,102 @@
+lesson: redirection-grep
+questions:
+  - id: rg-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-02]
+    skills: [redirection]
+    stem: Which command sends both standard output and standard error of `find / -name x` into all.txt?
+    options:
+      - { id: a, text: "`find / -name x 2>&1 > all.txt`", why: "stderr was copied while stdout still pointed to the terminal." }
+      - { id: b, text: "`find / -name x > all.txt 2>&1`", correct: true, why: "stdout goes to the file first, then stderr duplicates it." }
+      - { id: c, text: "`find / -name x 2> all.txt`", why: "Only errors." }
+      - { id: d, text: "`find / -name x | all.txt`", why: "A pipe needs a command." }
+    explanation: Redirections are processed left to right; `&> all.txt` is a shorter equivalent.
+
+  - id: rg-02
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-02]
+    skills: [redirection]
+    stem: After `sort names.txt > names.txt`, names.txt is empty. Why?
+    options:
+      - { id: a, text: "sort deletes its input.", why: "It does not." }
+      - { id: b, text: "The shell truncated names.txt before sort read it.", correct: true, why: "Redirections happen before the command starts." }
+      - { id: c, text: "The file had Windows line endings.", why: "Irrelevant." }
+      - { id: d, text: "sort needs -o.", why: "-o would work, but the cause is the truncation." }
+    explanation: Write to another file (or use `sort -o names.txt names.txt`).
+
+  - id: rg-03
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-03]
+    skills: [grep-regex]
+    stem: Print the lines of /etc/ssh/sshd_config that are neither comments (starting with #) nor empty.
+    answers: ["grep -Ev '\\^\\(#\\|\\$\\)' /etc/ssh/sshd_config", "grep -v -E '\\^\\(#\\|\\$\\)' /etc/ssh/sshd_config", "grep -Ev \"\\^\\(#\\|\\$\\)\" /etc/ssh/sshd_config", "grep -v '\\^#' /etc/ssh/sshd_config \\| grep -v '\\^\\$'"]
+    example: "grep -Ev '^(#|$)' /etc/ssh/sshd_config"
+    explanation: "`-v` inverts, `-E` enables `|` and groups, `^` and `$` anchor."
+
+  - id: rg-04
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [TOOLS-03]
+    skills: [grep-regex]
+    stem: Which pattern matches lines of /etc/passwd for accounts with UID 0?
+    options:
+      - { id: a, text: "`grep ':0:' /etc/passwd`", why: "Also matches GID 0 or other fields equal to 0." }
+      - { id: b, text: "`grep -E '^[^:]+:[^:]*:0:' /etc/passwd`", correct: true, why: "Anchors on the third field." }
+      - { id: c, text: "`grep '^0' /etc/passwd`", why: "Lines start with the user name." }
+      - { id: d, text: "`grep -w 0 /etc/passwd`", why: "Matches 0 anywhere." }
+    explanation: Anchor on fields with `^` and `[^:]*` to target one column.
+
+  - id: rg-05
+    type: single
+    kind: output
+    level: foundation
+    objectives: [TOOLS-03, TOOLS-02]
+    skills: [grep-regex]
+    context: |
+      ```console
+      $ grep -q '^maria:' /etc/passwd; echo $?
+      1
+      ```
+    stem: What does the 1 mean?
+    options:
+      - { id: a, text: "One line matched.", why: "-q prints nothing; the number is the exit status." }
+      - { id: b, text: "No line matched.", correct: true, why: "grep exits 0 on match, 1 on no match, 2 on error." }
+      - { id: c, text: "The file could not be read.", why: "That would be 2." }
+      - { id: d, text: "maria has UID 1.", why: "Unrelated." }
+    explanation: Scripts can branch on grep's exit status.
+
+  - id: rg-06
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [TOOLS-02]
+    skills: [redirection]
+    stem: As a regular user with sudo rights, how do you append a line to /etc/hosts?
+    options:
+      - { id: a, text: "`sudo echo '10.0.0.5 db' >> /etc/hosts`", why: "The redirection runs in your unprivileged shell." }
+      - { id: b, text: "`echo '10.0.0.5 db' | sudo tee -a /etc/hosts`", correct: true, why: "tee runs as root and appends." }
+      - { id: c, text: "`echo '10.0.0.5 db' | sudo > /etc/hosts`", why: "Not a valid use of sudo." }
+      - { id: d, text: "`sudo cat >> /etc/hosts`", why: "Same redirection problem." }
+    explanation: Redirections are performed by the calling shell; `sudo tee -a` writes as root.
+
+  - id: rg-07
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-03]
+    skills: [grep-regex]
+    stem: Which grep commands print lines containing either `error` or `fail`, ignoring case? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "`grep -iE 'error|fail' file`", correct: true, why: "ERE alternation." }
+      - { id: b, text: "`grep -i -e error -e fail file`", correct: true, why: "Several -e patterns are ORed." }
+      - { id: c, text: "`grep -i 'error|fail' file`", why: "In BRE, | is a literal character." }
+      - { id: d, text: "`grep -i error fail file`", why: "fail is taken as a file name." }
+    explanation: Use -E for |, or several -e options.

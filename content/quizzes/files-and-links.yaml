@@ -1,0 +1,101 @@
+lesson: files-and-links
+questions:
+  - id: fl-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-09]
+    skills: [files]
+    stem: You create a hard link `b` to file `a`, then delete `a`. What happens to `b`?
+    options:
+      - { id: a, text: "b becomes a dangling link.", why: "That describes a symbolic link." }
+      - { id: b, text: "b still works and has the data; its link count drops to 1.", correct: true, why: "Both names pointed to the same inode." }
+      - { id: c, text: "b is deleted too.", why: "Only one name was removed." }
+      - { id: d, text: "b becomes empty.", why: "The data belongs to the inode, which still has a name." }
+    explanation: Data is freed only when the last name is removed.
+
+  - id: fl-02
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-09]
+    skills: [files]
+    stem: "`ln /data/file /home/alex/file` fails with \"Invalid cross-device link\". What should you use instead?"
+    options:
+      - { id: a, text: "`ln -f`", why: "Force does not allow crossing file systems." }
+      - { id: b, text: "A symbolic link: `ln -s /data/file /home/alex/file`", correct: true, why: "Symlinks store a path and can cross file systems." }
+      - { id: c, text: "`cp -l`", why: "Also creates hard links." }
+      - { id: d, text: "Mount /data with the hardlink option.", why: "No such option." }
+    explanation: Hard links are limited to one file system.
+
+  - id: fl-03
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [TOOLS-09]
+    skills: [files]
+    context: |
+      ```console
+      # cd /root
+      # ln -s data/report.txt /srv/latest
+      # cat /srv/latest
+      cat: /srv/latest: No such file or directory
+      ```
+    stem: /root/data/report.txt exists. Why does the link not work?
+    options:
+      - { id: a, text: "Symbolic links cannot point into /root.", why: "They can; permissions apply to the target." }
+      - { id: b, text: "The relative target is resolved from /srv, the link's directory, giving /srv/data/report.txt.", correct: true, why: "Relative targets are relative to the link." }
+      - { id: c, text: "-s requires the target to be in the same directory.", why: "No such rule." }
+      - { id: d, text: "cat cannot follow links.", why: "It can." }
+    explanation: Use absolute targets - `ln -sfn /root/data/report.txt /srv/latest`.
+
+  - id: fl-04
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: /backup/etc already exists. You run `cp -r /etc /backup/etc`. Where do the files end up?
+    options:
+      - { id: a, text: "Directly in /backup/etc, replacing what was there.", why: "Only if /backup/etc did not exist." }
+      - { id: b, text: "In /backup/etc/etc.", correct: true, why: "An existing destination directory receives the source inside it." }
+      - { id: c, text: "cp refuses to run.", why: "It copies." }
+      - { id: d, text: "In /backup.", why: "No." }
+    explanation: Use `cp -a /etc/. /backup/etc/` to copy the contents into an existing directory.
+
+  - id: fl-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-09]
+    skills: [files]
+    stem: Create a symbolic link /srv/current pointing to /srv/releases/v2.
+    answers: ['ln -s /srv/releases/v2/? /srv/current', 'ln -sf /srv/releases/v2/? /srv/current', 'ln -sfn /srv/releases/v2/? /srv/current', 'ln --symbolic /srv/releases/v2/? /srv/current']
+    example: ln -s /srv/releases/v2 /srv/current
+    explanation: "`ln -s TARGET LINKNAME`; add `-fn` to replace an existing link."
+
+  - id: fl-06
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: Create the directory /srv/projects/alpha/docs, including any missing parent directories.
+    answers: ['mkdir -p /srv/projects/alpha/docs/?', 'mkdir --parents /srv/projects/alpha/docs/?']
+    example: mkdir -p /srv/projects/alpha/docs
+    explanation: "`-p` creates parents and does not fail if the directory exists."
+
+  - id: fl-07
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [TOOLS-08]
+    skills: [files, selinux]
+    stem: Which are true when a file is moved with mv from /root to /var/www/html (same file system)? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "The inode stays the same.", correct: true, why: "A rename only changes directory entries." }
+      - { id: b, text: "The SELinux label (admin_home_t) is kept.", correct: true, why: "Labels belong to the inode; restorecon fixes it." }
+      - { id: c, text: "Ownership changes to apache.", why: "Ownership is unchanged." }
+      - { id: d, text: "The data is copied.", why: "Only across file systems." }
+    explanation: Moved content keeps its old label - a classic web server 403 cause; run `restorecon -Rv`.

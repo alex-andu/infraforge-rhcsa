@@ -1,0 +1,78 @@
+lesson: troubleshooting-method
+questions:
+  - id: tm-01
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-09]
+    skills: [systemd, logs]
+    stem: A user reports that a web site "does not work". What do you do first?
+    options:
+      - { id: a, text: "Restart httpd.", why: "Changes the system before you know anything." }
+      - { id: b, text: "Reproduce the problem and record the exact symptom (command, place, output).", correct: true, why: "The precise symptom points to the layer." }
+      - { id: c, text: "Disable SELinux to rule it out.", why: "Never a valid step; use the AVC log instead." }
+      - { id: d, text: "Reinstall httpd.", why: "Destroys evidence and configuration." }
+    explanation: "\"Connection refused\", \"timeout\" and \"403\" each point to a different layer."
+
+  - id: tm-02
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [FS-05]
+    skills: [permissions]
+    context: |
+      ```console
+      $ curl -I http://localhost/report.html
+      HTTP/1.1 403 Forbidden
+      # ls -lZ /var/www/html/report.html
+      -rw-r-----. root root unconfined_u:object_r:httpd_sys_content_t:s0 /var/www/html/report.html
+      ```
+    stem: Why does httpd refuse to serve the file?
+    options:
+      - { id: a, text: "Wrong SELinux type.", why: "httpd_sys_content_t is the right type." }
+      - { id: b, text: "User apache is neither the owner nor in group root, and others have no read permission.", correct: true, why: "Mode 640 owned by root:root." }
+      - { id: c, text: "The firewall blocks it.", why: "The request reached httpd (403 comes from httpd)." }
+      - { id: d, text: "httpd is not running.", why: "Then there would be no HTTP response at all." }
+    explanation: "`chmod o+r` (644) is enough; 777 is never needed for a web page."
+
+  - id: tm-03
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-09]
+    skills: [systemd]
+    stem: Check the httpd configuration for syntax errors without starting the service.
+    answers: ['httpd -t', 'apachectl (-t|configtest)', 'httpd -S']
+    example: httpd -t
+    explanation: Many daemons have such a test mode (sshd -t, visudo -c, rsyslogd -N1).
+
+  - id: tm-04
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [RUN-09]
+    skills: [systemd, firewalld, selinux]
+    select: 2
+    stem: Which of these are acceptable, persistent fixes?
+    options:
+      - { id: a, text: "`firewall-cmd --permanent --add-service=http; firewall-cmd --reload`", correct: true, why: "Allows exactly the needed service, persistently." }
+      - { id: b, text: "`setenforce 0`", why: "Turns off protection for every service, and is lost at reboot anyway." }
+      - { id: c, text: "`systemctl enable --now httpd`", correct: true, why: "Running now and at boot." }
+      - { id: d, text: "`chmod -R 777 /var/www`", why: "Grants write access to everyone." }
+    explanation: Fix the cause with the narrowest persistent change.
+
+  - id: tm-05
+    type: order
+    kind: order
+    level: intermediate
+    objectives: [RUN-07, RUN-09]
+    skills: [logs, systemd]
+    stem: Order the checks for a web service that does not answer clients.
+    items:
+      - "systemctl status httpd"
+      - "journalctl -u httpd -b and httpd -t"
+      - "ss -ltnp (is it listening?)"
+      - "namei -l / ls -Z on the content"
+      - "firewall-cmd --list-all"
+      - "curl from the client"
+    explanation: From the unit up to the client, stopping where the evidence points.

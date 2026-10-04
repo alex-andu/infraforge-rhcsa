@@ -1,0 +1,66 @@
+lesson: flatpak
+questions:
+  - id: fp-01
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SW-03]
+    skills: [flatpak]
+    stem: Add the remote flathub from https://dl.flathub.org/repo/flathub.flatpakrepo, without failing if it already exists.
+    answers: ['flatpak remote-add --if-not-exists flathub https://dl\.flathub\.org/repo/flathub\.flatpakrepo', 'flatpak remote-add flathub https://dl\.flathub\.org/repo/flathub\.flatpakrepo --if-not-exists', 'flatpak remote-add --system --if-not-exists flathub https://dl\.flathub\.org/repo/flathub\.flatpakrepo', 'flatpak remote-add --if-not-exists --system flathub https://dl\.flathub\.org/repo/flathub\.flatpakrepo']
+    example: flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    explanation: The .flatpakrepo file carries the repository URL and its GPG key.
+
+  - id: fp-02
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SW-04]
+    skills: [flatpak]
+    stem: What do you pass to `flatpak install` to identify the application?
+    options:
+      - { id: a, text: "Its application ID, e.g. org.gnome.Calculator", correct: true, why: "IDs are unique; display names are not." }
+      - { id: b, text: "Its RPM name", why: "Flatpak applications are not RPMs." }
+      - { id: c, text: "The .desktop file", why: "That is created by the installation." }
+      - { id: d, text: "The runtime name", why: "The runtime is installed automatically." }
+    explanation: "`flatpak search` shows the ID."
+
+  - id: fp-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SW-04]
+    skills: [flatpak]
+    stem: As root you ran `flatpak install --user -y flathub org.gnome.Calculator`. The task wanted the app available to all users. What now?
+    options:
+      - { id: a, text: "Nothing - root's installations are global.", why: "--user installs into root's home directory." }
+      - { id: b, text: "Uninstall it with --user and install it again without --user.", correct: true, why: "System scope is the default for root." }
+      - { id: c, text: "Copy ~/.local/share/flatpak to /usr/share.", why: "Not a supported way to change scope." }
+      - { id: d, text: "Run dnf install org.gnome.Calculator.", why: "dnf does not install Flatpaks." }
+    explanation: Check the Installation column of `flatpak list`.
+
+  - id: fp-04
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SW-04]
+    skills: [flatpak]
+    stem: Remove the application org.gnome.Calculator without being asked to confirm.
+    answers: ['flatpak (uninstall|remove) -y org\.gnome\.Calculator', 'flatpak (uninstall|remove) org\.gnome\.Calculator -y', 'flatpak (uninstall|remove) --assumeyes org\.gnome\.Calculator']
+    example: flatpak uninstall -y org.gnome.Calculator
+    explanation: "`flatpak uninstall --unused -y` then removes runtimes no longer needed."
+
+  - id: fp-05
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [SW-03, SW-04]
+    skills: [flatpak]
+    select: 2
+    stem: Which commands verify a system-wide Flatpak setup?
+    options:
+      - { id: a, text: "`flatpak remotes -d`", correct: true, why: "Shows remotes, URLs and the system/user option." }
+      - { id: b, text: "`flatpak list --app`", correct: true, why: "Shows installed applications and their installation." }
+      - { id: c, text: "`rpm -qa | grep Calculator`", why: "Flatpak apps are not in the RPM database." }
+      - { id: d, text: "`dnf repolist`", why: "Lists dnf repositories, not Flatpak remotes." }
+    explanation: Flatpak has its own remotes and its own list of installed software.

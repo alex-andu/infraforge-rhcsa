@@ -1,0 +1,75 @@
+id: TIME-01
+title: Use the lab time server
+version: 1
+mode: assisted
+level: foundation
+minutes: 25
+summary: Configure chronyd on servera to synchronise only with the lab NTP server on serverb, keep the service enabled, confirm synchronisation, and set the requested time zone.
+story: |
+  **servera** still uses the public NTP pool, which the data-centre firewall blocks, so its clock drifts. The team
+  runs its own time server on **serverb** ({{serverb.ip}}). servera must use that server and nothing else, and its
+  clock should display local time for the Bucharest office.
+objectives: [DEPLOY-04]
+skills: [time]
+commands: [chronyc, timedatectl, systemctl]
+learning:
+  - Replace the default NTP pool with a specific server
+  - Restart and enable chronyd and read chronyc sources
+  - Set the time zone persistently with timedatectl
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: NTP client }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Lab NTP server (managed for you), terminal: false }
+setup:
+  - node: serverb
+    component: chrony-server
+  - node: servera
+    component: timezone
+    with: { zone: UTC }
+tasks:
+  - id: source
+    title: Only the lab time server
+    description: |
+      Configure chronyd on servera to use **{{serverb.ip}}** as its only time source, with the `iburst` option.
+      The service must be running and enabled at boot.
+    skills: [time]
+    hints:
+      - Time sources are listed in the chronyd configuration file; the default file contains a pool line.
+      - "Edit `/etc/chrony.conf`: comment out the `pool` line and add a `server` line."
+      - "`server {{serverb.ip}} iburst`, then `systemctl restart chronyd` and `systemctl enable chronyd`."
+    checks:
+      - { type: chrony_source, server: "{{serverb.ip}}" }
+      - { type: command, run: "grep -hE '^\\s*(server|pool)\\s' /etc/chrony.conf /etc/chrony.d/*.conf 2>/dev/null | awk '{print $2}' | sort -u", stdout_equals: "{{serverb.ip}}", label: "No other server or pool lines remain" }
+      - { type: service, unit: chronyd, active: true, enabled: true }
+
+  - id: synced
+    title: Synchronised
+    description: Make sure servera actually synchronises with the lab server (the selected source in `chronyc sources`).
+    skills: [time]
+    hints:
+      - After a restart chronyd needs a few seconds (iburst) to select a source.
+      - "`chronyc sources -v`: the selected source is marked with `^*`."
+      - If the source stays at `^?`, check the configuration line and restart chronyd again.
+    checks:
+      - { type: command, run: "for i in 1 2 3 4 5 6; do chronyc -n sources | grep -qE '^\\^[*+] +{{serverb.ip}} ' && exit 0; sleep 5; done; exit 1", label: "chronyd uses {{serverb.ip}} as a selected source" }
+
+  - id: zone
+    title: Bucharest time
+    description: Set the time zone of servera to **Europe/Bucharest**.
+    skills: [time]
+    hints:
+      - The zone changes how time is shown, not the clock itself.
+      - "`timedatectl list-timezones | grep Bucharest`"
+      - "`timedatectl set-timezone Europe/Bucharest`"
+    checks:
+      - { type: command, run: "timedatectl show -p Timezone --value", stdout_equals: "Europe/Bucharest", label: "The time zone is Europe/Bucharest" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  sed -i 's/^pool /#pool /' /etc/chrony.conf
+  echo 'server {{serverb.ip}} iburst' >> /etc/chrony.conf
+  systemctl restart chronyd ; systemctl enable chronyd
+  chronyc sources -v
+  timedatectl set-timezone Europe/Bucharest ; timedatectl
+  ```
+tags: [chrony, ntp, timedatectl, time-zone]

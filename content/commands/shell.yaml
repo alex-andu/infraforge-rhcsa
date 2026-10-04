@@ -1,0 +1,1187 @@
+# Command reference: shell, navigation, text processing, archives and documentation.
+commands:
+- id: pwd
+  name: pwd
+  group: Shell & navigation
+  skills:
+  - shell-basics
+  objectives:
+  - TOOLS-01
+  purpose: Print the absolute path of the current working directory.
+  syntax: pwd [-P]
+  options:
+  - flag: -P
+    meaning: Physical path with symbolic links resolved.
+  examples:
+  - run: pwd
+    explain: Read it before any command that uses relative paths.
+    output: /srv/projects/alpha
+  mistakes:
+  - 'Assuming a script or cron job runs in your current directory: it does not.'
+  related:
+  - cd
+  - ls
+  exam: Cheap insurance before relative operations such as `rm -r` or `tar -xf`.
+  drills:
+  - id: show
+    prompt: Print the current directory.
+    answers:
+    - pwd
+    example: pwd
+    explain: Builtin and /usr/bin/pwd behave the same here.
+- id: cd
+  name: cd
+  group: Shell & navigation
+  skills:
+  - shell-basics
+  objectives:
+  - TOOLS-01
+  purpose: 'Change the current directory of the shell (a builtin: a child process could not change its parent).'
+  syntax: cd [DIR | - | ~USER]
+  options:
+  - flag: cd
+    meaning: 'Alone: go to your home directory.'
+  - flag: cd -
+    meaning: Back to the previous directory.
+  - flag: cd ..
+    meaning: Parent directory.
+  examples:
+  - run: cd /etc/ssh && ls
+    explain: 'Absolute path: works from anywhere.'
+  - run: cd -
+    explain: Toggle between the last two directories; prints the new one.
+    output: /root
+  mistakes:
+  - '`cd` inside a script does not change the directory of the shell that ran the script.'
+  related:
+  - pwd
+  exam: Use absolute paths in tasks; tab completion confirms that they exist.
+  drills:
+  - id: home
+    prompt: Go to the home directory of user maria.
+    answers:
+    - cd ~maria/?
+    - cd /home/maria/?
+    example: cd ~maria
+    explain: '`~USER` expands to that user''s home directory.'
+- id: whoami
+  name: whoami
+  group: Shell & navigation
+  skills:
+  - shell-basics
+  objectives:
+  - TOOLS-05
+  purpose: Print the user name of the current effective user.
+  syntax: whoami
+  options: []
+  examples:
+  - run: whoami
+    explain: After su or sudo, confirm who you are before changing anything.
+    output: root
+  mistakes:
+  - Trusting the prompt alone after nested su sessions; `id` also shows groups.
+  related:
+  - su
+  - sudo
+  - id
+  exam: Before an account task, make sure you are root - or deliberately the test user.
+  drills:
+  - id: who
+    prompt: Print the current user name.
+    answers:
+    - whoami
+    - id -un
+    example: whoami
+    explain: '`id -un` is equivalent.'
+- id: cat
+  name: cat
+  group: Text & archives
+  skills:
+  - shell-basics
+  - redirection
+  objectives:
+  - TOOLS-07
+  purpose: Print files to standard output, or concatenate several files.
+  syntax: cat [-n] [-A] [FILE...]
+  options:
+  - flag: -n
+    meaning: Number all lines.
+  - flag: -A
+    meaning: 'Show hidden characters: `$` at line ends, `^I` for tabs, `^M` for carriage returns.'
+  examples:
+  - run: cat /etc/hostname
+    explain: Read short files whole.
+    output: servera.lab.example.com
+  - run: cat -A /etc/hosts | head -2
+    explain: Reveals trailing spaces and Windows line endings that break matches.
+    output: '127.0.0.1   localhost$
+
+      ::1         localhost$'
+  mistakes:
+  - Using cat for long files - use less.
+  - '`cat file | grep x` works but `grep x file` is simpler.'
+  related:
+  - less
+  - head
+  - tail
+  exam: Read back every file you write; `cat -A` when a match mysteriously fails.
+  drills:
+  - id: number
+    prompt: Print /etc/fstab with line numbers.
+    answers:
+    - cat -n /etc/fstab
+    - nl -ba /etc/fstab
+    example: cat -n /etc/fstab
+    explain: '`-n` numbers every line.'
+- id: less
+  name: less
+  group: Text & archives
+  skills:
+  - shell-basics
+  - documentation
+  objectives:
+  - TOOLS-07
+  - TOOLS-11
+  purpose: Page through a file or output, with search. man uses less to display pages.
+  syntax: less [-N] [+F] FILE
+  options:
+  - flag: /text, n, N
+    meaning: Search forward, next, previous match.
+  - flag: g / G
+    meaning: Start / end of the file.
+  - flag: -N
+    meaning: Line numbers.
+  - flag: +F
+    meaning: Follow a growing file like tail -f (Ctrl+C stops, q quits).
+  examples:
+  - run: less /var/log/messages
+    explain: '`G` to jump to the newest entries, `?error` to search backwards.'
+  mistakes:
+  - Forgetting that `q` quits.
+  related:
+  - cat
+  - tail
+  - man
+  exam: The same keys work inside man pages.
+  drills:
+  - id: page
+    prompt: Open /var/log/secure in a pager.
+    answers:
+    - less /var/log/secure
+    - more /var/log/secure
+    example: less /var/log/secure
+    explain: less pages and searches.
+- id: head
+  name: head
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: Print the first lines (default 10) of files or input.
+  syntax: head [-n N] [FILE...]
+  options:
+  - flag: -n N
+    meaning: First N lines; `-n -N` everything except the last N.
+  - flag: -c N
+    meaning: First N bytes.
+  examples:
+  - run: head -n 3 /etc/passwd
+    explain: The first accounts are always root, bin, daemon.
+    output: 'root:x:0:0:root:/root:/bin/bash
+
+      bin:x:1:1:bin:/bin:/sbin/nologin
+
+      daemon:x:2:2:daemon:/sbin:/sbin/nologin'
+  - run: sort -rn sizes.txt | head -5
+    explain: Top five of a numeric list.
+  mistakes:
+  - Expecting `head` to read past a pipe that has already been cut.
+  related:
+  - tail
+  - sort
+  exam: Top-N questions end in `| head -N`.
+  drills:
+  - id: first5
+    prompt: Show the first 5 lines of /etc/group.
+    answers:
+    - head -n ?5 /etc/group
+    - head -5 /etc/group
+    example: head -n 5 /etc/group
+    explain: '`-n 5` or the short `-5`.'
+- id: tail
+  name: tail
+  group: Text & archives
+  skills:
+  - redirection
+  - logs
+  objectives:
+  - TOOLS-02
+  - RUN-07
+  purpose: Print the last lines of files, or follow a file as it grows.
+  syntax: tail [-n N | -n +N] [-f] [FILE...]
+  options:
+  - flag: -n N
+    meaning: Last N lines.
+  - flag: -n +N
+    meaning: From line N to the end (drops headers).
+  - flag: -f
+    meaning: Follow appended data until Ctrl+C.
+  examples:
+  - run: tail -f /var/log/secure
+    explain: Watch login attempts live while you test SSH from another terminal.
+  - run: ps aux | tail -n +2
+    explain: Output without the header line.
+  mistakes:
+  - '`tail -n 2` vs `tail -n +2` - different results.'
+  related:
+  - head
+  - journalctl
+  - less
+  exam: Following a log while reproducing a problem is the fastest diagnostic loop.
+  drills:
+  - id: follow
+    prompt: Follow /var/log/messages as new lines arrive.
+    answers:
+    - tail -f /var/log/messages
+    - tail -F /var/log/messages
+    - tail --follow /var/log/messages
+    example: tail -f /var/log/messages
+    explain: '`-f` follows; `-F` also survives log rotation.'
+- id: mkdir
+  name: mkdir
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Create directories.
+  syntax: mkdir [-p] [-m MODE] DIR...
+  options:
+  - flag: -p
+    meaning: Create missing parents; no error if it exists.
+  - flag: -m MODE
+    meaning: Set the mode at creation, e.g. `-m 2770`.
+  - flag: -v
+    meaning: Report each directory created.
+  examples:
+  - run: mkdir -p /srv/projects/{alpha,beta}/docs
+    explain: Brace expansion produces two paths; -p creates all parents.
+  mistakes:
+  - Forgetting `-p` and failing on a missing parent.
+  - Expecting `-m` to apply to the parents too (only the last component gets it).
+  related:
+  - rmdir
+  - chmod
+  exam: Create the directory a task names before copying into it, then check with `ls -ld`.
+  drills:
+  - id: parents
+    prompt: Create /data/reports/2026 including missing parents.
+    answers:
+    - mkdir -p /data/reports/2026/?
+    - mkdir --parents /data/reports/2026/?
+    example: mkdir -p /data/reports/2026
+    explain: '`-p` creates every level.'
+- id: touch
+  name: touch
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Create empty files, or update the timestamps of existing ones.
+  syntax: touch [-d DATE] [-r REF] FILE...
+  options:
+  - flag: -d DATE
+    meaning: Set a specific time.
+  - flag: -r REF
+    meaning: Copy times from another file.
+  - flag: -c
+    meaning: Do not create missing files.
+  examples:
+  - run: touch /srv/projects/alpha/README
+    explain: Empty file if it does not exist; otherwise only the times change.
+  mistakes:
+  - Expecting touch to empty a file - use `> file` or `truncate -s 0 file`.
+  related:
+  - mkdir
+  - stat
+  exam: 'Handy to create marker files or test whether a user can write in a directory: `su - u -c "touch /dir/x"`.'
+  drills:
+  - id: create
+    prompt: Create the empty file /tmp/marker.
+    answers:
+    - touch /tmp/marker
+    example: touch /tmp/marker
+    explain: touch creates missing files.
+- id: cp
+  name: cp
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Copy files and directory trees.
+  syntax: cp [-r] [-a | -p] [-i] SOURCE... DEST
+  options:
+  - flag: -r
+    meaning: Recursive.
+  - flag: -p
+    meaning: Preserve mode, ownership and timestamps.
+  - flag: -a
+    meaning: 'Archive: recursive and preserve everything (links, xattrs, SELinux labels).'
+  - flag: -i
+    meaning: Ask before overwriting.
+  - flag: -v
+    meaning: Verbose.
+  examples:
+  - run: cp -a /etc/ssh /root/ssh-backup
+    explain: An exact copy for a backup.
+  - run: cp -r src/. dst/
+    explain: Copy the contents of src into an existing dst.
+  verify: Compare with `ls -l`, `stat`, or `diff -r` for trees.
+  mistakes:
+  - '`cp -r a b` when b exists creates b/a.'
+  - 'Plain cp for backups: new owner and timestamps.'
+  related:
+  - mv
+  - tar
+  exam: '"Preserving permissions/ownership" means `-p` or `-a`.'
+  drills:
+  - id: preserve
+    prompt: Copy /etc/hosts to /root/hosts.bak keeping mode, owner and timestamps.
+    answers:
+    - cp -p /etc/hosts /root/hosts\.bak
+    - cp -a /etc/hosts /root/hosts\.bak
+    - cp --preserve /etc/hosts /root/hosts\.bak
+    example: cp -p /etc/hosts /root/hosts.bak
+    explain: '`-p` (or `-a`) preserves attributes.'
+- id: mv
+  name: mv
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Move or rename files and directories.
+  syntax: mv [-i | -n] SOURCE... DEST
+  options:
+  - flag: -i
+    meaning: Ask before overwriting.
+  - flag: -n
+    meaning: Never overwrite.
+  - flag: -v
+    meaning: Verbose.
+  examples:
+  - run: mv draft.txt final.txt
+    explain: Rename in place - instantaneous.
+  - run: mv /root/index.html /var/www/html/
+    explain: Keeps the old SELinux label; follow with `restorecon -v`.
+  mistakes:
+  - Moving web content from /root and forgetting restorecon.
+  - Overwriting a file silently - use -i.
+  related:
+  - cp
+  - restorecon
+  exam: 'Within one file system mv is a rename: the inode and all attributes stay.'
+  drills:
+  - id: rename
+    prompt: Rename /srv/old to /srv/archive.
+    answers:
+    - mv /srv/old/? /srv/archive/?
+    example: mv /srv/old /srv/archive
+    explain: mv renames directories too.
+- id: rm
+  name: rm
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Remove files, and directory trees with -r. There is no undo.
+  syntax: rm [-r] [-f] [-i] PATH...
+  options:
+  - flag: -r
+    meaning: Recursive.
+  - flag: -f
+    meaning: 'Force: no prompts, ignore missing files.'
+  - flag: -i
+    meaning: Ask for each file.
+  - flag: -I
+    meaning: Ask once for more than three files.
+  examples:
+  - run: rm -r /srv/projects/build-tmp
+    explain: Remove one known tree. Run `ls` or `find` on it first.
+  mistakes:
+  - A space before `*` or an empty variable in `rm -rf $DIR/*`.
+  - Deleting with an unchecked glob.
+  related:
+  - rmdir
+  - find
+  exam: Look before you delete; prefer `rmdir` for directories that should be empty.
+  drills:
+  - id: tree
+    prompt: Delete the directory /tmp/build and everything in it.
+    answers:
+    - rm -r /tmp/build/?
+    - rm -rf /tmp/build/?
+    - rm -fr /tmp/build/?
+    example: rm -r /tmp/build
+    explain: '`-r` recurses; `-f` suppresses prompts.'
+- id: tee
+  name: tee
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: Copy standard input to files and to standard output.
+  syntax: CMD | tee [-a] FILE...
+  options:
+  - flag: -a
+    meaning: Append instead of overwrite.
+  examples:
+  - run: getent passwd | tee /root/users.txt | wc -l
+    explain: Save the full list and keep piping.
+  - run: echo '10.0.0.5 db' | sudo tee -a /etc/hosts
+    explain: Write as root from a normal shell; the redirection problem of `sudo echo >>` does not apply.
+  mistakes:
+  - Forgetting -a and overwriting a file.
+  related:
+  - grep
+  - sudo
+  exam: Useful when a task wants output saved *and* checked in the same step.
+  drills:
+  - id: append
+    prompt: Append the output of `date` to /root/log.txt while also printing it.
+    answers:
+    - date \| tee -a /root/log\.txt
+    - date \| tee --append /root/log\.txt
+    example: date | tee -a /root/log.txt
+    explain: '`-a` appends.'
+- id: wc
+  name: wc
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: Count lines, words and bytes.
+  syntax: wc [-l] [-w] [-c] [FILE...]
+  options:
+  - flag: -l
+    meaning: Lines.
+  - flag: -w
+    meaning: Words.
+  - flag: -c
+    meaning: Bytes.
+  - flag: -m
+    meaning: Characters.
+  examples:
+  - run: getent passwd | wc -l
+    explain: Number of accounts.
+    output: '27'
+  - run: wc -l < /etc/passwd
+    explain: Number only, without the file name.
+    output: '27'
+  mistakes:
+  - '`wc -l` counts newline characters: a last line without newline is not counted.'
+  related:
+  - grep
+  - sort
+  exam: Count before and after a bulk operation to verify it.
+  drills:
+  - id: lines
+    prompt: Count the lines of /etc/services.
+    answers:
+    - wc -l /etc/services
+    - wc -l < /etc/services
+    - cat /etc/services \| wc -l
+    example: wc -l /etc/services
+    explain: '`-l` counts lines.'
+- id: cut
+  name: cut
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: Print selected fields or character ranges from each line.
+  syntax: cut -d DELIM -f LIST [FILE] | cut -c LIST
+  options:
+  - flag: -d
+    meaning: Field delimiter (one character, default tab).
+  - flag: -f 1,3
+    meaning: Fields 1 and 3; `3-` from 3 to the end.
+  - flag: -c 1-8
+    meaning: Characters 1 to 8.
+  examples:
+  - run: 'cut -d: -f1,7 /etc/passwd | head -2'
+    explain: Name and shell of each account.
+    output: 'root:/bin/bash
+
+      bin:/sbin/nologin'
+  mistakes:
+  - Using `-d" "` on output aligned with several spaces - squeeze with `tr -s " "` or use awk.
+  related:
+  - awk
+  - tr
+  - sort
+  exam: Combined with grep and sort it answers most "list the …" tasks.
+  drills:
+  - id: names
+    prompt: Print only the group names from /etc/group.
+    answers:
+    - 'cut -d: -f1 /etc/group'
+    - cut -d ':' -f1 /etc/group
+    - 'cut -f1 -d: /etc/group'
+    example: 'cut -d: -f1 /etc/group'
+    explain: Field 1, delimiter `:`.
+- id: sort
+  name: sort
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: Sort lines of text.
+  syntax: sort [-n] [-r] [-h] [-u] [-t SEP -k N,N] [FILE]
+  options:
+  - flag: -n
+    meaning: Numeric.
+  - flag: -r
+    meaning: Reverse.
+  - flag: -h
+    meaning: Human sizes (2K, 1G).
+  - flag: -u
+    meaning: Unique.
+  - flag: '-t: -k3,3n'
+    meaning: By the 3rd `:`-separated field, numerically.
+  - flag: -o FILE
+    meaning: Write to FILE (may be the input file).
+  examples:
+  - run: 'sort -t: -k3,3n /etc/passwd | tail -2'
+    explain: Highest UIDs last.
+  - run: du -sh /var/* | sort -h
+    explain: Sizes in order.
+  mistakes:
+  - Alphabetical sort of numbers.
+  - '`sort f > f` empties f; use `-o f`.'
+  related:
+  - uniq
+  - cut
+  exam: Result files often must be sorted; read the requirement.
+  drills:
+  - id: numeric
+    prompt: Sort the file /root/sizes.txt numerically, largest first.
+    answers:
+    - sort -rn /root/sizes\.txt
+    - sort -nr /root/sizes\.txt
+    - sort -n -r /root/sizes\.txt
+    - sort -r -n /root/sizes\.txt
+    example: sort -rn /root/sizes.txt
+    explain: '`-n` numeric, `-r` reverse.'
+- id: uniq
+  name: uniq
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: Collapse adjacent identical lines; count or show duplicates.
+  syntax: uniq [-c] [-d] [-u] [INPUT]
+  options:
+  - flag: -c
+    meaning: Prefix counts.
+  - flag: -d
+    meaning: Only duplicated lines.
+  - flag: -u
+    meaning: Only unique lines.
+  examples:
+  - run: 'cut -d: -f7 /etc/passwd | sort | uniq -c | sort -rn'
+    explain: Frequency table of login shells.
+    output: "     17 /sbin/nologin\n      4 /bin/bash"
+  mistakes:
+  - Using uniq on unsorted input.
+  related:
+  - sort
+  exam: '`sort | uniq -c | sort -rn` is the idiom for "how often".'
+  drills:
+  - id: count
+    prompt: Count how many times each line occurs in the sorted file /root/ips.txt.
+    answers:
+    - uniq -c /root/ips\.txt
+    - cat /root/ips\.txt \| uniq -c
+    example: uniq -c /root/ips.txt
+    explain: '`-c` prefixes counts.'
+- id: tr
+  name: tr
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: Translate, squeeze or delete characters read from standard input.
+  syntax: tr [-d] [-s] SET1 [SET2]
+  options:
+  - flag: a-z A-Z
+    meaning: Map one set to another.
+  - flag: -d SET
+    meaning: Delete characters.
+  - flag: -s SET
+    meaning: Squeeze repeats.
+  examples:
+  - run: echo $PATH | tr ':' '\n'
+    explain: One PATH directory per line.
+  - run: tr -d '\r' < win.txt > unix.txt
+    explain: Remove Windows carriage returns.
+  mistakes:
+  - 'Passing a file name as argument: tr reads only stdin.'
+  related:
+  - cut
+  - sed
+  exam: Normalise text (case, separators) before sorting and comparing.
+  drills:
+  - id: upper
+    prompt: Convert the contents of /root/names.txt to upper case on standard output.
+    answers:
+    - tr 'a-z' 'A-Z' < /root/names\.txt
+    - tr '\[:lower:\]' '\[:upper:\]' < /root/names\.txt
+    - cat /root/names\.txt \| tr 'a-z' 'A-Z'
+    - tr a-z A-Z < /root/names\.txt
+    example: tr 'a-z' 'A-Z' < /root/names.txt
+    explain: tr reads stdin; redirect the file in.
+- id: locate
+  name: locate
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Find paths by name in a prebuilt database (package plocate). Fast, but only as current as the last `updatedb`.
+  syntax: locate [-i] [-c] PATTERN
+  options:
+  - flag: -i
+    meaning: Ignore case.
+  - flag: -c
+    meaning: Count matches.
+  - flag: updatedb
+    meaning: Refresh the database (root).
+  examples:
+  - run: locate sshd_config
+    explain: Instant result for where a file lives.
+    output: '/etc/ssh/sshd_config
+
+      /usr/share/man/man5/sshd_config.5.gz'
+  mistakes:
+  - Trusting locate for files created after the last updatedb.
+  related:
+  - find
+  - updatedb
+  exam: Use find for anything that depends on owner, size or time.
+  drills:
+  - id: where
+    prompt: Locate files whose path contains chrony.conf.
+    answers:
+    - locate chrony\.conf
+    example: locate chrony.conf
+    explain: locate matches anywhere in the path.
+- id: tree
+  name: tree
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Display a directory tree (package tree).
+  syntax: tree [-L DEPTH] [-a] [-d] [DIR]
+  options:
+  - flag: -L N
+    meaning: Limit depth.
+  - flag: -a
+    meaning: Include hidden files.
+  - flag: -d
+    meaning: Directories only.
+  - flag: -p -u -g
+    meaning: Show mode, owner, group.
+  examples:
+  - run: tree -L 2 /srv/projects
+    explain: Quick visual check of a structure you just created.
+  mistakes:
+  - Running it on / without -L.
+  related:
+  - ls
+  - find
+  exam: A fast way to verify a directory layout requirement.
+  drills:
+  - id: depth
+    prompt: Show /etc/ssh as a tree, at most 1 level deep.
+    answers:
+    - tree -L 1 /etc/ssh/?
+    example: tree -L 1 /etc/ssh
+    explain: '`-L` limits depth.'
+- id: vim
+  name: vim
+  group: Text & archives
+  skills:
+  - shell-basics
+  objectives:
+  - TOOLS-07
+  purpose: The standard modal text editor (`vi` is always present).
+  syntax: vim [+N] FILE
+  options:
+  - flag: i a o
+    meaning: Enter insert mode (before, after, new line).
+  - flag: Esc
+    meaning: Back to normal mode.
+  - flag: :w :q :wq :q!
+    meaning: Write, quit, both, quit without saving.
+  - flag: dd yy p u
+    meaning: Delete line, copy line, paste, undo.
+  - flag: /text n
+    meaning: Search, next.
+  - flag: :%s/a/b/g
+    meaning: Replace everywhere.
+  examples:
+  - run: vim +12 /etc/fstab
+    explain: Open at line 12 (from an error message).
+  mistakes:
+  - Typing text in normal mode - commands are executed.
+  - Quitting with :q! and losing changes.
+  related:
+  - cat
+  - less
+  exam: After editing, read the file back and run the service's syntax check (sshd -t, visudo -c, findmnt --verify).
+  drills:
+  - id: savequit
+    prompt: In normal mode, save the file and quit.
+    answers:
+    - :wq!?
+    - :x
+    - ZZ
+    example: :wq
+    explain: '`:wq`, `:x` or `ZZ`.'
+- id: file
+  name: file
+  group: Text & archives
+  skills:
+  - archives
+  - files
+  objectives:
+  - TOOLS-06
+  purpose: Identify the real type of a file from its content, not its name.
+  syntax: file [-s] FILE...
+  options:
+  - flag: -s
+    meaning: Read block devices (e.g. show the file system on a partition).
+  - flag: -L
+    meaning: Follow symbolic links.
+  examples:
+  - run: file /root/backup.tar.gz
+    explain: Confirms the compression used.
+    output: '/root/backup.tar.gz: gzip compressed data, from Unix'
+  - run: file -s /dev/sdb1
+    explain: What is on a partition.
+    output: '/dev/sdb1: SGI XFS filesystem data'
+  mistakes:
+  - Trusting extensions.
+  related:
+  - tar
+  - blkid
+  exam: Check archive formats before you finish an archive task.
+  drills:
+  - id: type
+    prompt: Show the type of /root/web.tar.bz2.
+    answers:
+    - file /root/web\.tar\.bz2
+    example: file /root/web.tar.bz2
+    explain: file inspects the content.
+- id: gzip
+  name: gzip
+  group: Text & archives
+  skills:
+  - archives
+  objectives:
+  - TOOLS-06
+  purpose: Compress or decompress single files with gzip (`.gz`).
+  syntax: gzip [-d] [-k] [-c] [-l] [-1..-9] FILE...
+  options:
+  - flag: -d
+    meaning: Decompress (= gunzip).
+  - flag: -k
+    meaning: Keep the original.
+  - flag: -c
+    meaning: Write to stdout.
+  - flag: -l
+    meaning: List ratio.
+  - flag: -t
+    meaning: Test integrity.
+  examples:
+  - run: gzip /root/q3-report.txt
+    explain: Replaces the file with q3-report.txt.gz.
+  - run: zcat app.log.gz | grep ERROR
+    explain: Read without decompressing to disk.
+  mistakes:
+  - Expecting gzip to compress a directory.
+  - Losing the original - use -k when needed.
+  related:
+  - bzip2
+  - xz
+  - tar
+  exam: Archive with tar first; compress single files directly.
+  drills:
+  - id: keep
+    prompt: Compress /root/data.csv with gzip, keeping the original.
+    answers:
+    - gzip -k /root/data\.csv
+    - gzip --keep /root/data\.csv
+    example: gzip -k /root/data.csv
+    explain: '`-k` keeps the input file.'
+- id: bzip2
+  name: bzip2
+  group: Text & archives
+  skills:
+  - archives
+  objectives:
+  - TOOLS-06
+  purpose: 'Compress or decompress single files with bzip2 (`.bz2`): smaller than gzip, slower.'
+  syntax: bzip2 [-d] [-k] FILE...
+  options:
+  - flag: -d
+    meaning: Decompress (= bunzip2).
+  - flag: -k
+    meaning: Keep the original.
+  - flag: -t
+    meaning: Test.
+  examples:
+  - run: bzip2 /var/tmp/dump.sql
+    explain: Creates dump.sql.bz2.
+  - run: bzcat dump.sql.bz2 | head
+    explain: Read compressed content.
+  mistakes:
+  - Confusing tar -j (bzip2) with -J (xz).
+  related:
+  - gzip
+  - xz
+  - tar
+  exam: 'In tar: `-j`.'
+  drills:
+  - id: decompress
+    prompt: Decompress /root/dump.sql.bz2.
+    answers:
+    - bunzip2 /root/dump\.sql\.bz2
+    - bzip2 -d /root/dump\.sql\.bz2
+    example: bunzip2 /root/dump.sql.bz2
+    explain: bunzip2 = bzip2 -d.
+- id: xz
+  name: xz
+  group: Text & archives
+  skills:
+  - archives
+  objectives:
+  - TOOLS-06
+  purpose: 'Compress or decompress single files with xz (`.xz`): best ratio, slowest compression.'
+  syntax: xz [-d] [-k] [-T0] FILE...
+  options:
+  - flag: -d
+    meaning: Decompress (= unxz).
+  - flag: -k
+    meaning: Keep.
+  - flag: -T0
+    meaning: Use all CPUs.
+  examples:
+  - run: xz -k big.log
+    explain: big.log.xz next to the original.
+  mistakes:
+  - Expecting tar -z to read xz (reading auto-detects, creating needs -J).
+  related:
+  - gzip
+  - bzip2
+  - tar
+  exam: 'In tar: `-J`.'
+  drills:
+  - id: xz
+    prompt: Compress /root/big.log with xz.
+    answers:
+    - xz /root/big\.log
+    example: xz /root/big.log
+    explain: Produces /root/big.log.xz.
+- id: man
+  name: man
+  group: Documentation
+  skills:
+  - documentation
+  objectives:
+  - TOOLS-11
+  purpose: Display manual pages; search them by keyword with -k.
+  syntax: man [SECTION] NAME | man -k KEYWORD
+  options:
+  - flag: SECTION
+    meaning: 1 commands, 5 file formats, 7 overviews, 8 admin commands.
+  - flag: -k
+    meaning: Search names and descriptions (= apropos).
+  - flag: -f
+    meaning: One-line description (= whatis).
+  - flag: -w
+    meaning: Show the page file location.
+  examples:
+  - run: man 5 fstab
+    explain: The format of /etc/fstab, not a command.
+  - run: man -k lvm | grep "(8)"
+    explain: Administration commands about LVM.
+  mistakes:
+  - Opening section 1 when you need the file format (5).
+  - Giving up when man -k finds nothing on a new system (run mandb).
+  related:
+  - mandb
+  - info
+  - whatis
+  exam: The only reference on the exam. Practise /^EXAMPLES.
+  drills:
+  - id: format
+    prompt: Open the manual page that documents the crontab file format.
+    answers:
+    - man 5 crontab
+    - man crontab\.5
+    - man -s 5 crontab
+    example: man 5 crontab
+    explain: Section 5 = file formats.
+  - id: search
+    prompt: Search the man page descriptions for "partition".
+    answers:
+    - man -k partition
+    - apropos partition
+    example: man -k partition
+    explain: Equivalent to apropos.
+- id: mandb
+  name: mandb
+  group: Documentation
+  skills:
+  - documentation
+  objectives:
+  - TOOLS-11
+  purpose: Create or update the index that `man -k`, `apropos` and `whatis` search.
+  syntax: mandb [-q]
+  options:
+  - flag: -q
+    meaning: Quiet.
+  examples:
+  - run: mandb
+    explain: Run as root when man -k answers "nothing appropriate" on a new system.
+  mistakes:
+  - Assuming missing pages when only the index is missing.
+  related:
+  - man
+  - whatis
+  exam: One command that rescues every keyword search.
+  drills:
+  - id: index
+    prompt: Rebuild the manual page index.
+    answers:
+    - mandb
+    - mandb -q
+    - sudo mandb
+    example: mandb
+    explain: Run as root.
+- id: whatis
+  name: whatis
+  group: Documentation
+  skills:
+  - documentation
+  objectives:
+  - TOOLS-11
+  purpose: Print the one-line description of manual pages with an exact name, in every section.
+  syntax: whatis NAME
+  options: []
+  examples:
+  - run: whatis passwd
+    explain: Shows that passwd exists in sections 1 and 5.
+    output: 'passwd (1)           - update user''s authentication tokens
+
+      passwd (5)           - password file'
+  mistakes:
+  - Expecting keyword search - that is man -k.
+  related:
+  - man
+  - mandb
+  exam: Quick way to learn which sections a name exists in.
+  drills:
+  - id: sections
+    prompt: Show the descriptions of every manual page named crontab.
+    answers:
+    - whatis crontab
+    - man -f crontab
+    example: whatis crontab
+    explain: Lists crontab (1) and crontab (5).
+- id: rmdir
+  name: rmdir
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Remove empty directories only - a safe alternative to rm -r.
+  syntax: rmdir [-p] DIR...
+  options:
+  - flag: -p
+    meaning: Also remove each parent that becomes empty.
+  examples:
+  - run: rmdir /srv/old
+    explain: Fails with "Directory not empty" if anything is left, which is the point.
+  - run: rmdir -p a/b/c
+    explain: Removes c, then b, then a while they are empty.
+  mistakes:
+  - 'Hidden files make a directory non-empty: check with `ls -A`.'
+  related:
+  - mkdir
+  - rm
+  exam: 'Prefer it when a task says "remove the empty directory": a mistake cannot delete data.'
+  drills:
+  - id: empty
+    prompt: Remove the empty directory /tmp/scratch.
+    answers:
+    - rmdir /tmp/scratch/?
+    - rm -d /tmp/scratch/?
+    example: rmdir /tmp/scratch
+    explain: rmdir refuses non-empty directories.
+- id: sed
+  name: sed
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: 'Stream editor: substitute, delete or print lines from files or a pipe.'
+  syntax: sed [-n] [-E] [-i[SUFFIX]] 'SCRIPT' [FILE...]
+  options:
+  - flag: s/OLD/NEW/g
+    meaning: Substitute every match on each line.
+  - flag: -i
+    meaning: Edit the file in place (`-i.bak` keeps a backup).
+  - flag: -n ... p
+    meaning: Print only selected lines.
+  - flag: /RE/d
+    meaning: Delete matching lines.
+  - flag: -E
+    meaning: Extended regular expressions.
+  examples:
+  - run: sed -n '5,10p' /etc/passwd
+    explain: Print lines 5 to 10.
+  - run: sed -i.bak 's/^#Port 22/Port 2222/' /etc/ssh/sshd_config
+    explain: Edit in place with a backup.
+  - run: sed '/^#/d; /^$/d' /etc/chrony.conf
+    explain: Show a config without comments and blank lines.
+  mistakes:
+  - 'Running `sed -i` without testing the expression first: run it without -i and read the output.'
+  - 'Forgetting `g`: only the first match on each line is replaced.'
+  related:
+  - grep
+  - awk
+  - tr
+  exam: For one-off config edits vim is safer; sed shines when the same change must be scripted or verified.
+  drills:
+  - id: noblank
+    prompt: Print /etc/fstab without comment lines.
+    answers:
+    - sed (-e )?'/\^#/d' /etc/fstab
+    - grep -v '\^#' /etc/fstab
+    example: sed '/^#/d' /etc/fstab
+    explain: '`/RE/d` deletes matching lines from the output only.'
+- id: awk
+  name: awk
+  group: Text & archives
+  skills:
+  - redirection
+  objectives:
+  - TOOLS-02
+  purpose: 'Pattern-scanning language: split lines into fields and print or compute with them.'
+  syntax: awk [-F SEP] 'PATTERN { ACTION }' [FILE...]
+  options:
+  - flag: -F SEP
+    meaning: 'Field separator (default: runs of whitespace).'
+  - flag: $1 ... $NF
+    meaning: Fields; NF is the number of fields, $0 the whole line.
+  - flag: NR
+    meaning: Current line number.
+  examples:
+  - run: 'awk -F: ''$3 >= 1000 {print $1}'' /etc/passwd'
+    explain: 'Regular users: name where UID is at least 1000.'
+  - run: df -h | awk 'NR>1 {print $5, $6}'
+    explain: Use% and mount point, header skipped.
+  mistakes:
+  - Using double quotes around the program, so the shell expands `$1`.
+  related:
+  - cut
+  - sed
+  - sort
+  exam: '`cut` covers most field tasks; awk is the answer when the separator is variable whitespace or a condition is needed.'
+  drills:
+  - id: uid
+    prompt: Print the names of users with UID 0 from /etc/passwd.
+    answers:
+    - 'awk -F: ''\$3 ?== ?0 ?\{ ?print \$1 ?\}'' /etc/passwd'
+    - 'awk -F: ''\$3==0\{print \$1\}'' /etc/passwd'
+    example: 'awk -F: ''$3 == 0 {print $1}'' /etc/passwd'
+    explain: Field 3 is the UID.
+- id: updatedb
+  name: updatedb
+  group: Files & permissions
+  skills:
+  - files
+  objectives:
+  - TOOLS-08
+  purpose: Rebuild the locate database (plocate). A daily timer runs it; run it by hand to see new files now.
+  syntax: updatedb
+  options: []
+  examples:
+  - run: updatedb && locate -c sshd_config
+    explain: Refresh, then count matches.
+  mistakes:
+  - Expecting `locate` to see a file created a minute ago without running updatedb.
+  related:
+  - locate
+  exam: If a task depends on `locate`, run `updatedb` first; `find` always reads the live file system.
+  drills:
+  - id: refresh
+    prompt: Refresh the locate database.
+    answers:
+    - updatedb
+    - sudo updatedb
+    example: updatedb
+    explain: Needs root.
+- id: info
+  name: info
+  group: Documentation
+  skills:
+  - documentation
+  objectives:
+  - TOOLS-11
+  purpose: Read GNU info manuals, the complete documentation of coreutils, bash, grep, tar and others.
+  syntax: info [MANUAL] [NODE]
+  options:
+  - flag: Space / Backspace
+    meaning: Scroll.
+  - flag: Tab, Enter
+    meaning: Move to and follow links.
+  - flag: n p u
+    meaning: Next, previous, up node.
+  - flag: s
+    meaning: Search.
+  - flag: q
+    meaning: Quit.
+  examples:
+  - run: info coreutils "ls invocation"
+    explain: Jump straight to a node.
+  mistakes:
+  - 'Expecting info content for non-GNU tools: they often only have man pages.'
+  related:
+  - man
+  exam: Use it when a GNU man page says "the full documentation is maintained as a Texinfo manual".
+  drills:
+  - id: coreutils
+    prompt: Open the info manual of coreutils.
+    answers:
+    - info coreutils
+    - pinfo coreutils
+    example: info coreutils
+    explain: The full coreutils manual.

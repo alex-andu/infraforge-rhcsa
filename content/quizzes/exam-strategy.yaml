@@ -1,0 +1,73 @@
+lesson: exam-strategy
+questions:
+  - id: es-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-01]
+    skills: [boot]
+    stem: How is a performance-based task like "httpd must serve the site" usually judged?
+    options:
+      - { id: a, text: "By the commands in your shell history.", why: "Graders inspect the resulting state." }
+      - { id: b, text: "By the state of the system, typically after a reboot.", correct: true, why: "Configurations must persist without intervention." }
+      - { id: c, text: "By a written explanation.", why: "There is none." }
+      - { id: d, text: "Only by whether httpd is running right now.", why: "It must also be enabled and survive a reboot." }
+    explanation: Make it work now, make it persistent, verify both.
+
+  - id: es-02
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [RUN-01]
+    skills: [systemd, selinux, firewalld]
+    select: 3
+    stem: Which commands make a change persistent?
+    options:
+      - { id: a, text: "`systemctl enable --now httpd`", correct: true, why: "Starts it and enables it at boot." }
+      - { id: b, text: "`setsebool -P httpd_enable_homedirs on`", correct: true, why: "-P writes the policy." }
+      - { id: c, text: "`firewall-cmd --add-service=http`", why: "Runtime only without --permanent." }
+      - { id: d, text: "`systemctl set-default multi-user.target`", correct: true, why: "Changes the default target link." }
+    explanation: Runtime forms are lost at the grader's reboot.
+
+  - id: es-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-01]
+    skills: [fstab, boot]
+    stem: You added two lines to /etc/fstab. What do you run before rebooting?
+    options:
+      - { id: a, text: "`findmnt --verify` and `mount -a`", correct: true, why: "Finds unreachable sources and typos while you can still fix them." }
+      - { id: b, text: "Nothing - the reboot will show it.", why: "A bad line can leave the system in emergency mode." }
+      - { id: c, text: "`fsck -y /`", why: "Unrelated to fstab syntax." }
+      - { id: d, text: "`setenforce 0`", why: "Never part of a fix." }
+    explanation: Then `systemctl daemon-reload` so systemd sees the new mount units.
+
+  - id: es-04
+    type: order
+    kind: order
+    level: intermediate
+    objectives: [RUN-01]
+    skills: [boot]
+    stem: Order a sensible exam workflow.
+    items:
+      - "Read every task; note dependencies, risky tasks and exact values"
+      - "Ensure access, network and repositories"
+      - "Do each task in its persistent form and verify it"
+      - "Reboot once mid-way and re-check"
+      - "Final pass: re-verify, systemctl --failed, findmnt --verify, reboot, verify again"
+    explanation: Plan, protect access, work and verify, prove persistence twice.
+
+  - id: es-05
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [RUN-01]
+    skills: [documentation]
+    stem: You forgot the exact option to label a port type with semanage. What is the fastest reliable source on an exam system?
+    options:
+      - { id: a, text: "`man semanage-port` (EXAMPLES section)", correct: true, why: "Installed locally, with ready-to-copy examples." }
+      - { id: b, text: "A web search.", why: "There is no internet access." }
+      - { id: c, text: "Trying options until one works.", why: "Slow, and may leave wrong rules behind." }
+      - { id: d, text: "Disabling SELinux instead.", why: "Never acceptable." }
+    explanation: "`man -k` finds the right page; rebuild the index with `mandb` if it finds nothing."

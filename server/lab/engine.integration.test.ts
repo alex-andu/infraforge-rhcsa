@@ -116,7 +116,7 @@ describe.runIf(RUN)('lab engine lifecycle (local sshd)', () => {
       config: {
         server: { host: '127.0.0.1', port: 0, data_dir: dir, session_ttl_hours: 1, secure_cookies: false, trust_proxy: false },
         proxmox: { api_url: 'https://pve.invalid:8006', token_id: 'infraforge@pve!labs', verify_tls: true, node: 'pve', storage: 'local-lvm', pool: 'labs', vmid_min: 9100, vmid_max: 9110, clone_mode: 'linked', disk_bus: 'scsi', templates: { 'rhel10-rhcsa-base': 9000 }, console: { enabled: false } },
-        lab: { admin_user: 'infraforge', ssh_key_file: 'lab_key', networks: { lab: { bridge: 'vmbr1', cidr: '127.0.0.0/24', gateway: '127.0.0.254', dns: ['127.0.0.53'], domain: 'lab.example.com', pool_start: '127.0.0.10', pool_end: '127.0.0.20', model: 'virtio' } }, max_instances: 2, default_expiry_minutes: 60, ready_timeout_seconds: 30, reboot_timeout_seconds: 15, reset_strategy: 'snapshot', memory_reserve_mib: 1024 },
+        lab: { admin_user: 'infraforge', ssh_key_file: 'lab_key', networks: { lab: { bridge: 'vmbr1', cidr: '127.0.0.0/24', gateway: '127.0.0.254', dns: ['127.0.0.53'], domain: 'lab.example.com', pool_start: '127.0.0.10', pool_end: '127.0.0.20', model: 'virtio' } }, internet: false, max_instances: 2, default_expiry_minutes: 60, ready_timeout_seconds: 30, reboot_timeout_seconds: 15, reset_strategy: 'snapshot', memory_reserve_mib: 1024 },
       },
     };
     db = openDb(':memory:');

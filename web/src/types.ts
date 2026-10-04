@@ -19,7 +19,7 @@ export interface LessonRef {
 export interface Module { id: string; number: number; title: string; summary: string; lessons: LessonRef[]; track: string[] }
 export interface LabSummary {
   id: string; title: string; mode: LabMode; level: Level; minutes: number; summary: string; objectives: string[]; skills: string[]; commands: string[];
-  nodes: number; reboot: boolean; requires: ('console' | 'repo')[]; tags: string[]; symptom?: string;
+  nodes: number; reboot: boolean; requires: ('console' | 'repo' | 'internet')[]; tags: string[]; symptom?: string;
 }
 export interface ExamSummary { id: string; title: string; minutes: number; summary: string; tasks: number; points: number; pass_score: number; nodes: number }
 export interface CommandSummary { id: string; name: string; group: string; skills: string[]; objectives: string[]; purpose: string; syntax: string; drills: number; beyond: boolean }
@@ -84,7 +84,7 @@ export interface InstanceResponse {
 }
 export interface ActiveInstance { id: string; kind: 'lab' | 'exam'; ref_id: string; state: LabState; stage: string | null; created_at: number; expires_at: number | null }
 
-export interface EngineStatus { configured: boolean; problems: string[]; consoleEnabled: boolean; repoConfigured: boolean; maxInstances: number; templates: string[]; reachable: boolean; version: string | null; error: string | null }
+export interface EngineStatus { configured: boolean; problems: string[]; consoleEnabled: boolean; repoConfigured: boolean; internetEnabled: boolean; maxInstances: number; templates: string[]; reachable: boolean; version: string | null; error: string | null }
 
 export interface Progress {
   readiness: Readiness;

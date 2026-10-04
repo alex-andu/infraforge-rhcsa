@@ -33,7 +33,7 @@ export interface Environment {
   version: number;
   mode: string;
   topology: TLab['topology'];
-  requires: ('console' | 'repo')[];
+  requires: ('console' | 'repo' | 'internet')[];
   setup: TLab['setup'];
   faults: TLab['faults'];
   tasks: TTask[];
@@ -91,6 +91,7 @@ export class LabEngine {
       problems: this.problems,
       consoleEnabled: !!this.px?.console.enabled && !!this.cfg.secrets.pveConsolePassword,
       repoConfigured: !!this.labCfg.repo_base_url,
+      internetEnabled: this.labCfg.internet,
       maxInstances: this.labCfg.max_instances,
       templates: this.px ? Object.keys(this.px.templates) : [],
     };
@@ -110,6 +111,7 @@ export class LabEngine {
     for (const n of env.topology.nodes) if (this.px && this.px.templates[n.template] === undefined) out.push(`Niciun șablon Proxmox nu este asociat profilului "${n.template}" (proxmox.templates).`);
     if (!this.labCfg.networks[env.topology.network]) out.push(`Rețeaua de laborator "${env.topology.network}" nu este definită în lab.networks.`);
     if (env.requires.includes('repo') && !this.labCfg.repo_base_url) out.push('Acest laborator are nevoie de o oglindă locală a depozitelor de pachete (lab.repo_base_url nu este setat).');
+    if (env.requires.includes('internet') && !this.labCfg.internet) out.push('Acest laborator are nevoie de acces la internet din mașinile de laborator (lab.internet nu este activat).');
     if (env.requires.includes('console') && !(this.px?.console.enabled && this.cfg.secrets.pveConsolePassword)) out.push('Acest laborator are nevoie de consola serială Proxmox (proxmox.console nu este activată).');
     return out;
   }

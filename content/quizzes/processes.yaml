@@ -1,0 +1,102 @@
+lesson: processes
+questions:
+  - id: pr-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-04]
+    skills: [processes]
+    stem: Which signal does `kill PID` send when no signal is given?
+    options:
+      - { id: a, text: "SIGKILL (9)", why: "That must be requested with -9 or -KILL." }
+      - { id: b, text: "SIGTERM (15)", correct: true, why: "A polite request that the program can handle." }
+      - { id: c, text: "SIGHUP (1)", why: "Often means reload for daemons." }
+      - { id: d, text: "SIGSTOP (19)", why: "That pauses a process." }
+    explanation: Try SIGTERM first; use SIGKILL only if the process does not end.
+
+  - id: pr-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-04]
+    skills: [processes]
+    stem: List PID, user, %CPU and command name of all processes, highest CPU use first.
+    answers: ['ps -eo pid,user,%cpu,comm --sort=-%cpu( \| head.*)?', 'ps -eo pid,user,pcpu,comm --sort=-pcpu( \| head.*)?', 'ps -e -o pid,user,%cpu,comm --sort=-%cpu( \| head.*)?', 'ps -eo pid,user,%cpu,comm --sort -%cpu( \| head.*)?', 'ps aux --sort=-%cpu( \| head.*)?']
+    example: ps -eo pid,user,%cpu,comm --sort=-%cpu
+    explanation: "`-o` chooses columns, `--sort=-FIELD` sorts descending."
+
+  - id: pr-03
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-05]
+    skills: [processes]
+    stem: Which niceness gives a process the **smallest** share of a busy CPU?
+    options:
+      - { id: a, text: "-20", why: "That is the highest priority." }
+      - { id: b, text: "0", why: "The default." }
+      - { id: c, text: "19", correct: true, why: "The nicest value yields to everything else." }
+      - { id: d, text: "99", why: "Out of range for niceness." }
+    explanation: Niceness ranges from -20 (greedy) to 19 (generous).
+
+  - id: pr-04
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-05]
+    skills: [processes]
+    stem: Change the niceness of the running process with PID 2210 to 5.
+    answers: ['renice (-n )?\+?5 (-p )?2210', 'renice -n 5 2210', 'renice --priority 5 (-p )?2210']
+    example: renice -n 5 -p 2210
+    explanation: "`renice -n N -p PID`; `-u USER` changes all processes of a user."
+
+  - id: pr-05
+    type: multi
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-04, RUN-05]
+    skills: [processes]
+    select: 2
+    stem: User maria (not root) owns a process with niceness 5. Which of these can maria do?
+    options:
+      - { id: a, text: "Set its niceness to 10.", correct: true, why: "Users may make their processes nicer." }
+      - { id: b, text: "Set its niceness to 0.", why: "Lowering niceness needs root." }
+      - { id: c, text: "Send it SIGTERM.", correct: true, why: "Users can signal their own processes." }
+      - { id: d, text: "Kill root's processes.", why: "Only root can signal other users' processes." }
+    explanation: Normal users can raise niceness and signal their own processes only.
+
+  - id: pr-06
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [RUN-04]
+    skills: [processes]
+    context: |
+      ```console
+      $ uptime
+       10:15:02 up 3 days,  1 user,  load average: 3.95, 3.90, 3.80
+      $ nproc
+      4
+      ```
+    stem: What does this tell you?
+    options:
+      - { id: a, text: "The system is overloaded by a factor of four.", why: "Load is compared with the CPU count." }
+      - { id: b, text: "All four CPUs have been almost fully busy for at least 15 minutes.", correct: true, why: "Load ≈ CPU count, stable across 1/5/15 minutes." }
+      - { id: c, text: "Memory is exhausted.", why: "Load averages count runnable processes, not memory." }
+      - { id: d, text: "A process started a minute ago.", why: "The 1-minute value is not rising compared to the 15-minute one." }
+    explanation: Compare load with `nproc`, and the 1-minute value with the 15-minute value to see the trend.
+
+  - id: pr-07
+    type: order
+    kind: order
+    level: foundation
+    objectives: [RUN-04]
+    skills: [processes]
+    stem: Order the steps for dealing with a runaway process.
+    items:
+      - "Find it: ps --sort=-%cpu or top"
+      - "Check what it is and who owns it: pgrep -a, ps -o user,ppid"
+      - "Send SIGTERM: kill PID"
+      - "If it is still there, send SIGKILL: kill -9 PID"
+      - "Confirm it is gone: pgrep -a NAME"
+    explanation: Measure, identify, ask politely, force only if needed, verify.
