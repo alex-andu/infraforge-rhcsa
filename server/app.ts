@@ -108,6 +108,7 @@ export async function buildApp(deps: AppDeps) {
       modules: content.curriculum.modules.map((m) => ({
         ...m,
         completeness: moduleStatus.get(m.id),
+        cheatsheets: [...content.cheatsheets.values()].filter((c) => c.meta.modules.includes(m.id)).map((c) => ({ id: c.meta.id, title: c.meta.title })),
         lessons: m.lessons.map((l) => {
           if (typeof l !== 'string') return { ...l, planned: true };
           const x = content.lessons.get(l)!;

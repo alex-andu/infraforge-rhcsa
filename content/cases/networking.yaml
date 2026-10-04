@@ -1,0 +1,205 @@
+# "Why did this fail?" case studies: networking, host name and time.
+cases:
+  - id: ip-addr-lost-on-restart
+    title: The address that vanished at the next boot
+    summary: "A storage address added with ip addr add worked perfectly until the next boot: the kernel had it, NetworkManager never did."
+    areas: [networking]
+    objectives: [NET-01, NET-03]
+    skills: [networkmanager, ip-addressing]
+    story: |
+      **servera** got a second network card, `ens19`, for the storage network `10.20.0.0/24`. Its address must be
+      `10.20.0.61/24`. The administrator knew the `ip` command from other distributions and had the link working in
+      a minute.
+    did: |
+      ```console
+      # ip addr add 10.20.0.61/24 dev ens19
+      # ip link set ens19 up
+      # ping -c 2 10.20.0.50
+      PING 10.20.0.50 (10.20.0.50) 56(84) bytes of data.
+      64 bytes from 10.20.0.50: icmp_seq=1 ttl=64 time=0.412 ms
+      64 bytes from 10.20.0.50: icmp_seq=2 ttl=64 time=0.388 ms
+      ```
+    observed: |
+      After the next reboot the storage network is unreachable:
+
+      ```console
+      # ip -br addr show ens19
+      ens19            DOWN
+      # nmcli device status
+      DEVICE  TYPE      STATE         CONNECTION
+      ens18   ethernet  connected     ens18
+      ens19   ethernet  disconnected  --
+      lo      loopback  connected (externally)  lo
+      ```
+
+      (On some systems NetworkManager instead activates an automatic `Wired connection 1` DHCP profile on the new
+      card. Either way, `10.20.0.61` is gone.)
+    why: |
+      `ip` talks straight to the kernel. Its changes live in kernel memory and nothing writes them down. On RHEL 10,
+      what a device gets at boot is decided by NetworkManager from its [[connection-profile|connection profiles]],
+      stored as [[keyfile|keyfiles]] in `/etc/NetworkManager/system-connections/`.
+
+      ```layers
+      title: Where an address comes from
+      layers:
+        - { title: "Kernel", text: "Addresses and routes in use right now. ip addr add writes here, and only here." }
+        - { title: "NetworkManager", text: "Activates a profile on a device: at boot (autoconnect), on nmcli connection up, after a link change." }
+        - { title: "Profile on disk", text: "/etc/NetworkManager/system-connections/NAME.nmconnection - the only layer that survives a reboot." }
+      ```
+
+      There was no profile for `ens19`, so at boot nothing put the address back. `nmcli device modify` has the same
+      limitation: it changes the active configuration of a device, not a profile.
+    fix: |
+      Create a profile for the device (or modify the existing one, if `nmcli connection show` lists a profile for
+      ens19), then activate it:
+
+      ```console
+      # nmcli connection add type ethernet con-name storage ifname ens19 ipv4.method manual ipv4.addresses 10.20.0.61/24
+      Connection 'storage' (5b7e1f0c-...) successfully added.
+      # nmcli connection up storage
+      Connection successfully activated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/4)
+      ```
+
+      `connection.autoconnect` is `yes` by default for a new profile, which is what brings it up at boot.
+    verify: |
+      ```console
+      # nmcli -g ipv4.addresses,connection.autoconnect connection show storage
+      10.20.0.61/24
+      yes
+      # ls /etc/NetworkManager/system-connections/
+      ens18.nmconnection  storage.nmconnection
+      # ip -br addr show ens19
+      ens19            UP             10.20.0.61/24 fe80::be24:11ff:fe4a:2c11/64
+      ```
+
+      Reboot, then repeat `ip -br addr show ens19` and `ping -c 2 10.20.0.50`.
+    takeaway: "ip changes the kernel now; NetworkManager profiles decide what the kernel gets at every boot."
+    lessons: [networkmanager]
+    labs: [NET-01, NET-02, NET-03]
+    errors: []
+
+  - id: hostname-reverts
+    title: The host name that changed back
+    summary: "The new host name shows in every prompt until the reboot, then the old one is back: hostname set the kernel's transient name, not the static one."
+    areas: [networking, systemd]
+    objectives: [NET-02]
+    skills: [name-resolution, systemd]
+    story: |
+      **servera** is becoming the archive host and must be called `archive01.lab.example`. The administrator set the
+      name, logged in again to see it in the prompt, and moved on.
+    did: |
+      ```console
+      # hostname archive01.lab.example
+      # hostname
+      archive01.lab.example
+      ```
+    observed: |
+      Before the reboot, `hostnamectl` already shows two different names:
+
+      ```console
+      # hostnamectl | head -3
+           Static hostname: servera.lab.example
+        Transient hostname: archive01.lab.example
+                 Icon name: computer-vm
+      ```
+
+      After the reboot, `hostname` prints `servera.lab.example` again, and so does every prompt.
+    why: |
+      Linux has more than one host name. The **transient** host name is the one the kernel holds in memory; the
+      `hostname` command sets only that one. The **static** host name is the content of `/etc/hostname`, which
+      systemd reads at every boot to set the kernel's name. Since `/etc/hostname` still said
+      `servera.lab.example`, the boot restored it. (NetworkManager may also set a transient name from DHCP or DNS,
+      but only when no static name is configured.)
+    fix: |
+      ```console
+      # hostnamectl set-hostname archive01.lab.example
+      ```
+
+      `hostnamectl set-hostname` writes `/etc/hostname` and sets the running name at once. If the task also requires
+      the name to resolve, that is a separate step: an `/etc/hosts` line or a DNS record, checked with
+      `getent hosts archive01.lab.example`.
+    verify: |
+      ```console
+      # cat /etc/hostname
+      archive01.lab.example
+      # hostnamectl | head -1
+           Static hostname: archive01.lab.example
+      ```
+
+      No `Transient hostname` line means both names agree. Reboot and run `hostname` again.
+    takeaway: "hostname renames the machine until the next boot; hostnamectl set-hostname renames it for good."
+    lessons: [networkmanager, exam-strategy]
+    labs: [EXAM-02, INT-01]
+    errors: []
+
+  - id: chrony-not-synced
+    title: chronyd configured, clock still drifting
+    summary: "A new NTP server line in chrony.conf and an ntp rule in the client's firewall, yet the clock never synchronises: the configuration was never loaded and the firewall rule was beside the point."
+    areas: [networking, systemd]
+    objectives: [DEPLOY-04]
+    skills: [time]
+    story: |
+      The data-centre firewall blocks public NTP, so **servera** must take its time from the lab server
+      `serverb.lab.example` and from nothing else. The administrator added the server line and, to be safe, opened NTP
+      in servera's firewall.
+    did: |
+      ```console
+      # echo 'server serverb.lab.example iburst' >> /etc/chrony.conf
+      # firewall-cmd --permanent --add-service=ntp
+      success
+      # firewall-cmd --reload
+      success
+      ```
+    observed: |
+      An hour later the clock is still not synchronised, and serverb does not even appear among the sources:
+
+      ```console
+      # chronyc sources
+      MS Name/IP address         Stratum Poll Reach LastRx Last sample
+      ===============================================================================
+      ^? 203.0.113.17                  0   8     0     -     +0ns[   +0ns] +/-    0ns
+      ^? 198.51.100.40                 0   8     0     -     +0ns[   +0ns] +/-    0ns
+      # timedatectl | grep synchronized
+      System clock synchronized: no
+      ```
+    why: |
+      Two separate misunderstandings:
+
+      1. **chronyd reads `/etc/chrony.conf` only when it starts.** The new line was never loaded, so chronyd kept
+         polling the servers from the default `pool 2.rhel.pool.ntp.org iburst` line, which the data-centre firewall
+         blocks (`^?` and `Reach 0`). The pool line also contradicts the requirement "nothing else".
+      2. **A time client needs no firewall rule.** firewalld filters *incoming* connections. chronyd's requests to
+         serverb go out, and the replies are accepted as part of a tracked connection. The `ntp` service opens UDP 123
+         for hosts that *serve* time; on a client it only exposes a port for nothing.
+
+      If serverb still shows `^?` after a restart, check name resolution (`getent hosts serverb.lab.example`) and
+      whether serverb answers at all. Its firewall and its `allow` line belong to the server, not to this client.
+    fix: |
+      ```console
+      # sed -i 's/^pool /#pool /' /etc/chrony.conf
+      # grep -E '^(server|pool)' /etc/chrony.conf
+      server serverb.lab.example iburst
+      # systemctl restart chronyd
+      # systemctl is-enabled chronyd
+      enabled
+      ```
+
+      Unless a task asked for it, take the unneeded rule back out:
+      `firewall-cmd --permanent --remove-service=ntp && firewall-cmd --reload`.
+    verify: |
+      ```console
+      # chronyc sources
+      MS Name/IP address         Stratum Poll Reach LastRx Last sample
+      ===============================================================================
+      ^* serverb.lab.example           3   6    17    12   +105us[ +212us] +/-   1.2ms
+      # timedatectl | grep synchronized
+      System clock synchronized: yes
+      ```
+
+      `^*` marks the selected source; `Reach` grows towards 377 as replies arrive. `iburst` makes the first
+      synchronisation take seconds rather than minutes. After a reboot, `systemctl is-active chronyd` and
+      `chronyc sources` must show the same.
+    takeaway: "chronyd reads its configuration only at start: edit, restart, then prove it with chronyc sources."
+    lessons: [time-sync, firewalld]
+    labs: [TIME-01, SYS-03]
+    errors: []

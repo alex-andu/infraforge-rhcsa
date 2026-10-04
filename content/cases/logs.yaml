@@ -1,0 +1,70 @@
+# "Why did this fail?" case studies: logging.
+cases:
+  - id: journal-lost-at-reboot
+    title: Last night's errors are gone
+    summary: "The journal showed the payroll errors all evening; after the overnight reboot journalctl -b -1 finds nothing, because the journal lived in memory."
+    areas: [logs]
+    objectives: [RUN-08, RUN-07]
+    skills: [logs]
+    story: |
+      The payroll application on **servera** logged errors during the evening run. The administrator looked at them
+      with journalctl, planned a closer analysis for the morning, and went home. Overnight the on-call engineer
+      rebooted the server to clear a hung process.
+    did: |
+      In the evening:
+
+      ```console
+      # journalctl -t payroll -p err --since today
+      Oct 06 21:14:03 servera payroll[4412]: batch 17: cannot open /srv/payroll/rates.csv
+      Oct 06 21:14:09 servera payroll[4412]: batch 17 aborted
+      ```
+    observed: |
+      In the morning:
+
+      ```console
+      # journalctl --list-boots
+      IDX BOOT ID                          FIRST ENTRY                  LAST ENTRY
+        0 6f1c0a9e2b6d4e1f9a3c5b7d8e0f1a2b Wed 2026-10-07 03:12:40 EEST Wed 2026-10-07 08:41:02 EEST
+      # journalctl -b -1
+      Specifying boot ID or boot offset has no effect, no persistent journal was found.
+      ```
+    why: |
+      systemd-journald stores the journal according to `Storage=` in `journald.conf`. The default, `auto`, means:
+      write to `/var/log/journal` **if that directory exists**, otherwise keep the journal in `/run/log/journal`.
+      `/run` is a tmpfs in RAM, and nothing in it survives a shutdown.
+
+      ```console
+      # ls -d /var/log/journal
+      ls: cannot access '/var/log/journal': No such file or directory
+      # journalctl --header | grep 'File path'
+      File path: /run/log/journal/5c1e.../system.journal
+      ```
+
+      Before giving up on last night, look in the text logs: if rsyslog runs (`systemctl is-active rsyslog`), it
+      received the same messages from journald and wrote them to `/var/log/messages`, which is on disk:
+      `grep payroll /var/log/messages`.
+    fix: |
+      ```console
+      # mkdir -p /etc/systemd/journald.conf.d
+      # printf '[Journal]\nStorage=persistent\n' > /etc/systemd/journald.conf.d/persistent.conf
+      # systemctl restart systemd-journald
+      # journalctl --flush
+      ```
+
+      With `Storage=persistent`, journald creates `/var/log/journal` itself; `--flush` moves what is still in `/run`
+      to disk. Setting `Storage=persistent` in `/etc/systemd/journald.conf`, or simply creating `/var/log/journal`
+      with the default `auto`, works as well. Use whichever the task names.
+    verify: |
+      ```console
+      # ls /var/log/journal/$(cat /etc/machine-id)/
+      system.journal
+      # journalctl --header | grep 'File path'
+      File path: /var/log/journal/5c1e.../system.journal
+      ```
+
+      The real proof needs a reboot: afterwards `journalctl --list-boots` lists at least two boots, and
+      `journalctl -b -1` shows the previous one.
+    takeaway: "Unless /var/log/journal exists or Storage=persistent is set, the journal forgets everything at shutdown: set it up before you need it."
+    lessons: [logs-journal]
+    labs: [LOG-01, TRB-04]
+    errors: []

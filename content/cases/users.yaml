@@ -1,0 +1,121 @@
+# "Why did this fail?" case studies: users, groups and sudo.
+cases:
+  - id: sudo-dropin-with-dot
+    title: The sudo rule that sudo never read
+    summary: "A correct rule in /etc/sudoers.d/operators.conf, written with visudo and syntax-checked, and still 'not in the sudoers file': sudo skips drop-in files whose names contain a dot."
+    areas: [users]
+    objectives: [USERS-04]
+    skills: [sudo]
+    story: |
+      The operations team (group `operators`: petra, nina and omar) needs full sudo rights on **servera**. The
+      administrator did everything by the book: a drop-in instead of editing `/etc/sudoers`, written with `visudo`,
+      validated afterwards.
+    did: |
+      ```console
+      # visudo -f /etc/sudoers.d/operators.conf
+      # cat /etc/sudoers.d/operators.conf
+      %operators  ALL=(ALL)  ALL
+      # visudo -c
+      /etc/sudoers: parsed OK
+      ```
+    observed: |
+      petra, in a fresh login:
+
+      ```console
+      $ sudo -i
+      [sudo] password for petra:
+      petra is not in the sudoers file.
+      ```
+
+      As root, `sudo -l -U petra` answers `User petra is not allowed to run sudo on servera.`
+    why: |
+      The last line of `/etc/sudoers`, `#includedir /etc/sudoers.d` (despite the `#`, a directive), makes sudo read
+      the drop-ins, but **skips every file whose name ends in `~` or contains a `.`**. That rule keeps editor backups
+      and package leftovers such as `.rpmnew` out of the policy, and it silently drops `operators.conf` too.
+
+      The clue was in the `visudo -c` output: it lists every file it parses, and the drop-in was not among them.
+      Other ways the same rule fails, for comparison:
+
+      | Mistake | What you see |
+      |---|---|
+      | dot in the file name | file not listed by `visudo -c`; user "not in the sudoers file" |
+      | `operators` without `%` | rule applies to a *user* called operators; same message for petra |
+      | syntax error (file edited without visudo) | `visudo -c` and sudo report a parse error with file and line |
+      | drop-in writable by others, or not owned by root | sudo prints an error naming the file; fix with `chown root:root` and `chmod 0440` |
+      | petra tests in an old session | the group is missing from `id` in that shell (see the group-membership case) |
+    fix: |
+      ```console
+      # mv /etc/sudoers.d/operators.conf /etc/sudoers.d/operators
+      # chmod 0440 /etc/sudoers.d/operators
+      # visudo -c
+      /etc/sudoers: parsed OK
+      /etc/sudoers.d/operators: parsed OK
+      ```
+    verify: |
+      ```console
+      # sudo -l -U petra
+      ...
+      User petra may run the following commands on servera:
+          (ALL) ALL
+      ```
+
+      Then, as petra in a new login, `sudo whoami` prints `root`. The drop-in is a file on disk, so the rule survives
+      a reboot; also check that a user outside the group (`sudo -l -U maria`) is still not allowed.
+    takeaway: "Drop-ins in /etc/sudoers.d must have names without dots; visudo -c lists the files sudo really reads."
+    lessons: [passwords-sudo]
+    labs: [USR-03, USR-01, USR-02]
+    errors: []
+
+  - id: group-membership-needs-new-login
+    title: Added to the group, still denied
+    summary: "alice was added to devteam and id alice confirms it, but her shell still gets Permission denied: group membership is read at login, and her session predates the change."
+    areas: [users, permissions]
+    objectives: [USERS-03, FS-05]
+    skills: [groups, permissions]
+    story: |
+      alice joined the development team. The shared directory `/srv/devteam` on **servera** belongs to group
+      `devteam` with mode `2770`. alice was logged in over SSH, waiting, while the administrator added her.
+    did: |
+      ```console
+      # usermod -aG devteam alice
+      # id alice
+      uid=1001(alice) gid=1001(alice) groups=1001(alice),2001(devteam)
+      ```
+    observed: |
+      In alice's existing SSH session:
+
+      ```console
+      $ touch /srv/devteam/notes.txt
+      touch: cannot touch '/srv/devteam/notes.txt': Permission denied
+      $ id
+      uid=1001(alice) gid=1001(alice) groups=1001(alice) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+      ```
+    why: |
+      The two `id` commands answer different questions:
+
+      - `id alice` (with a name) reads the account database, `/etc/passwd` and `/etc/group`. usermod changed that,
+        so devteam is there.
+      - `id` (no name) shows the credentials of the **current process**. A process gets its group list once, at
+        login, when sshd, login or su read `/etc/group`; every child inherits it. alice's shell started before the
+        change and keeps the old list for as long as it runs.
+
+      The kernel checks the process's groups, not the database, so the directory treats alice as "others". The same
+      applies to services: a daemon whose account was added to a group must be restarted. (A related but different
+      mistake: `usermod -G devteam alice` without `-a` *replaces* all her supplementary groups.)
+    fix: |
+      Nothing on the server needs to change. alice logs out and in again, or, for one shell only, runs
+      `newgrp devteam`. For a service account: `systemctl restart SERVICE`.
+    verify: |
+      ```console
+      # su - alice -c 'id -Gn'
+      alice devteam
+      # su - alice -c 'touch /srv/devteam/notes.txt && ls -l /srv/devteam/notes.txt'
+      -rw-r--r--. 1 alice devteam 0 Oct  4 10:21 /srv/devteam/notes.txt
+      ```
+
+      `su -` starts a fresh login, so it shows what alice's next session will get. Membership is stored in
+      `/etc/group` (`getent group devteam`), so it survives a reboot.
+    takeaway: "Group changes reach new logins only; check the session with id, the database with id USER."
+    lessons: [users-groups, permissions]
+    labs: [USR-03, PERM-04, USR-01]
+    errors: []

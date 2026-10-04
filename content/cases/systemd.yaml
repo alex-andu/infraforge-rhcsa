@@ -1,0 +1,204 @@
+# "Why did this fail?" case studies: services, timers and boot targets.
+cases:
+  - id: service-enabled-not-started
+    title: Started, then enabled, and still down
+    summary: "A web server started by hand vanished at the reboot; the 'fix' enabled it and left it stopped. Running now and starting at boot are two different states."
+    areas: [systemd]
+    objectives: [DEPLOY-02, RUN-09]
+    skills: [systemd]
+    story: |
+      On Monday the administrator started Apache on **servera** for the content team. On Wednesday, after a reboot
+      for patches, the site was down. Told that the service "must also start at boot", the administrator enabled it
+      and reported the site fixed.
+    did: |
+      Monday:
+
+      ```console
+      # systemctl start httpd
+      ```
+
+      Wednesday, after the reboot:
+
+      ```console
+      # systemctl enable httpd
+      Created symlink '/etc/systemd/system/multi-user.target.wants/httpd.service' → '/usr/lib/systemd/system/httpd.service'.
+      ```
+    observed: |
+      The site is still down on Wednesday afternoon:
+
+      ```console
+      # systemctl is-enabled httpd
+      enabled
+      # systemctl is-active httpd
+      inactive
+      ```
+    why: |
+      A unit has two independent states, and each command changes only one of them:
+
+      | Command | Running now (`is-active`) | Started at boot (`is-enabled`) |
+      |---|---|---|
+      | `systemctl start httpd` | yes | unchanged |
+      | `systemctl enable httpd` | unchanged | yes: a symlink in `multi-user.target.wants/` |
+      | `systemctl enable --now httpd` | yes | yes |
+
+      An [[enabled-unit]] is started when the boot reaches the target that wants it. Enabling creates that symlink and
+      nothing more, so on Wednesday the service would only have come up at the *next* reboot. Monday's start, in turn,
+      left no trace on disk. The reverse operations behave the same way: `stop` does not disable, and `disable` does
+      not stop.
+    fix: |
+      ```console
+      # systemctl enable --now httpd
+      ```
+
+      `--now` starts the unit in the same command (and with `disable --now`, stops it). If the start fails, read
+      `systemctl status httpd` and `journalctl -u httpd -b` before trying anything else.
+    verify: |
+      ```console
+      # systemctl is-enabled httpd; systemctl is-active httpd
+      enabled
+      active
+      ```
+
+      Test the service itself (`curl http://servera/` from another host), then reboot and run both checks again.
+    takeaway: "enable is for the next boot, start is for now; enable --now does both, and is-enabled plus is-active proves both."
+    lessons: [systemd-services, exam-strategy]
+    labs: [SYS-01, SYS-02, SYS-03, EXAM-02]
+    errors: []
+
+  - id: timer-never-fires
+    title: The timer that never fired
+    summary: "A cleanup service and its timer were written correctly and the service ran once in the test, but the timer was never enabled or started, so the nightly run never happened."
+    areas: [systemd]
+    objectives: [DEPLOY-01]
+    skills: [scheduling, systemd]
+    story: |
+      An application on **servera** fills `/srv/app/tmp` with temporary files. The team wants a nightly cleanup at
+      02:00, logged in the journal, so the administrator wrote a systemd service and timer pair and tested it.
+    did: |
+      ```console
+      # cat /etc/systemd/system/app-cleanup.service
+      [Unit]
+      Description=Remove week-old files from /srv/app/tmp
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/bin/find /srv/app/tmp -type f -mtime +7 -delete
+      # cat /etc/systemd/system/app-cleanup.timer
+      [Unit]
+      Description=Nightly cleanup of /srv/app/tmp
+
+      [Timer]
+      OnCalendar=*-*-* 02:00:00
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+      # systemctl daemon-reload
+      # systemctl enable --now app-cleanup.service
+      The unit files have no installation config (WantedBy=, RequiredBy=, UpheldBy=,
+      Also=, or Alias= settings in the [Install] section, and DefaultInstance= for
+      template units). This means they are not meant to be enabled or disabled using systemctl.
+      ...
+      ```
+
+      The journal showed `Finished app-cleanup.service`, and old files were gone, so the test looked successful.
+    observed: |
+      A week later the directory is full again, and the journal shows only that single run:
+
+      ```console
+      # systemctl list-timers app-cleanup.timer
+      0 timers listed.
+      Pass --all to see loaded but inactive timers, too.
+      # systemctl is-enabled app-cleanup.timer
+      disabled
+      ```
+    why: |
+      The **timer** is the unit that schedules; the **service** is only what it starts. `enable --now` was aimed at
+      the service: `--now` ran it once (the "successful test"), and the enable part had nothing to do, because the
+      service has no `[Install]` section. That is exactly what the long warning said. The timer, the only unit that
+      knows about 02:00, was never started, and never enabled, so it would not have started at boot either.
+
+      ```flow
+      title: How the nightly run should happen
+      steps:
+        - { title: "timers.target", text: "reached at boot; wants app-cleanup.timer (after enable)" }
+        - { title: "app-cleanup.timer", text: "active, waits for OnCalendar=*-*-* 02:00:00" }
+        - { title: "app-cleanup.service", text: "started by the timer (same name, so no Unit= needed)" }
+        - { title: "journal", text: "find's run is logged under the service" }
+      ```
+    fix: |
+      ```console
+      # systemctl enable --now app-cleanup.timer
+      Created symlink '/etc/systemd/system/timers.target.wants/app-cleanup.timer' → '/etc/systemd/system/app-cleanup.timer'.
+      ```
+
+      Leave the service unenabled; it should run only when the timer starts it.
+    verify: |
+      ```console
+      # systemctl list-timers app-cleanup.timer
+      NEXT                         LEFT LAST PASSED UNIT              ACTIVATES
+      Mon 2026-10-05 02:00:00 EEST  9h  -    -      app-cleanup.timer app-cleanup.service
+      # systemctl is-enabled app-cleanup.timer
+      enabled
+      ```
+
+      `systemd-analyze calendar '*-*-* 02:00:00'` shows when the expression next elapses. After a reboot the timer
+      must be listed again, and the morning after a run `journalctl -u app-cleanup.service --since today` shows it.
+    takeaway: "Enable and start the .timer, not the .service; prove it with systemctl list-timers."
+    lessons: [scheduling, systemd-services]
+    labs: [SCHED-01, SYS-02]
+    errors: []
+
+  - id: default-target-isolate
+    title: Back to the graphical login after a reboot
+    summary: "systemctl isolate switched the running server to multi-user.target, but the next boot used the default target again, which was still graphical."
+    areas: [systemd, boot]
+    objectives: [DEPLOY-03, RUN-02]
+    skills: [boot, systemd]
+    story: |
+      **servera** was installed with a desktop it does not need. The task: it must boot into the text-mode
+      `multi-user.target` by default. The administrator switched targets and saw the graphical login disappear.
+    did: |
+      ```console
+      # systemctl isolate multi-user.target
+      # systemctl list-units --type=target --state=active | grep -c graphical
+      0
+      ```
+    observed: |
+      After the next reboot the graphical login screen is back:
+
+      ```console
+      # systemctl get-default
+      graphical.target
+      ```
+    why: |
+      `isolate` changes the **running** system: it starts the requested target with its dependencies and stops every
+      unit the target does not need. It does not touch the configuration used at boot. The [[default-target]] is
+      the symbolic link `/etc/systemd/system/default.target`, which systemd follows at every boot, and it still
+      pointed to `graphical.target`.
+
+      One more place can override it: a `systemd.unit=` argument on the kernel command line wins for that boot.
+      `cat /proc/cmdline` shows whether one is set.
+    fix: |
+      ```console
+      # systemctl set-default multi-user.target
+      Removed '/etc/systemd/system/default.target'.
+      Created symlink '/etc/systemd/system/default.target' → '/usr/lib/systemd/system/multi-user.target'.
+      ```
+
+      `set-default` only changes the next boot. If the task also wants the change now, add
+      `systemctl isolate multi-user.target`.
+    verify: |
+      ```console
+      # systemctl get-default
+      multi-user.target
+      # readlink /etc/systemd/system/default.target
+      /usr/lib/systemd/system/multi-user.target
+      ```
+
+      Reboot. `systemctl list-units --type=target --state=active | grep graphical` must print nothing, and the
+      console shows a text login prompt.
+    takeaway: "isolate switches targets now; set-default chooses the target for every boot."
+    lessons: [systemd-services, boot-troubleshooting]
+    labs: [SYS-01, SYS-02, TRB-04]
+    errors: []

@@ -18,7 +18,7 @@ export interface LessonRef {
 }
 export type CompletenessKey = 'theory' | 'commands' | 'visuals' | 'verify' | 'failures' | 'guided' | 'independent' | 'troubleshooting' | 'quiz' | 'cheatsheet' | 'ex200';
 export interface ModuleCompleteness { id: string; complete: boolean; items: { key: CompletenessKey; ok: boolean; detail: string }[] }
-export interface Module { id: string; number: number; title: string; summary: string; lessons: LessonRef[]; track: string[]; completeness?: ModuleCompleteness }
+export interface Module { id: string; number: number; title: string; summary: string; lessons: LessonRef[]; track: string[]; completeness?: ModuleCompleteness; cheatsheets?: { id: string; title: string }[] }
 export interface LabSummary {
   id: string; title: string; mode: LabMode; level: Level; minutes: number; summary: string; objectives: string[]; skills: string[]; commands: string[];
   nodes: number; reboot: boolean; requires: ('console' | 'repo' | 'internet')[]; tags: string[]; symptom?: string;

@@ -1,0 +1,70 @@
+# "Why did this fail?" case studies: LVM.
+cases:
+  - id: lvextend-without-filesystem
+    title: Extended by 512 MiB, still full
+    summary: "lvextend reported success and lvs shows the new size, but df and the application still see the old one: the logical volume grew, its file system did not."
+    areas: [lvm, storage]
+    objectives: [FS-04, STOR-04]
+    skills: [lvm, filesystems]
+    story: |
+      The reporting job on **servera** fails with *No space left on device* in `/srv/reports`. The volume group has
+      free extents, so the administrator added 512 MiB to the logical volume and closed the ticket as "extended,
+      done".
+    did: |
+      ```console
+      # lvextend -L +512M /dev/vgapp/lvreports
+        Size of logical volume vgapp/lvreports changed from 1.00 GiB (256 extents) to 1.50 GiB (384 extents).
+        Logical volume vgapp/lvreports successfully resized.
+      ```
+    observed: |
+      The next night the job fails with the same error. The two tools disagree:
+
+      ```console
+      # lvs vgapp/lvreports
+        LV        VG    Attr       LSize Pool Origin Data%  Meta%  Move Log Cpy%Sync Convert
+        lvreports vgapp -wi-ao---- 1.50g
+      # df -h /srv/reports
+      Filesystem                    Size  Used Avail Use% Mounted on
+      /dev/mapper/vgapp-lvreports  1014M 1014M   20K 100% /srv/reports
+      ```
+    why: |
+      A [[logical-volume]] is only a block device. The XFS file system on it records its own size in its superblock
+      and keeps using exactly that much space, however large the device underneath becomes.
+
+      ```layers
+      title: What lvextend changed
+      layers:
+        - { title: "XFS file system", text: "still 1 GiB - df reads this layer. Unchanged." }
+        - { title: "Logical volume vgapp/lvreports", text: "now 1.50 GiB (384 extents) - lvs reads this layer." }
+        - { title: "Volume group vgapp", text: "128 extents fewer free" }
+        - { title: "Physical volumes", text: "unchanged" }
+      ```
+
+      `lvextend` without `-r` (`--resizefs`) touches only the LV layer. The extra 512 MiB exists, but nothing uses it.
+    fix: |
+      Grow the file system into the space. XFS grows online, by mount point:
+
+      ```console
+      # xfs_growfs /srv/reports
+      ...
+      data blocks changed from 262144 to 393216
+      ```
+
+      For ext4 the equivalent is `resize2fs /dev/vgapp/lvreports`. Next time do both in one step with
+      `lvextend -r -L +512M vgapp/lvreports`. XFS can grow but never shrink, so check the requested size before
+      running it.
+    verify: |
+      ```console
+      # lvs --noheadings -o lv_size vgapp/lvreports
+        1.50g
+      # df -h /srv/reports
+      Filesystem                    Size  Used Avail Use% Mounted on
+      /dev/mapper/vgapp-lvreports   1.5G 1018M  503M  67% /srv/reports
+      ```
+
+      lvs and df must agree. The new size is stored on disk in both layers, so a reboot changes nothing; checking
+      `df -h /srv/reports` after the next reboot costs ten seconds and confirms it.
+    takeaway: "An LV is a container; grow what is inside it too, ideally in one step with lvextend -r."
+    lessons: [lvm]
+    labs: [LVM-04, LVM-02, INT-04]
+    errors: []

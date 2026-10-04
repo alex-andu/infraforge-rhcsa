@@ -1,0 +1,86 @@
+# "Why did this fail?" case studies: the boot process and recovery.
+cases:
+  - id: rd-break-without-autorelabel
+    title: New root password, and nobody can log in
+    summary: "The root password was reset at rd.break and passwd reported success, but after the reboot every password login fails, including users whose passwords never changed: /etc/shadow lost its SELinux label."
+    areas: [boot, selinux]
+    objectives: [RUN-03, SEC-06]
+    skills: [boot, selinux, passwords]
+    story: |
+      Nobody knows the root password of **servera**, and no other account has sudo. The administrator interrupted the
+      boot at the GRUB menu (`e`, `rd.break` appended to the `linux` line, Ctrl+X), reset the password, and rebooted
+      as quickly as possible because users were waiting.
+    did: |
+      At the emergency shell in the initramfs:
+
+      ```text
+      switch_root:/# mount -o remount,rw /sysroot
+      switch_root:/# chroot /sysroot
+      sh-5.2# passwd root
+      New password:
+      Retype new password:
+      passwd: all authentication tokens updated successfully.
+      sh-5.2# exit
+      switch_root:/# exit
+      ```
+    observed: |
+      The system boots normally, then:
+
+      ```text
+      servera login: root
+      Password:
+      Login incorrect
+      ```
+
+      The same happens to every local user logging in with a password, on the console and over SSH, although their
+      passwords did not change. SELinux is enforcing.
+    why: |
+      At `rd.break` the system is still running from the initramfs, before the SELinux policy is loaded. `passwd`
+      does not edit `/etc/shadow` in place; it writes a new file and renames it over the old one. Created without a
+      policy, the new file gets **no SELinux label** at all, which the running system later sees as `unlabeled_t`.
+
+      ```flow
+      title: From reset to lockout
+      steps:
+        - { title: "rd.break", text: "no SELinux policy loaded yet" }
+        - { title: "passwd root", text: "new /etc/shadow written without a label" }
+        - { title: "normal boot", text: "policy loaded, enforcing" }
+        - { title: "login", text: "the password checkers may read only shadow_t: denied for every account" }
+      ```
+
+      That is why the whole shadow file, and so every password login, is affected rather than root alone.
+      `touch /.autorelabel` before leaving the chroot would have made the next boot relabel all files, including
+      the new shadow file.
+
+      Booting with `enforcing=0` or setting SELinux to permissive also lets people log in, which is why it is
+      tempting: it removes the protection instead of correcting the label. At most it is a step to reach a shell;
+      the fix is the relabel.
+    fix: |
+      Interrupt the boot again with `rd.break`. The password does not need to be changed again:
+
+      ```text
+      switch_root:/# mount -o remount,rw /sysroot
+      switch_root:/# chroot /sysroot
+      sh-5.2# touch /.autorelabel
+      sh-5.2# exit
+      switch_root:/# exit
+      ```
+
+      The next boot relabels every file system (this takes a while on large disks) and reboots once more by itself.
+    verify: |
+      Log in as root with the new password, then:
+
+      ```console
+      # ls -Z /etc/shadow
+      system_u:object_r:shadow_t:s0 /etc/shadow
+      # getenforce
+      Enforcing
+      # ls /.autorelabel
+      ls: cannot access '/.autorelabel': No such file or directory
+      ```
+
+      The flag file is removed after a successful relabel. Log in as a regular user too, and over SSH.
+    takeaway: "A file written at rd.break has no SELinux label: touch /.autorelabel before you leave the chroot."
+    lessons: [boot-troubleshooting, selinux-fundamentals]
+    labs: [TRB-04]
+    errors: []
