@@ -1,0 +1,120 @@
+id: LVM-04
+title: The volume that didn't grow, and the one that won't mount
+version: 1
+mode: troubleshooting
+level: advanced
+minutes: 40
+summary: One logical volume was extended but its file system still has the old size; another was renamed and its /etc/fstab entry now points to a device that no longer exists. Diagnose both from evidence and fix them without losing data.
+story: |
+  Yesterday the storage team worked on servera. The ticket for `/srv/reports` says "extended by 512 MiB, done",
+  yet the reporting job still fails with *No space left on device*. They also renamed the archive volume to follow
+  the new naming rule (every logical volume name starts with `lv_`). Since then `/srv/archive` is empty, and the
+  monitoring warns that the next boot will fail. Nobody wants to reboot until you have looked at it.
+objectives: [FS-04, STOR-04, STOR-05, FS-01]
+skills: [lvm, filesystems, fstab]
+commands: [lvs, vgs, lvextend, xfs-growfs, df, findmnt, mount, blkid]
+prerequisites: [LVM-01, LVM-02]
+learning:
+  - Tell the size of a logical volume from the size of its file system
+  - Grow an XFS file system online after an incomplete lvextend
+  - Recognise that LV device paths change with lvrename, while file system UUIDs do not
+  - Validate /etc/fstab before a reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Reporting server }
+setup:
+  - component: lvm-volume
+    with: { disk: "{{servera.disk1}}", part_mib: 2048, vg: vgapp, lv: lvreports, lv_mib: 512, fstype: xfs, mountpoint: /srv/reports, seed: "Quarterly reports Q1-Q3: must survive" }
+  - component: lvm-volume
+    with: { disk: "{{servera.disk2}}", part_mib: 1024, vg: vgdocs, lv: archive, lv_mib: 512, fstype: xfs, mountpoint: /srv/archive, seed: "Signed contracts archive: must survive" }
+faults:
+  - { component: lv-extended-no-fs, with: { vg: vgapp, lv: lvreports, mountpoint: /srv/reports, add_mib: 512 } }
+  - { component: lv-renamed, with: { vg: vgdocs, old_lv: archive, new_lv: lv_archive, mountpoint: /srv/archive } }
+tasks:
+  - id: reports
+    title: /srv/reports really uses its 1 GiB
+    description: |
+      The logical volume `vgapp/lvreports` is already 1 GiB. Its file system must use that space while
+      `/srv/reports` stays mounted, and the reports in it must be intact.
+    skills: [lvm, filesystems]
+    hints:
+      - A logical volume and the file system on it have separate sizes. Compare what LVM reports with what the mounted file system reports.
+      - "`lvs vgapp` shows the LV size; `df -h /srv/reports` shows the file system size. One of the two layers was not resized."
+      - "`lvextend` grows only the LV unless it is told to resize the file system too (`-r`). XFS is grown with its own tool, online, by mount point."
+      - "`xfs_growfs /srv/reports`, then `df -h /srv/reports`."
+    checks:
+      - { type: lv, vg: vgapp, lv: lvreports, min_mib: 1000 }
+      - { type: fs_size, mountpoint: /srv/reports, min_mib: 900 }
+      - { type: mount, mountpoint: /srv/reports, fstype: xfs }
+      - { type: file_contains, path: /srv/reports/IMPORTANT.txt, pattern: "Quarterly reports Q1-Q3", fixed: true, label: The reports are intact }
+
+  - id: archive
+    title: /srv/archive mounts again, at every boot
+    description: |
+      `/srv/archive` must be mounted from the renamed logical volume **`vgdocs/lv_archive`** (keep the new name), now
+      and at every boot, with its data intact. `/etc/fstab` must be free of errors so that servera boots cleanly.
+      Prove it with **Check with reboot**.
+    skills: [lvm, fstab]
+    hints:
+      - Before any reboot, ask the system whether /etc/fstab is valid. Which entry does it complain about?
+      - "`findmnt --verify --verbose` names a source that does not exist. Compare it with `lvs vgdocs` and `ls /dev/vgdocs/`."
+      - "`lvrename` changes the device paths `/dev/VG/LV` and `/dev/mapper/VG-LV`. The file system UUID does not change, which is why UUIDs are the safer reference."
+      - "Point the entry at `/dev/vgdocs/lv_archive` or `UUID=$(blkid -s UUID -o value /dev/vgdocs/lv_archive)`, then `findmnt --verify; systemctl daemon-reload; mount -a`."
+    checks:
+      - { type: lv, vg: vgdocs, lv: lv_archive }
+      - { type: lv, id: old-name-gone, vg: vgdocs, lv: archive, present: false, label: The volume keeps its new name }
+      - { type: mount, mountpoint: /srv/archive, fstype: xfs, source: /dev/vgdocs/lv_archive }
+      - { type: fstab, mountpoint: /srv/archive, fstype: xfs }
+      - { type: fstab_valid }
+      - { type: file_contains, path: /srv/archive/IMPORTANT.txt, pattern: "Signed contracts archive", fixed: true, label: The archive is intact }
+diagnosis:
+  symptom: "`/srv/reports` reports *No space left on device* although its LV was extended, and `/srv/archive` is empty and unmounted; a reboot would stop in emergency mode."
+  causes:
+    - The LV was extended but the file system on it was not grown
+    - The volume group ran out of free extents
+    - The fstab entry refers to a device path that no longer exists
+    - The file system on the archive volume was damaged or recreated
+    - The mount point directory is missing
+  inspect:
+    - { run: "lvs vgapp; df -h /srv/reports", look_for: "LSize 1.00g in lvs, but a file system of roughly 450 MiB in df" }
+    - { run: "findmnt --verify --verbose", look_for: "`[E] unreachable source: /dev/vgdocs/archive: No such file or directory`" }
+    - { run: "lvs vgdocs; ls -l /dev/vgdocs/", look_for: "the LV is now called `lv_archive`; there is no `archive` any more" }
+    - { run: "blkid /dev/vgdocs/lv_archive", look_for: "an intact xfs file system: the data is still there, only the name changed" }
+    - { run: "grep archive /etc/fstab", look_for: "the fstab line still uses `/dev/vgdocs/archive`" }
+  evidence: |
+    LVM says `lvreports` is 1 GiB, the mounted XFS says about 450 MiB: the extra extents are allocated but unused.
+    `findmnt --verify` reports the archive's source as unreachable; `lvs` shows the same volume under its new name,
+    and `blkid` finds the original XFS file system on it.
+  root_cause: |
+    Two incomplete changes. `lvextend -L +512M` was run without `-r`, so only the LV grew - the XFS file system
+    still has its old size. The archive LV was renamed with `lvrename`, which changes `/dev/vgdocs/...` and
+    `/dev/mapper/vgdocs-...`, but its fstab entry still names the old path. At the next boot systemd would wait for
+    `/dev/vgdocs/archive`, time out, fail `local-fs.target` and drop to emergency mode.
+  fix: |
+    ```bash
+    xfs_growfs /srv/reports
+    sed -i 's#^/dev/vgdocs/archive #/dev/vgdocs/lv_archive #' /etc/fstab   # or use UUID=...
+    findmnt --verify
+    systemctl daemon-reload
+    mount -a
+    ```
+  verify: "`df -h /srv/reports` shows about 1 GiB, `findmnt /srv/archive` shows `/dev/mapper/vgdocs-lv_archive`, `findmnt --verify` reports no errors, the data files are there, and **Check with reboot** confirms both mounts come back."
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  # reports: LV grown, file system not
+  lvs vgapp ; df -h /srv/reports
+  xfs_growfs /srv/reports            # online; for ext4 it would be resize2fs /dev/vgapp/lvreports
+  df -h /srv/reports
+
+  # archive: renamed LV, stale fstab path
+  findmnt --verify --verbose         # unreachable source: /dev/vgdocs/archive
+  lvs vgdocs                         # lv_archive
+  vim /etc/fstab                     # /dev/vgdocs/lv_archive  /srv/archive  xfs  defaults 0 0
+  #   (UUID=<blkid of /dev/vgdocs/lv_archive> is even better: it survives future renames)
+  findmnt --verify && systemctl daemon-reload && mount -a
+  cat /srv/archive/IMPORTANT.txt
+  ```
+  Renaming the volume back with `lvrename vgdocs lv_archive archive` would also mount it, but it undoes the
+  requested naming rule. Next time, `lvextend -r` resizes the LV and the file system in one step.
+tags: [lvm, lvextend, xfs-growfs, lvrename, fstab, troubleshooting]

@@ -1,5 +1,5 @@
-# Course structure. Modules list written lessons by id and announce planned lessons (planned: true) so every
-# EX200 objective is mapped from day one. "track" is the recommended lab sequence for the module.
+# Course structure. Modules list their lessons by id; "track" is the recommended lab sequence for the module:
+# guided first, then assisted and independent practice, then troubleshooting.
 course:
   id: rhcsa
   title: InfraForge RHCSA
@@ -11,28 +11,28 @@ modules:
     title: RHEL 10 fundamentals
     summary: What RHEL is, the file system hierarchy, the shell and its syntax, switching users, editing files and the documentation available offline on every system.
     lessons: [rhel-overview, shell-basics, documentation]
-    track: [TOOL-01, DOC-01]
+    track: [TOOL-01, DOC-01, FUND-01, FUND-02]
 
   - id: tools
     number: 2
     title: Essential tools
     summary: Files, directories and links, redirection and pipes, grep and regular expressions, text processing, find, and archives.
     lessons: [files-and-links, redirection-grep, text-processing, archives]
-    track: [TOOL-01, TOOL-02, TOOL-03]
+    track: [TOOL-01, TOOL-02, TOOL-03, TOOL-04, TOOL-05]
 
   - id: users
     number: 3
     title: Users, groups and privileged access
     summary: Local accounts, primary and supplementary groups, passwords and aging, and delegating root with sudo.
     lessons: [users-groups, passwords-sudo]
-    track: [USR-01]
+    track: [USR-01, USR-02, USR-03]
 
   - id: permissions
     number: 4
     title: Permissions and default permissions
     summary: Ownership, ugo/rwx, the special bits, umask, and a method for diagnosing permission problems.
     lessons: [permissions]
-    track: [PERM-01]
+    track: [PERM-02, PERM-01, PERM-03, PERM-04]
 
   - id: services
     number: 5
@@ -44,7 +44,7 @@ modules:
       - tuning
       - scheduling
       - time-sync
-    track: [PROC-01, SYS-01, TUNE-01, SCHED-01, TIME-01]
+    track: [PROC-01, SYS-01, TUNE-01, SCHED-01, TIME-01, SYS-02, SYS-03]
 
   - id: software
     number: 6
@@ -53,21 +53,21 @@ modules:
     lessons:
       - dnf-repositories
       - flatpak
-    track: [SW-01, SW-02]
+    track: [SW-03, SW-01, SW-02, SW-04, SW-05]
 
   - id: networking
     number: 7
     title: Networking and SSH
     summary: NetworkManager profiles, static IPv4 and IPv6, host names and name resolution, key-based SSH and secure file transfer.
     lessons: [networkmanager, ssh-keys]
-    track: [NET-01, SSH-01]
+    track: [NET-02, NET-01, SSH-01, NET-03]
 
   - id: firewall
     number: 8
     title: firewalld
     summary: Zones, services and ports, runtime and permanent configuration.
     lessons: [firewalld]
-    track: [FW-01]
+    track: [FW-02, FW-01, FW-03]
 
   - id: selinux
     number: 9
@@ -77,14 +77,14 @@ modules:
       - selinux-fundamentals
       - selinux-troubleshooting
       - selinux-policy-modules
-    track: [SEL-01, SEL-TRB-01, SEL-02]
+    track: [SEL-01, SEL-03, SEL-TRB-01, SEL-02]
 
   - id: storage
     number: 10
     title: Partitions, file systems and swap
     summary: GPT partitioning, XFS, ext4 and VFAT, persistent mounts by UUID or label, and swap.
     lessons: [partitions-filesystems, persistent-mounts-swap]
-    track: [STG-01, STG-05]
+    track: [STG-01, STG-05, STG-06, TRB-01]
 
   - id: lvm
     number: 11
@@ -93,21 +93,21 @@ modules:
     lessons:
       - lvm
       - lvm-snapshots
-    track: [LVM-01, LVM-02, LVM-03]
+    track: [LVM-01, LVM-02, LVM-04, LVM-03]
 
   - id: network-storage
     number: 12
     title: NFS and autofs
     summary: Mounting NFS exports manually and at boot, and on-demand mounts with autofs.
     lessons: [nfs-autofs]
-    track: [NFS-01, AUTOFS-01]
+    track: [NFS-02, NFS-01, AUTOFS-01, NFS-03]
 
   - id: scripting
     number: 13
     title: Shell scripting
     summary: Scripts that take arguments, test conditions, loop over input and use command output - practical automation for administrators.
     lessons: [scripting-basics, scripting-automation]
-    track: [SCRIPT-01, SCRIPT-02]
+    track: [SCRIPT-03, SCRIPT-01, SCRIPT-02, SCRIPT-04]
 
   - id: troubleshooting
     number: 14
@@ -118,11 +118,11 @@ modules:
       - logs-journal
       - boot-troubleshooting
       - bootloader
-    track: [LOG-01, TRB-02, TRB-01, BOOT-02]
+    track: [TRB-03, LOG-01, TRB-02, TRB-01, BOOT-02, TRB-04]
 
   - id: exam-prep
     number: 15
     title: Exam preparation
     summary: How to read and prioritise tasks, verify quickly, protect persistence, use local documentation and manage time on a practical exam.
     lessons: [exam-strategy]
-    track: [INT-01]
+    track: [EXAM-01, INT-01, INT-02, INT-03, INT-04, INT-05, EXAM-02]

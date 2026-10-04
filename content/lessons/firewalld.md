@@ -8,7 +8,7 @@ summary: Understand zones, services and ports, the runtime and permanent configu
 objectives: [SEC-01, NET-04]
 skills: [firewalld]
 commands: [firewall-cmd, ss, curl, systemctl]
-labs: [FW-01]
+labs: [FW-01, FW-02, FW-03]
 terms: [firewalld, zone, firewalld-service, runtime-config]
 related: [systemd-services, selinux-fundamentals, networkmanager]
 sources:
@@ -243,6 +243,12 @@ fix: "Add it with --permanent and reload (or use --runtime-to-permanent right af
 Allow a web service and an API port permanently, close the web console, and verify from another machine.
 
 ::lab[FW-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[FW-02]
+
+::lab[FW-03]
 
 ## Quiz
 

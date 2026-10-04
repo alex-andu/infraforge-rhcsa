@@ -1,0 +1,104 @@
+# Recovery and storage-repair scenario components. Scripts run as root on the target node with
+# `set -euo pipefail`; every {{param}} is replaced by a validated, shell-quoted value.
+components:
+  # ------------------------------------------------------------ faults
+  - id: lv-extended-no-fs
+    kind: fault
+    title: Logical volume extended without its file system
+    description: >
+      Extends a mounted logical volume by a number of MiB with lvextend but without -r, so the LV is larger than
+      the file system on it: lvs shows the new size, df the old one. A classic half-done resize. Idempotent: does
+      nothing when the LV is already clearly larger than its file system.
+    params:
+      vg: { type: name }
+      lv: { type: name }
+      mountpoint: { type: path, description: Where the LV's file system is mounted }
+      add_mib: { type: int, default: 512, description: "MiB to add to the LV (at least 200)" }
+    script: |
+      vg={{vg}}; lv={{lv}}; mp={{mountpoint}}; add={{add_mib}}
+      [ "$add" -ge 200 ] || { echo "add_mib must be at least 200" >&2; exit 1; }
+      lvs "$vg/$lv" >/dev/null 2>&1 || { echo "no logical volume $vg/$lv" >&2; exit 1; }
+      findmnt -n --mountpoint "$mp" >/dev/null || { echo "$mp is not mounted" >&2; exit 1; }
+      lv_b=$(lvs --noheadings --units b --nosuffix -o lv_size "$vg/$lv" | tr -d ' ')
+      fs_b=$(findmnt -n -b -o SIZE --mountpoint "$mp" | head -n1 | tr -d ' ')
+      if [ $(( (lv_b - fs_b) / 1048576 )) -le $(( add / 2 )) ]; then
+        lvextend -q -L "+${add}M" "$vg/$lv"
+      fi
+    verify: |
+      vg={{vg}}; lv={{lv}}; mp={{mountpoint}}; add={{add_mib}}
+      lv_b=$(lvs --noheadings --units b --nosuffix -o lv_size "$vg/$lv" | tr -d ' ')
+      fs_b=$(findmnt -n -b -o SIZE --mountpoint "$mp" | head -n1 | tr -d ' ')
+      [ -n "$lv_b" ] && [ -n "$fs_b" ] && [ $(( (lv_b - fs_b) / 1048576 )) -gt $(( add / 2 )) ]
+
+  - id: lv-renamed
+    kind: fault
+    volatile: true
+    title: Logical volume renamed under a path-based fstab entry
+    description: >
+      Rewrites a mount's /etc/fstab entry to use the LV path /dev/VG/OLD (as many older builds do), unmounts it and
+      renames the LV with lvrename. fstab still names the old path, so the file system stays unmounted and the next
+      boot would wait for a device that never appears and stop in emergency mode. The data is untouched.
+    params:
+      vg: { type: name }
+      old_lv: { type: name }
+      new_lv: { type: name }
+      mountpoint: { type: path }
+    script: |
+      vg={{vg}}; old={{old_lv}}; new={{new_lv}}; mp={{mountpoint}}
+      awk -v m="$mp" '$1 !~ /^#/ && $2==m' /etc/fstab | grep -q . || { echo "no fstab entry for $mp" >&2; exit 1; }
+      if lvs "$vg/$old" >/dev/null 2>&1; then
+        awk -v m="$mp" -v dev="/dev/$vg/$old" 'BEGIN{OFS=" "} $1 !~ /^#/ && $2==m {$1=dev} {print}' /etc/fstab > /etc/fstab.new
+        cat /etc/fstab.new > /etc/fstab
+        rm -f /etc/fstab.new
+        if findmnt -n --mountpoint "$mp" >/dev/null; then umount "$mp"; fi
+        lvrename -q "$vg" "$old" "$new"
+      fi
+      lvs "$vg/$new" >/dev/null 2>&1 || { echo "logical volume $vg/$new is missing" >&2; exit 1; }
+      systemctl daemon-reload
+    verify: |
+      ! lvs {{vg}}/{{old_lv}} >/dev/null 2>&1 && lvs {{vg}}/{{new_lv}} >/dev/null 2>&1 && ! findmnt -n --mountpoint {{mountpoint}} >/dev/null && ! findmnt --verify >/dev/null 2>&1
+
+  # ------------------------------------------------------------ setup
+  - id: rec-team-accounts
+    kind: setup
+    title: Team accounts with fixed UIDs and GID
+    description: >
+      Creates a group with a fixed GID and users with fixed UIDs (as "name:uid" pairs) who are members of it, with
+      home directories and a known password. Used on an NFS server so that a client must create matching IDs.
+    params:
+      group: { type: name, description: Supplementary group to create }
+      gid: { type: int }
+      users: { type: string, description: "Space-separated name:uid pairs, e.g. \"lena:3101 marco:3102\"" }
+      password: { type: string, default: "Lab-Password-2026" }
+    script: |
+      grp={{group}}; gid={{gid}}
+      getent group "$grp" >/dev/null || groupadd -g "$gid" "$grp"
+      [ "$(getent group "$grp" | cut -d: -f3)" = "$gid" ] || { echo "group $grp exists with another GID" >&2; exit 1; }
+      read -r -a list <<< {{users}}
+      for pair in "${list[@]}"; do
+        u=${pair%%:*}; uid=${pair#*:}
+        [[ $u =~ ^[a-z_][a-z0-9_-]*$ && $uid =~ ^[0-9]+$ ]] || { echo "invalid user spec $pair" >&2; exit 1; }
+        id "$u" >/dev/null 2>&1 || useradd -m -u "$uid" "$u"
+        [ "$(id -u "$u")" = "$uid" ] || { echo "user $u exists with another UID" >&2; exit 1; }
+        usermod -aG "$grp" "$u"
+        printf '%s:%s\n' "$u" {{password}} | chpasswd
+      done
+    verify: |
+      getent group {{group}} >/dev/null
+
+  # ------------------------------------------------------------ setup
+  - id: root-password-unknown
+    kind: setup
+    title: Root password nobody knows
+    description: >
+      Sets root's password to a long random value that is not stored or shown anywhere, as on a server whose root
+      password was lost. The platform's own access (key-based SSH as its admin user) is not affected. Used by
+      boot-recovery labs where the learner resets the password from the boot loader.
+    params: {}
+    script: |
+      pw=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
+      [ ${#pw} -ge 24 ] || { echo "could not generate a password" >&2; exit 1; }
+      printf 'root:%s\n' "$pw" | chpasswd
+      unset pw
+    verify: |
+      [ "$(passwd -S root | awk '{print $2}')" = P ]

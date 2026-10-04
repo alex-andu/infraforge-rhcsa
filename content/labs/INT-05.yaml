@@ -1,0 +1,144 @@
+id: INT-05
+title: "Integrated: harden a new host"
+version: 1
+mode: independent
+level: advanced
+minutes: 60
+summary: Bring a freshly installed server to a baseline - key-based SSH for the operations account, no root SSH logins through a drop-in, a minimal firewall, a sudo rule, the lab time server as the only time source, a persistent journal and a password policy.
+story: |
+  **servera** was just installed and will run the team's web front end (httpd is already serving its default page).
+  Before it goes into service, it must meet the security baseline. **serverb** is the administration host and also
+  the site's NTP server. The operations account `opsadm` exists on both machines with the password
+  `Lab-Password-2026`. Exam conditions: no hints, exact values, graded after a reboot. Do not lock yourself out:
+  the platform's own SSH access must keep working.
+objectives: [SEC-03, TOOLS-04, NET-04, SEC-01, USERS-02, USERS-04, DEPLOY-04, RUN-08]
+skills: [ssh-keys, remote-access, firewalld, sudo, passwords, time, logs]
+commands: [ssh-keygen, ssh-copy-id, ssh, sshd, firewall-cmd, visudo, sudo, chronyc, systemctl, journalctl, chage]
+prerequisites: [SSH-01, FW-01, USR-01, TIME-01, LOG-01]
+learning:
+  - Install a key for a user and verify a password-less login
+  - Override an sshd default with a drop-in that sorts first, and validate it
+  - Reduce a firewall zone to exactly the services a host offers
+  - Point chronyd at a single internal time source
+  - Set password aging defaults and apply them to an existing account
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: New web front end }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Administration host and NTP server }
+setup:
+  - { node: serverb, component: chrony-server }
+  - { node: serverb, component: local-users, with: { users: opsadm } }
+  - { node: servera, component: local-users, with: { users: opsadm } }
+  - { node: servera, component: sshd-password-auth }
+  - { node: servera, component: httpd-site, with: { content: Front end placeholder page, firewall: false } }
+tasks:
+  - id: ssh-key
+    title: Key-based login for opsadm
+    description: The user **opsadm on serverb** must be able to log in to **opsadm@servera** with an SSH key, without a password prompt.
+    skills: [ssh-keys, remote-access]
+    checks:
+      - { type: ssh_key_login, node: serverb, from_user: opsadm, to_host: servera, to_user: opsadm }
+
+  - id: no-root
+    title: No root logins over SSH
+    description: |
+      sshd on servera must refuse every SSH login as `root` (`PermitRootLogin no`). Set it in a drop-in file under
+      `/etc/ssh/sshd_config.d/`, not in the main configuration file. sshd must keep running, and opsadm's key login
+      from serverb must keep working.
+    skills: [ssh-keys]
+    checks:
+      - { type: sshd_option, node: servera, option: PermitRootLogin, value: "no" }
+      - { type: command, node: servera, run: "grep -Eiqs '^[[:space:]]*PermitRootLogin[[:space:]]+no[[:space:]]*$' /etc/ssh/sshd_config.d/*.conf", label: "PermitRootLogin no is set in a drop-in" }
+      - { type: service, node: servera, unit: sshd, active: true, enabled: true }
+      - { type: ssh_key_login, id: key-login-after, node: serverb, from_user: opsadm, to_host: servera, to_user: opsadm }
+
+  - id: firewall
+    title: A minimal firewall
+    description: |
+      In servera's default zone, allow **only the services `ssh` and `http`**, permanently and in the running
+      configuration. Every other service must be removed. firewalld must keep running, and the page must load from
+      serverb.
+    skills: [firewalld]
+    checks:
+      - { type: firewall_running, node: servera }
+      - { type: firewall_service, node: servera, service: ssh }
+      - { type: firewall_service, node: servera, service: http }
+      - { type: firewall_service, id: no-cockpit, node: servera, service: cockpit, allowed: false }
+      - { type: firewall_service, id: no-dhcpv6, node: servera, service: dhcpv6-client, allowed: false }
+      - { type: command, node: servera, run: "firewall-cmd --permanent --list-services | tr ' ' '\\n' | grep . | sort | tr '\\n' ' '", stdout_regex: "^http ssh $", label: "Only ssh and http are allowed (permanent)" }
+      - { type: http, url: "http://servera/", from: serverb, status: 200, body_regex: Front end placeholder }
+
+  - id: sudo
+    title: opsadm administers the host through sudo
+    description: '`opsadm` on servera may run **any command as root** with sudo, after typing **their own password**. Use a file under `/etc/sudoers.d/`.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, node: servera, user: opsadm, all: true, nopasswd: false }
+      - { type: sudoers_valid, node: servera }
+
+  - id: time
+    title: serverb is the only time source
+    description: |
+      chronyd on servera must use **`serverb`** (by that name) as its **only** time source and start at boot.
+    skills: [time]
+    checks:
+      - { type: chrony_source, node: servera, server: serverb }
+      - { type: command, node: servera, run: "grep -hE '^[[:space:]]*(server|pool)[[:space:]]' /etc/chrony.conf /etc/chrony.d/*.conf 2>/dev/null | awk '{print $2}' | sort -u", stdout_equals: serverb, label: No other server or pool is configured }
+      - { type: service, node: servera, unit: chronyd, active: true, enabled: true }
+      - { type: command, node: servera, run: "chronyc -n sources | grep -qF '{{serverb.ip}}'", label: chronyd is polling serverb }
+
+  - id: journal
+    title: Keep the logs
+    description: The systemd journal on servera must be stored persistently, so that earlier boots can be examined.
+    skills: [logs]
+    checks:
+      - { type: journal_persistent, node: servera }
+
+  - id: passwords
+    title: Password policy
+    description: |
+      On servera, new accounts must get a maximum password age of **60** days, a minimum of **1** day and a
+      warning **10** days before expiry. Apply the same three values to the existing account `opsadm`.
+    skills: [passwords]
+    checks:
+      - { type: login_defs, node: servera, key: PASS_MAX_DAYS, value: "60" }
+      - { type: login_defs, node: servera, key: PASS_MIN_DAYS, value: "1" }
+      - { type: login_defs, node: servera, key: PASS_WARN_AGE, value: "10" }
+      - { type: password_aging, node: servera, user: opsadm, max_days: 60, min_days: 1, warn_days: 10 }
+grading: { reboot: true, pass_score: 80 }
+solution: |
+  On serverb, as opsadm:
+  ```bash
+  su - opsadm
+  ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+  ssh-copy-id opsadm@servera            # password Lab-Password-2026
+  ssh opsadm@servera hostname           # no prompt
+  ```
+  On servera, as root:
+  ```bash
+  echo 'PermitRootLogin no' > /etc/ssh/sshd_config.d/00-hardening.conf
+  sshd -t && systemctl reload sshd
+  sshd -T | grep -i permitrootlogin     # permitrootlogin no
+
+  firewall-cmd --permanent --remove-service=cockpit --remove-service=dhcpv6-client
+  firewall-cmd --permanent --add-service=http
+  firewall-cmd --reload ; firewall-cmd --list-services     # http ssh
+
+  echo 'opsadm ALL=(ALL) ALL' > /etc/sudoers.d/opsadm ; chmod 440 /etc/sudoers.d/opsadm ; visudo -c
+
+  sed -i 's/^\(pool\|server\) /#&/' /etc/chrony.conf
+  echo 'server serverb iburst' >> /etc/chrony.conf
+  systemctl enable chronyd ; systemctl restart chronyd ; chronyc sources
+
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\n' > /etc/systemd/journald.conf.d/persistent.conf
+  systemctl restart systemd-journald
+
+  sed -i -e 's/^PASS_MAX_DAYS.*/PASS_MAX_DAYS\t60/' -e 's/^PASS_MIN_DAYS.*/PASS_MIN_DAYS\t1/' -e 's/^PASS_WARN_AGE.*/PASS_WARN_AGE\t10/' /etc/login.defs
+  chage -M 60 -m 1 -W 10 opsadm
+  ```
+  sshd keeps the **first** value it reads, and the drop-ins are included at the top of `sshd_config`, so the
+  drop-in's name must sort before any other file that sets `PermitRootLogin` (check with `sshd -T`). Install the key
+  before you change anything in sshd. `/etc/login.defs` only applies to accounts created afterwards; existing ones
+  need `chage`.
+tags: [integrated, ssh, hardening, firewalld, sudo, chrony, journal, exam-style]

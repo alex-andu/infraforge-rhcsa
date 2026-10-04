@@ -198,6 +198,7 @@ components:
 
   - id: log-messages
     kind: setup
+    volatile: true
     title: Messages in the system log
     description: Writes messages to the system log with logger, one per line of the form "PRIORITY message" (for example "err database connection lost"), with a common identifier (tag) and facility.
     params:

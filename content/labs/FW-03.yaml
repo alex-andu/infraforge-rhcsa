@@ -1,0 +1,108 @@
+id: FW-03
+title: It worked until the reboot
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 35
+summary: A website that only survives until the next reload and an API port opened in a zone that never sees traffic. Find both from the firewall's runtime and permanent configurations and fix them for good.
+story: |
+  servera and its twin were set up by the same contractor: a website on port 80 and an order API on
+  **8443/tcp**. The twin was rebooted for patching last night and its website vanished from the network; the API has
+  never been reachable on either machine, "although the port is open, I checked".
+
+  servera has not been rebooted yet. Make sure the website survives the next reboot and the API becomes reachable
+  from the lab network - with firewalld running and the default zone unchanged. Clients test from **serverb**.
+objectives: [SEC-01, NET-04]
+skills: [firewalld]
+commands: [firewall-cmd, ss, curl, systemctl]
+prerequisites: [FW-02]
+learning:
+  - Compare the runtime and the permanent firewall configuration to predict what a reboot will do
+  - Use firewall-cmd --reload as a safe preview of the next boot
+  - Recognise a rule in a zone that no interface or source uses
+  - Fix both without stopping firewalld or changing the default zone
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Web and API server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Client }
+setup:
+  - { node: servera, component: httpd-site, with: { content: InfraForge shop front page } }
+  - { node: servera, component: tcp-service, with: { name: order-api, port: 8443, directory: /srv/order-api, message: order API ready } }
+faults:
+  - { node: servera, component: firewall-runtime-only, with: { service: http } }
+  - { node: servera, component: firewall-port-wrong-zone, with: { port: 8443, protocol: tcp, zone: work } }
+tasks:
+  - id: website-persistent
+    title: The website survives a reboot
+    description: The `http` service must be allowed in servera's default zone in **both** the runtime and the permanent configuration, and the site must answer from serverb before and after a reboot.
+    skills: [firewalld]
+    hints:
+      - A firewall has two configurations. Which one does a reboot load?
+      - Compare `firewall-cmd --list-services` with `firewall-cmd --permanent --list-services`.
+      - "`firewall-cmd --reload` loads the permanent configuration now - the same thing a reboot does - so it is a safe way to preview the next boot."
+      - "`firewall-cmd --permanent --add-service=http` (or `firewall-cmd --runtime-to-permanent` while the runtime is still right), then `firewall-cmd --reload`."
+    checks:
+      - { type: firewall_service, service: http, runtime: true, permanent: true }
+      - { type: http, url: "http://servera/", from: serverb, status: 200, body_regex: shop front page }
+
+  - id: api-reachable
+    title: The API is reachable
+    description: TCP port **8443** must be open in servera's **default zone** (runtime and permanent) and reachable from serverb. The default zone must stay `public`.
+    skills: [firewalld]
+    hints:
+      - The application listens (`ss -tln`), yet the connection from serverb fails. Which zone handles serverb's traffic, and does that zone allow 8443?
+      - "`firewall-cmd --get-active-zones` lists the zones that actually receive traffic. A rule in any other zone has no effect."
+      - "`firewall-cmd --list-all-zones | grep -B12 8443` (or `--permanent --zone=work --list-ports`) shows where the port was added."
+      - "`firewall-cmd --permanent --add-port=8443/tcp`, optionally `firewall-cmd --permanent --zone=work --remove-port=8443/tcp`, then `firewall-cmd --reload`."
+    checks:
+      - { type: firewall_port, port: 8443, protocol: tcp, runtime: true, permanent: true }
+      - { type: tcp_reachable, host: servera, port: 8443, from: serverb }
+      - { type: firewall_default_zone, zone: public }
+      - { type: firewall_running }
+diagnosis:
+  symptom: From serverb the website answers but the API on 8443 does not. On the twin, which was rebooted, the website is gone as well.
+  causes:
+    - The service does not run or listens only on localhost
+    - The rule exists only in the runtime configuration and disappears at reload or reboot
+    - The rule is in a zone that does not handle the client's traffic
+    - firewalld is stopped, or the default zone was changed
+    - SELinux prevents the service from binding the port
+  inspect:
+    - { run: "ss -tlnp | grep -E ':(80|8443) '", look_for: "httpd on *:80 and python3 on 0.0.0.0:8443 - both applications listen on every address" }
+    - { run: "firewall-cmd --list-services; firewall-cmd --permanent --list-services", look_for: "`http` in the runtime list but missing from the permanent list" }
+    - { run: "firewall-cmd --get-active-zones", look_for: "only `public` is active; `work` has no interfaces or sources" }
+    - { run: "firewall-cmd --permanent --zone=work --list-ports; firewall-cmd --list-ports", look_for: "`8443/tcp` in work, nothing in public" }
+  evidence: |
+    Both applications listen, so the network path ends at the firewall. The runtime allows http but the permanent
+    configuration does not: someone ran `firewall-cmd --add-service=http` without `--permanent`, which is exactly what
+    the twin lost when it rebooted. Port 8443 is open, but in the `work` zone; servera's interface is in `public` and no
+    source is bound to `work`, so that rule never matches a packet.
+  root_cause: |
+    Two firewall mistakes: a runtime-only change (lost at the next reload or reboot) and a port opened with
+    `--zone=work` in a zone that is not active, instead of the default zone that receives the traffic.
+  fix: |
+    ```bash
+    firewall-cmd --permanent --add-service=http
+    firewall-cmd --permanent --add-port=8443/tcp
+    firewall-cmd --permanent --zone=work --remove-port=8443/tcp
+    firewall-cmd --reload
+    ```
+  verify: |
+    After the reload (a preview of the next boot), `firewall-cmd --list-all` shows `http` and `8443/tcp`; from serverb
+    `curl http://servera/` and `curl http://servera:8443/` answer. Then **Check with reboot**.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  firewall-cmd --list-services; firewall-cmd --permanent --list-services   # http only at runtime
+  firewall-cmd --permanent --add-service=http
+  firewall-cmd --get-active-zones                                          # public only
+  firewall-cmd --permanent --zone=work --list-ports                        # 8443/tcp - wrong zone
+  firewall-cmd --permanent --zone=work --remove-port=8443/tcp
+  firewall-cmd --permanent --add-port=8443/tcp
+  firewall-cmd --reload
+  firewall-cmd --list-all
+  ```
+  Make `--reload` a habit after permanent changes: it applies them and, just as important, shows you what the next
+  boot will look like. Stopping firewalld, or moving the interface to another zone, would also make the API
+  reachable - and would silently change the rules for everything else on the machine.
+tags: [firewalld, troubleshooting, runtime, zones]

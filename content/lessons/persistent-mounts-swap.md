@@ -8,7 +8,7 @@ summary: Write /etc/fstab entries that survive device renaming, validate them be
 objectives: [STOR-05, STOR-06, FS-01]
 skills: [fstab, swap, filesystems]
 commands: [blkid, findmnt, mount, mkswap, swapon, free, parted, systemctl]
-labs: [STG-05, STG-01, TRB-01]
+labs: [STG-05, STG-01, TRB-01, STG-06]
 terms: [fstab, filesystem-uuid, filesystem-label, swap, emergency-target, mount-point]
 related: [partitions-filesystems, lvm, boot-troubleshooting]
 sources:
@@ -249,6 +249,12 @@ fix: "Add 'UUID=... none swap defaults 0 0' and test with swapon -a."
 Add a data partition and swap to a disk that already holds data, and mount a second disk by label.
 
 ::lab[STG-05]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[STG-06]
+
+::lab[TRB-01]
 
 ## Quiz
 

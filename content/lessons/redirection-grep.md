@@ -8,7 +8,7 @@ summary: Control where a command's input, output and errors go, chain commands w
 objectives: [TOOLS-02, TOOLS-03]
 skills: [redirection, grep-regex]
 commands: [grep, tee, wc]
-labs: [TOOL-02]
+labs: [TOOL-02, TOOL-04]
 terms: [stdin, stdout, stderr, file-descriptor, pipe, regex, bre, ere, exit-status]
 related: [text-processing, shell-basics, scripting-basics]
 sources:
@@ -255,6 +255,10 @@ fix: "Write to a new file, then compare and rename: grep PATTERN src > /tmp/out 
 Extract information from logs and configuration files into result files that are checked line by line.
 
 ::lab[TOOL-02]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[TOOL-04]
 
 ## Quiz
 

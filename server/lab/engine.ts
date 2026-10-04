@@ -383,9 +383,10 @@ export class LabEngine {
     for (const row of rows) await this.executor(row).run('sync', { timeoutMs: 30000 });
     if (this.labCfg.reset_strategy === 'snapshot') {
       this.stage(id, 'Se salvează snapshotul de referință pentru Resetare…');
+      const withMemory = this.volatileScenario(env);
       try {
         for (const row of rows) {
-          const up = await this.pve!.snapshot(row.pve_node!, row.vmid!, SNAPSHOT, 'InfraForge baseline after scenario preparation');
+          const up = await this.pve!.snapshot(row.pve_node!, row.vmid!, SNAPSHOT, 'InfraForge baseline after scenario preparation', withMemory);
           await this.pve!.waitTask(row.pve_node!, up, 5 * 60000, `Snapshotul VM ${row.vmid}`);
         }
         this.db.prepare('UPDATE lab_instances SET has_snapshot = 1 WHERE id = ?').run(id);
@@ -394,6 +395,11 @@ export class LabEngine {
         this.db.prepare('UPDATE lab_instances SET has_snapshot = 0 WHERE id = ?').run(id);
       }
     }
+  }
+
+  /** True when a setup or fault component's effect lives in memory or breaks the next boot (see Component.volatile). */
+  private volatileScenario(env: Environment) {
+    return [...env.setup, ...env.faults].some((u) => this.content.components.get(u.component)?.volatile);
   }
 
   private async mustRun(ex: Executor, script: string, what: string) {
@@ -490,6 +496,25 @@ export class LabEngine {
     }
   }
 
+  /**
+   * Hard reset of one node through Proxmox, for the learner working on the serial console: it is the only way to reach
+   * the boot menu on a system they cannot log in to (root password reset, emergency mode). Only nodes with a terminal,
+   * only while the console is configured, and only while the environment is workable.
+   */
+  async powerReset(id: string, nodeName: string) {
+    const inst = this.instance(id);
+    if (!inst) throw new LabError('Mediul de laborator nu există', 404);
+    if (inst.kind === 'exam') throw new LabError('Repornirea forțată nu este disponibilă în modul examen.', 403);
+    if (!WORKABLE.includes(inst.state) || this.isBusy(id)) throw new LabError(`Mediul este în starea „${STATE_RO[inst.state]}”; nodul poate fi repornit după ce este gata.`, 409);
+    if (!this.consoleConfig()) throw new LabError('Consola serială nu este configurată.', 409);
+    const def = this.environmentFor(inst).topology.nodes.find((n) => n.name === nodeName);
+    const row = this.nodes(id).find((n) => n.name === nodeName);
+    if (!def || !row || !def.terminal || row.vmid == null) throw new LabError('Nodul nu există.', 404);
+    await this.pve!.request('POST', `/nodes/${row.pve_node}/qemu/${row.vmid}/status/reset`, { timeout: 60 });
+    this.event(id, 'info', `${nodeName}: repornire forțată din consolă`);
+    this.markRunning(id);
+  }
+
   // ------------------------------------------------------------------ hints & task marks
   revealHint(id: string, userId: number, taskId: string): { level: number; text: string; remaining: number } {
     const inst = this.instance(id);
@@ -541,6 +566,8 @@ export class LabEngine {
           }
           this.stage(id, 'Se așteaptă SSH…');
           await Promise.all(this.nodes(id).map((n) => this.waitReady(n, this.labCfg.ready_timeout_seconds * 1000, false)));
+          // A memory snapshot resumes with the clock of the moment it was taken; take the time from the virtual RTC.
+          if (this.volatileScenario(env)) for (const n of this.nodes(id)) await this.executor(n).run('hwclock --hctosys 2>/dev/null; chronyc -a makestep >/dev/null 2>&1; true', { timeoutMs: 20000 });
           done = true;
         } catch (e) {
           this.event(id, 'warn', `revenirea la snapshot a eșuat, se recreează mediul: ${(e as Error).message}`);

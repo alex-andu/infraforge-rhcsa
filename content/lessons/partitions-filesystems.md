@@ -8,7 +8,7 @@ summary: Identify disks safely, create and delete GPT partitions without touchin
 objectives: [STOR-01, FS-01, STOR-06]
 skills: [block-devices, partitions, filesystems]
 commands: [lsblk, blkid, parted, mkfs, mount, umount, findmnt, df]
-labs: [STG-01]
+labs: [STG-01, STG-06]
 terms: [block-device, gpt, mbr, partition, filesystem-uuid, filesystem-label, xfs, ext4, vfat, mount-point]
 related: [persistent-mounts-swap, lvm]
 sources:
@@ -256,6 +256,10 @@ fix: "cd / (or stop the process), then umount again."
 Partition a blank disk with GPT, create XFS, ext4 and VFAT file systems and mount them by UUID.
 
 ::lab[STG-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[STG-06]
 
 ## Quiz
 

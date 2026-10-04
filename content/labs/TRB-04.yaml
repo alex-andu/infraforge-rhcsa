@@ -1,0 +1,91 @@
+id: TRB-04
+title: Recover a server nobody can log in to
+version: 1
+mode: independent
+level: advanced
+minutes: 40
+summary: Regain root access to a server whose root password is lost by interrupting the boot from the serial console, keep SELinux labels correct, then make the journal persistent and fix the default target.
+story: |
+  **servera** was handed over by a team that left the company. Nobody knows the root password, and no other account
+  on it has administrative rights. You have no SSH shell on this machine: only its **serial console**, as if you were
+  standing in front of it.
+
+  The console tab of the workspace shows the login prompt. To reach the boot menu, use the **forced restart** button
+  next to the console tabs, then catch the GRUB menu while it counts down. Everything else is up to you.
+objectives: [RUN-03, RUN-01, RUN-02, RUN-08, DEPLOY-03, SEC-04]
+skills: [boot, passwords, selinux, logs, systemd]
+commands: [passwd, touch, restorecon, ls, getenforce, journalctl, systemctl, mount]
+prerequisites: [BOOT-02]
+learning:
+  - Interrupt the boot process from GRUB to get a root shell without a password
+  - Reset the root password and leave /etc/shadow with its correct SELinux label
+  - Continue to a normal boot and verify access through a regular login
+  - Repair the configuration you find once you are in (journal storage, default target)
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Inherited server, ssh: false }
+requires: [console]
+setup:
+  - { component: default-target, with: { target: graphical.target } }
+  - { component: root-password-unknown }
+tasks:
+  - id: root-access
+    title: Root access restored
+    description: |
+      Set root's password to `Forge-Recovery-2026` and log in as root on the serial console with it. SELinux must stay
+      **enforcing** (runtime and configuration), and `/etc/shadow` must carry its correct SELinux type, so that the
+      new password keeps working after the next boot.
+    skills: [boot, passwords, selinux]
+    checks:
+      - { type: password_matches, user: root, password: Forge-Recovery-2026 }
+      - { type: command, run: "[ \"$(stat -c %C /etc/shadow | cut -d: -f3)\" = shadow_t ]", label: "/etc/shadow has the SELinux type shadow_t" }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: journal
+    title: Logs from earlier boots
+    description: The next administrator must be able to read the journal of previous boots. Make the systemd journal persistent.
+    skills: [logs]
+    checks:
+      - { type: journal_persistent }
+
+  - id: target
+    title: Text-mode server
+    description: This is a server without a graphical desktop. It must boot into the multi-user (text) target by default.
+    skills: [systemd, boot]
+    checks:
+      - { type: default_target, target: multi-user.target }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  **1. Interrupt the boot (rd.break).** Press *repornire forțată* (forced restart), then any arrow key when the GRUB menu appears. Select
+  the default entry, press `e`, go to the line that starts with `linux`, append ` rd.break` at its end and press
+  **Ctrl+X**. dracut stops before switching to the real root and gives a root shell (press Enter if it asks):
+
+  ```bash
+  mount -o remount,rw /sysroot
+  chroot /sysroot
+  passwd root                 # Forge-Recovery-2026, twice
+  touch /.autorelabel         # SELinux policy is not loaded here; the new /etc/shadow would be mislabelled
+  exit                        # leave the chroot
+  exit                        # continue booting; the relabel runs, then the system reboots once by itself
+  ```
+
+  Alternative without the initramfs: append `init=/bin/bash` instead, then `mount -o remount,rw /`, `passwd root`,
+  `touch /.autorelabel` and `exec /sbin/init`. In both cases you may skip the full relabel by running
+  `restorecon -v /etc/shadow` after the first normal login instead - but only if you can log in, which a mislabelled
+  shadow file may prevent. The full relabel is the safe default.
+
+  **2. Log in on the console as root** with the new password, then check: `getenforce` → Enforcing,
+  `ls -Z /etc/shadow` → `shadow_t`.
+
+  **3. Persistent journal and default target:**
+
+  ```bash
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\n' > /etc/systemd/journald.conf.d/persistent.conf
+  systemctl restart systemd-journald
+  systemctl set-default multi-user.target
+  ```
+
+  Never "fix" the password problem by setting `SELINUX=permissive` or `selinux=0`: the task requires enforcing, and
+  the label of `/etc/shadow` is the real cause of failed logins after an unlabelled password change.
+tags: [boot, rd.break, root-password, selinux, recovery, console]

@@ -8,7 +8,7 @@ summary: How Linux decides whether a process may read, write or execute a file, 
 objectives: [TOOLS-10, FS-05, SEC-02]
 skills: [permissions, umask]
 commands: [ls, stat, chmod, chown, chgrp, umask, su, find]
-labs: [PERM-01]
+labs: [PERM-01, PERM-02, PERM-03, PERM-04]
 terms: [permission-bits, octal-mode, special-bits, setuid, setgid, sticky-bit, umask, acl, inode, login-shell, primary-group]
 related: [users-groups, selinux-fundamentals]
 sources:
@@ -255,6 +255,14 @@ fix: "chmod g+s /srv/devteam (and chgrp -R devteam on existing files). Group wri
 Build a team directory, a drop box, repair an auditors' access problem and set a persistent umask.
 
 ::lab[PERM-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[PERM-02]
+
+::lab[PERM-03]
+
+::lab[PERM-04]
 
 ## Quiz
 

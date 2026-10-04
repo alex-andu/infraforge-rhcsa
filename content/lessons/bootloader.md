@@ -8,7 +8,7 @@ summary: Understand how GRUB 2 and Boot Loader Specification entries start RHEL,
 objectives: [DEPLOY-06]
 skills: [boot]
 commands: [grubby, grub2-mkconfig, uname]
-labs: [BOOT-02]
+labs: [BOOT-02, TRB-04]
 terms: [grub, kernel-command-line, initramfs, kernel]
 related: [boot-troubleshooting, dnf-repositories, tuning]
 sources:
@@ -239,6 +239,10 @@ fix: "grub2-mkconfig -o /boot/grub2/grub.cfg (and grub2-editenv - unset menu_aut
 Add a kernel argument to every kernel, lengthen the boot menu timeout, and prove both after a reboot.
 
 ::lab[BOOT-02]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[TRB-04]
 
 ## Quiz
 

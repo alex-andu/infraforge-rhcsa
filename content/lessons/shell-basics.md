@@ -8,7 +8,7 @@ summary: How Bash reads a command line, how to get the syntax right with quoting
 objectives: [TOOLS-01, TOOLS-05, TOOLS-07]
 skills: [shell-basics, files]
 commands: [su, sudo, vim, cat, less, head, tail, whoami]
-labs: [TOOL-01]
+labs: [TOOL-01, FUND-02]
 terms: [login-shell, prompt, absolute-path, relative-path, glob, quoting, environment-variable, path-variable, tty]
 related: [files-and-links, redirection-grep, users-groups]
 sources:
@@ -291,6 +291,10 @@ fix: "Quote it: cp \"$file\" /backup/ - and quote variables by default."
 Practise paths, files, links and editing on a real system in the Essential tools lab.
 
 ::lab[TOOL-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[FUND-02]
 
 ## Quiz
 

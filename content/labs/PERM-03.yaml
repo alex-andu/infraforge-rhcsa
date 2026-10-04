@@ -1,0 +1,131 @@
+id: PERM-03
+title: Web uploads, shared scripts and a default umask
+version: 1
+mode: independent
+level: intermediate
+minutes: 35
+summary: Set up an uploads directory that keeps its group, deployment scripts only the web team can run, an owner-only token file, a system-wide default umask for every login shell, and a per-user exception.
+story: |
+  The web team (`nina`, the team lead, and `paul`; group `webdev`) takes over **servera**. `quinn` works for
+  another department and has an account for the shared calendar tool only. The security review asks for tighter
+  defaults on the whole machine, with one exception for the web team's shared work. All accounts and the group
+  exist; the scripts and the token were copied in by the previous administrator.
+objectives: [TOOLS-10, FS-05, SEC-02]
+skills: [permissions, umask]
+commands: [chmod, chown, chgrp, ls, stat, umask, su, id]
+prerequisites: [PERM-02]
+learning:
+  - Combine ownership, rwx bits and setgid to meet a written requirement
+  - Know that a script needs read as well as execute permission to run
+  - Restrict a secret to its owner
+  - Set a default umask for every login shell and override it for single users
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Web application server }
+setup:
+  - component: local-users
+    with: { users: nina paul, group: webdev }
+  - component: local-users
+    with: { users: quinn }
+  - component: file-content
+    with: { path: /srv/web/scripts/deploy.sh, content: "#!/bin/bash\necho \"deploy: release staged\"", mode: "0644", dir_mode: "0755" }
+  - component: file-content
+    with: { path: /srv/web/scripts/rotate-logs.sh, content: "#!/bin/bash\necho \"rotate: logs rotated\"", mode: "0644" }
+  - component: file-content
+    with: { path: /srv/web/secrets/api-token, content: "token=7f3c9a1e-lab-only", mode: "0644", dir_mode: "0755" }
+tasks:
+  - id: uploads
+    title: The uploads directory
+    description: |
+      Create `/srv/web/uploads`:
+      - owned by the user `nina` and the group `webdev`
+      - `nina` and the members of `webdev` can create, change and delete files in it
+      - every other user (the web server among them) can list it and read its files, but not write
+      - new files and subdirectories automatically belong to the group `webdev`, whoever creates them
+    skills: [permissions]
+    checks:
+      - { type: path_exists, path: /srv/web/uploads, kind: dir }
+      - { type: owner, path: /srv/web/uploads, user: nina, group: webdev }
+      - { type: mode, path: /srv/web/uploads, mode: "2775" }
+      - { type: command, as_user: paul, run: "f=$(mktemp -p /srv/web/uploads .check.XXXXXX) && g=$(stat -c %G \"$f\"); rm -f \"$f\"; [ \"$g\" = webdev ]", label: "A file paul creates in uploads belongs to webdev" }
+      - { type: command, as_user: quinn, run: "ls /srv/web/uploads >/dev/null && ! test -w /srv/web/uploads", label: "quinn can list uploads but not write to it" }
+
+  - id: scripts
+    title: Scripts for the web team only
+    description: |
+      `/srv/web/scripts/deploy.sh` and `/srv/web/scripts/rotate-logs.sh` must belong to the user `root` and the group
+      `webdev`. Members of `webdev` can **run** them but not change them; only root can change them; every other
+      user can neither read nor run them.
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/web/scripts/deploy.sh, user: root, group: webdev }
+      - { type: owner, path: /srv/web/scripts/rotate-logs.sh, user: root, group: webdev }
+      - { type: mode, path: /srv/web/scripts/deploy.sh, mode: "750" }
+      - { type: mode, path: /srv/web/scripts/rotate-logs.sh, mode: "750" }
+      - { type: command, as_user: paul, run: /srv/web/scripts/deploy.sh, stdout_regex: "release staged", label: "paul can run deploy.sh" }
+      - { type: command, as_user: quinn, run: "! /srv/web/scripts/rotate-logs.sh >/dev/null 2>&1 && ! cat /srv/web/scripts/rotate-logs.sh >/dev/null 2>&1", label: "quinn can neither run nor read the scripts" }
+
+  - id: token
+    title: The API token
+    description: |
+      `/srv/web/secrets/api-token` must belong to `nina` (user and group `webdev`) and be **readable by nina only**.
+      Nobody, not even nina, may write to it without first changing its mode. The token itself must not change.
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/web/secrets/api-token, user: nina, group: webdev }
+      - { type: mode, path: /srv/web/secrets/api-token, mode: "400" }
+      - { type: file_contains, path: /srv/web/secrets/api-token, pattern: "token=7f3c9a1e-lab-only", fixed: true, label: "The token is unchanged" }
+      - { type: command, as_user: nina, run: "cat /srv/web/secrets/api-token", stdout_regex: "^token=", label: "nina can read the token" }
+      - { type: command, as_user: paul, run: "cat /srv/web/secrets/api-token", expect_exit: 1, label: "paul (same group) cannot read the token" }
+
+  - id: default-umask
+    title: A stricter default for everyone
+    description: |
+      Every user's login shell on servera must start with umask `0027` - for existing users and for users created
+      later. Implement it with a shell script in `/etc/profile.d/` (do not edit `/etc/profile` or `/etc/bashrc`
+      themselves, which package updates may replace).
+    skills: [umask]
+    checks:
+      - { type: command, run: "grep -lsE '^[[:space:]]*umask[[:space:]]+0?027([[:space:]]|$)' /etc/profile.d/*.sh", label: "A script in /etc/profile.d sets umask 027" }
+      - { type: umask, user: quinn, value: "0027" }
+      - { type: umask, user: root, value: "0027" }
+
+  - id: team-umask
+    title: The web team's exception
+    description: |
+      Files that `nina` and `paul` create must be writable by their group (they edit each other's uploads), still
+      readable by others, so their login shells use umask `0002` instead of the system-wide default. Nobody else's
+      umask changes.
+    skills: [umask]
+    checks:
+      - { type: umask, user: nina, value: "0002" }
+      - { type: umask, user: paul, value: "0002" }
+      - { type: umask, user: quinn, value: "0027", label: "quinn still gets the system-wide default" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  mkdir -p /srv/web/uploads
+  chown nina:webdev /srv/web/uploads
+  chmod 2775 /srv/web/uploads
+
+  chown root:webdev /srv/web/scripts/deploy.sh /srv/web/scripts/rotate-logs.sh
+  chmod 750 /srv/web/scripts/deploy.sh /srv/web/scripts/rotate-logs.sh
+
+  chown nina:webdev /srv/web/secrets/api-token
+  chmod 400 /srv/web/secrets/api-token
+
+  echo 'umask 027' > /etc/profile.d/umask.sh
+  for u in nina paul; do echo 'umask 0002' >> /home/$u/.bashrc; done
+
+  su - quinn -c umask      # 0027
+  su - nina -c umask       # 0002
+  ```
+  - `2775`: the setgid bit keeps the group `webdev` on new files; others get `r-x` so the web server can read.
+  - The scripts need `r` **and** `x` for the group: bash has to read a script to run it, so `710` would fail with
+    "Permission denied". Others get nothing (`0`).
+  - `400` is read for the owner only. Root can still read and change it - root is not limited by the mode bits.
+  - Login shells read `/etc/profile` (which runs every `/etc/profile.d/*.sh`) first and the user's `~/.bash_profile`
+    and `~/.bashrc` afterwards, so a per-user `umask` line wins over the system-wide default. Changing `UMASK` in
+    `/etc/login.defs` also changes the default for new accounts' home directories and PAM sessions, but the task
+    asked for a profile.d script so that every login shell gets the value regardless of how the session started.
+tags: [permissions, setgid, umask, profile.d, chown]

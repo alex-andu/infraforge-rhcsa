@@ -1,6 +1,7 @@
 components:
   - id: background-process
     kind: setup
+    volatile: true
     title: Background processes for process-management exercises
     description: >
       Installs a copy of an existing program under a new name in /usr/local/bin and starts one or more detached

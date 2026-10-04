@@ -1,0 +1,156 @@
+id: TOOL-05
+title: Release links and a broken restore
+version: 1
+mode: troubleshooting
+level: foundation
+minutes: 30
+summary: An application will not start after a deployment - its "current" release link points nowhere and its configuration file is empty. Repair the link with a relative target and restore exactly one file from a backup archive without overwriting newer changes.
+story: |
+  The inventory application on **servera** is installed under `/opt/app`: each version lives in
+  `/opt/app/releases/VERSION` and `/opt/app/current` tells the start script which one to run. Last night's
+  deployment of release 2.4 ended with a disk-full error. Since then the start script reports
+  `/opt/app/current/VERSION: No such file or directory`, and after someone "cleaned up" it also complains that
+  `/etc/app/app.conf` has no settings.
+
+  The nightly backup job keeps copies of `/etc/app` in `/root/backups`. Careful: the team changed
+  `/etc/app/logging.conf` on purpose **after** the last backup (debug logging for the incident), and that change
+  must stay.
+objectives: [TOOLS-06, TOOLS-09]
+skills: [files, archives]
+commands: [ls, ln, stat, cat, tar, file]
+prerequisites: [TOOL-01, TOOL-03]
+learning:
+  - Recognise a dangling symbolic link and read its stored target
+  - Replace a link atomically with a relative target using ln -sfn
+  - List an archive and extract a single member to its original place
+  - Verify a restore without disturbing files that changed after the backup
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - component: file-content
+    with: { path: /opt/app/releases/2.4/VERSION, content: "2.4.0" }
+  - component: file-content
+    with:
+      path: /opt/app/releases/2.4/bin/inventory
+      mode: "0755"
+      content: |-
+        #!/bin/bash
+        echo "inventory $(cat /opt/app/current/VERSION)"
+  - component: symlink
+    with: { path: /opt/app/current, target: releases/2.3 }
+  - component: file-content
+    with:
+      path: /etc/app/app.conf
+      mode: "0640"
+      content: |-
+        # Inventory application settings
+        listen_port = 8443
+        workers = 4
+        database = /var/lib/app/inventory.db
+  - component: file-content
+    with:
+      path: /etc/app/logging.conf
+      content: |-
+        # Logging settings
+        level = info
+  - component: acct-tar-backup
+    with: { path: /root/backups/etc-app-nightly.tar.gz, sources: /etc/app, compression: gzip }
+  - component: file-content
+    with:
+      path: /etc/app/logging.conf
+      content: |-
+        # Logging settings
+        level = debug
+        # raised to debug during the incident - keep until the review is closed
+faults:
+  - component: file-truncated
+    with: { path: /etc/app/app.conf }
+tasks:
+  - id: current-link
+    title: The current release link works
+    description: |
+      `/opt/app/current` must point to the installed release 2.4, using the **relative** target `releases/2.4`
+      (so that the tree keeps working if `/opt/app` is moved or mounted elsewhere). Do not create a fake 2.3 release.
+    skills: [files]
+    hints:
+      - "A symbolic link stores a path as text; if nothing exists at that path, the link dangles. What does it store, and what actually exists?"
+      - "`ls -l /opt/app` and `ls /opt/app/releases` - compare the link's target with the directories that exist. `readlink` prints the stored target."
+      - "Replace the link instead of creating a new one inside it: `ln` needs `-f` to overwrite and `-n` so it does not descend into an existing link to a directory."
+      - "`ln -sfn releases/2.4 /opt/app/current`, then `cat /opt/app/current/VERSION`."
+    checks:
+      - { type: symlink, path: /opt/app/current, target: releases/2.4 }
+      - { type: file_contains, path: /opt/app/current/VERSION, pattern: "2.4.0", fixed: true, label: "/opt/app/current/VERSION resolves to release 2.4" }
+      - { type: path_absent, path: /opt/app/releases/2.3, label: "No fake 2.3 release was created" }
+
+  - id: restore-conf
+    title: The configuration is restored
+    description: |
+      Restore `/etc/app/app.conf` from the newest backup in `/root/backups`, with its original content and mode.
+      **Only** that file may be restored: the current `/etc/app/logging.conf` must keep its debug setting. Keep the
+      backup archive.
+    skills: [archives]
+    hints:
+      - "Look at the file itself first: `ls -l /etc/app/app.conf` - a size of 0 means the content is gone, not the file."
+      - "Before extracting anything, list the archive: `tar -tvf` shows member names (stored without the leading /) and dates."
+      - "tar extracts only the members you name after the archive, and `-C /` tells it where the stored paths start. Extracting the whole archive would also roll back logging.conf."
+      - "`tar -xzf /root/backups/etc-app-nightly.tar.gz -C / etc/app/app.conf`, then `cat /etc/app/app.conf /etc/app/logging.conf`."
+    checks:
+      - { type: file_contains, path: /etc/app/app.conf, pattern: "^listen_port = 8443$" }
+      - { type: file_contains, path: /etc/app/app.conf, pattern: "^database = /var/lib/app/inventory\\.db$" }
+      - { type: mode, path: /etc/app/app.conf, mode: "640" }
+      - { type: file_contains, path: /etc/app/logging.conf, pattern: "^level = debug$", label: "logging.conf keeps the newer debug setting" }
+      - { type: archive, path: /root/backups/etc-app-nightly.tar.gz, compression: gzip, contains: [etc/app/app.conf], label: "The backup archive is still there" }
+diagnosis:
+  symptom: "The start script fails with `/opt/app/current/VERSION: No such file or directory`, and the application finds no settings in `/etc/app/app.conf`."
+  causes:
+    - The current link points to a release directory that does not exist (dangling link)
+    - The release directory exists but its files are unreadable
+    - The configuration file was emptied rather than deleted
+    - The configuration was moved to another directory
+    - SELinux denies the application access to its files
+  inspect:
+    - { run: "ls -l /opt/app; ls /opt/app/releases", look_for: "`current -> releases/2.3`, while only `2.4` exists under releases" }
+    - { run: "readlink /opt/app/current; readlink -e /opt/app/current", look_for: "the stored target `releases/2.3`; `-e` prints nothing because the target is missing" }
+    - { run: "ls -l /opt/app/releases/2.4", look_for: "VERSION readable (644) - the release itself is fine" }
+    - { run: "ls -l /etc/app; stat -c '%s %y' /etc/app/app.conf", look_for: "app.conf with size 0 and a recent modification time; logging.conf with content" }
+    - { run: "tar -tvzf /root/backups/etc-app-nightly.tar.gz", look_for: "`etc/app/app.conf` with a non-zero size, and an older `etc/app/logging.conf`" }
+  evidence: |
+    The link stores `releases/2.3`, but the deployment installed only `releases/2.4`, so every path through
+    `current` fails. `app.conf` still exists with its mode, owner and context, but has zero bytes; the nightly
+    archive holds a full copy of it, and also an older logging.conf than the one on disk.
+  root_cause: |
+    The deployment failed before switching the link from the old to the new release (and the old release was already
+    removed), and the configuration file was truncated during the disk-full incident or by a stray `> app.conf`.
+  fix: |
+    ```bash
+    ln -sfn releases/2.4 /opt/app/current
+    tar -xzf /root/backups/etc-app-nightly.tar.gz -C / etc/app/app.conf
+    ```
+    Extracting the whole archive, or `tar -xzf … -C /` without a member name, would also overwrite logging.conf
+    with its older content.
+  verify: |
+    `cat /opt/app/current/VERSION` prints 2.4.0; `/opt/app/releases/2.4/bin/inventory` runs; `/etc/app/app.conf`
+    has its four lines and mode 640; `grep level /etc/app/logging.conf` still shows debug.
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  ls -l /opt/app; ls /opt/app/releases            # current -> releases/2.3, only 2.4 exists
+  ln -sfn releases/2.4 /opt/app/current           # -n: replace the link itself, -f: overwrite
+  readlink /opt/app/current; cat /opt/app/current/VERSION
+
+  ls -l /etc/app                                  # app.conf: 0 bytes
+  tar -tvzf /root/backups/etc-app-nightly.tar.gz  # members stored as etc/app/...
+  tar -xzf /root/backups/etc-app-nightly.tar.gz -C / etc/app/app.conf
+  cat /etc/app/app.conf; ls -l /etc/app/app.conf  # four lines, -rw-r-----
+  grep level /etc/app/logging.conf                # still debug
+  ```
+
+  A relative link target is resolved from the directory that contains the link, so `releases/2.4` works from
+  `/opt/app` wherever that tree lives. `ln -sfn` replaces the old link in one step; without `-n`, a link that
+  points at an existing directory would be followed and the new link created inside it.
+
+  tar strips the leading `/` when it creates an archive, so members are named `etc/app/...`; extracting with
+  `-C /` puts them back in place, and naming the member restricts the restore to that one file (tar also restores
+  its stored mode). A safe alternative is to extract into a scratch directory and copy only the file you need.
+tags: [links, symlink, tar, restore, backup]

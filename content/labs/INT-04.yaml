@@ -1,0 +1,118 @@
+id: INT-04
+title: "Integrated: storage for a database host"
+version: 1
+mode: independent
+level: advanced
+minutes: 60
+summary: Build LVM storage for a database - a volume group with a set extent size, a data volume of an exact number of extents mounted by UUID, swap on LVM - grow the existing log volume online, select a tuning profile and give the data directory to a service account.
+story: |
+  servera becomes a database host. The disk **{{servera.disk3}}** is new and empty. The write-ahead log already
+  lives on `/srv/dbwal` (logical volume `vglogs/lvwal`), which is far too small and must grow without stopping
+  anything. The database runs as an unprivileged service account that nobody may log in with. Exam conditions:
+  no hints, exact values, graded after a reboot.
+objectives: [STOR-01, STOR-02, STOR-03, STOR-04, STOR-05, STOR-06, FS-01, FS-04, RUN-06, USERS-01, TOOLS-10]
+skills: [lvm, filesystems, fstab, swap, tuning, users, permissions]
+commands: [lsblk, pvcreate, vgcreate, vgdisplay, lvcreate, lvextend, lvs, mkfs, blkid, findmnt, mkswap, swapon, xfs-growfs, df, tuned-adm, useradd, chown, chmod]
+prerequisites: [LVM-01, LVM-02, STG-05, TUNE-01]
+learning:
+  - Choose the extent size of a volume group and size a logical volume in extents
+  - Mount by UUID and add swap on LVM, both persistent
+  - Grow a mounted logical volume and its file system in one step
+  - Combine storage with a tuning profile and service account ownership
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Database host }
+setup:
+  - component: lvm-volume
+    with: { disk: "{{servera.disk1}}", part_mib: 1024, vg: vglogs, lv: lvwal, lv_mib: 400, fstype: xfs, mountpoint: /srv/dbwal, seed: "WAL segments 000000010000: must survive the resize" }
+tasks:
+  - id: vg
+    title: Volume group vgdb with 16 MiB extents
+    description: Create the volume group **`vgdb`** on **{{servera.disk3}}** (the whole disk or one partition covering it) with a physical extent size of **16 MiB**.
+    skills: [lvm]
+    checks:
+      - { type: vg, vg: vgdb, pe_size_mib: 16, min_mib: 9000 }
+
+  - id: data
+    title: Data volume of exactly 64 extents, mounted by UUID
+    description: |
+      In `vgdb`, create the logical volume **`lvdata`** with exactly **64 extents**, format it **XFS** and mount it
+      at **`/srv/dbdata`** now and at every boot, referring to it **by UUID** in `/etc/fstab`.
+    skills: [lvm, filesystems, fstab]
+    checks:
+      - { type: lv, vg: vgdb, lv: lvdata, extents: 64 }
+      - { type: filesystem, device: /dev/vgdb/lvdata, fstype: xfs }
+      - { type: mount, mountpoint: /srv/dbdata, fstype: xfs, source: /dev/vgdb/lvdata }
+      - { type: fstab, mountpoint: /srv/dbdata, by: uuid, fstype: xfs }
+
+  - id: swap
+    title: Swap on LVM
+    description: In `vgdb`, create the logical volume **`lvswap`** of **512 MiB** and use it as additional swap space, active now and at every boot.
+    skills: [lvm, swap]
+    checks:
+      - { type: lv, vg: vgdb, lv: lvswap, size_mib: 512 }
+      - { type: swap, device: /dev/vgdb/lvswap, active: true, in_fstab: true }
+
+  - id: wal
+    title: Grow the log volume online
+    description: |
+      Grow `vglogs/lvwal` **and its file system** to **900 MiB** (±5%) while `/srv/dbwal` stays mounted. Its data must
+      be intact.
+    skills: [lvm, filesystems]
+    checks:
+      - { type: lv, vg: vglogs, lv: lvwal, size_mib: 900, tolerance_pct: 5 }
+      - { type: fs_size, mountpoint: /srv/dbwal, min_mib: 820 }
+      - { type: mount, mountpoint: /srv/dbwal, fstype: xfs }
+      - { type: file_contains, path: /srv/dbwal/IMPORTANT.txt, pattern: "WAL segments 000000010000", fixed: true, label: The log data is intact }
+
+  - id: tuning
+    title: Tuning for throughput
+    description: The active tuning profile must be **`throughput-performance`**, and it must still be active after a reboot.
+    skills: [tuning]
+    checks:
+      - { type: tuned_profile, profile: throughput-performance }
+      - { type: service, unit: tuned, active: true, enabled: true }
+
+  - id: owner
+    title: The service account owns the data
+    description: |
+      Create the system account **`dbsvc`** with the login shell `/sbin/nologin`. The root of the mounted data file
+      system, `/srv/dbdata`, must be owned by user **`dbsvc`** and group **`dbsvc`**, with mode **750**.
+    skills: [users, permissions]
+    checks:
+      - { type: user_exists, user: dbsvc }
+      - { type: command, run: "getent passwd dbsvc | cut -d: -f7", stdout_regex: "^(/usr)?/sbin/nologin$", label: dbsvc cannot log in (nologin shell) }
+      - { type: command, run: "[ \"$(id -u dbsvc)\" -lt 1000 ]", label: dbsvc is a system account (UID below 1000) }
+      - { type: owner, path: /srv/dbdata, user: dbsvc, group: dbsvc }
+      - { type: mode, path: /srv/dbdata, mode: "750" }
+      - { type: fstab_valid }
+grading: { reboot: true, pass_score: 80 }
+solution: |
+  ```bash
+  pvcreate {{servera.disk3}}
+  vgcreate -s 16M vgdb {{servera.disk3}}
+  lvcreate -n lvdata -l 64 vgdb                # 64 x 16 MiB = 1 GiB
+  mkfs.xfs /dev/vgdb/lvdata
+  mkdir -p /srv/dbdata
+  echo "UUID=$(blkid -s UUID -o value /dev/vgdb/lvdata) /srv/dbdata xfs defaults 0 0" >> /etc/fstab
+
+  lvcreate -n lvswap -L 512M vgdb
+  mkswap /dev/vgdb/lvswap
+  echo '/dev/vgdb/lvswap none swap defaults 0 0' >> /etc/fstab
+
+  findmnt --verify && systemctl daemon-reload && mount -a && swapon -a
+
+  lvextend -r -L 900M vglogs/lvwal           # -r grows XFS online (xfs_growfs)
+  df -h /srv/dbwal
+
+  systemctl enable --now tuned
+  tuned-adm profile throughput-performance ; tuned-adm active
+
+  useradd -r -s /sbin/nologin dbsvc
+  chown dbsvc:dbsvc /srv/dbdata               # after mounting: the root of the new file system
+  chmod 750 /srv/dbdata
+  ```
+  Set ownership **after** the file system is mounted. Changing the empty mount point directory before mounting has
+  no visible effect: the root directory of the mounted file system hides it. `vgdisplay vgdb` shows
+  `PE Size 16.00 MiB`; `lvs -o +seg_size_pe` shows the extent count.
+tags: [integrated, lvm, swap, xfs-growfs, tuned, exam-style]

@@ -1,0 +1,229 @@
+id: PERM-02
+title: A project area for the finance team
+version: 1
+mode: guided
+level: foundation
+minutes: 40
+summary: Build the finance team's shared directory with setgid, a group-readable reports folder, a write-only drop box with the sticky bit, place a moved file correctly, and give one user a persistent umask - with octal and symbolic chmod side by side.
+story: |
+  The finance team (`fiona`, `greg`, group `finance`) moves its work to **servera**. They need a shared project
+  area, a reports folder that the team may read but only the administrator fills, and a drop box where anyone in
+  the company - for example `hank` from sales - can hand in expense forms without seeing other people's forms.
+  The budget file was prepared in root's home directory and must be moved into the project area. The accounts and
+  the group exist already.
+objectives: [TOOLS-10, FS-05, SEC-02]
+skills: [permissions, umask]
+commands: [chmod, chown, chgrp, ls, stat, umask, id, su]
+prerequisites: [USR-01]
+learning:
+  - Read a mode in both notations and translate between octal (2770) and symbolic (u=rwx,g=rwxs,o=)
+  - Use setgid on directories so new files and subdirectories inherit the group
+  - Build a drop box with the sticky bit and write-only access for others
+  - Understand that mv keeps owner and group, and that numeric chmod keeps a directory's setgid bit
+  - Make a umask persistent for one user and verify it with a fresh login
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Department file server }
+setup:
+  - component: local-users
+    with: { users: fiona greg, group: finance }
+  - component: local-users
+    with: { users: hank }
+  - component: file-content
+    with: { path: /root/budget-2027.csv, content: "cost_center,quarter,amount\nFIN-100,Q1,125000\nFIN-100,Q2,118500", mode: "0600" }
+tasks:
+  - id: project-dir
+    title: The shared project directory
+    description: |
+      Create `/srv/finance`:
+      - owner `root`, group `finance`
+      - members of `finance` can create, read, change and delete files in it; other users have no access at all
+      - files and directories created inside automatically belong to the group `finance`
+    skills: [permissions]
+    steps:
+      - title: Check the accounts and the group
+        explain: '`id` shows a user''s primary group (`gid=`) and supplementary groups (`groups=`). The team members must have `finance` in their list; hank must not.'
+        command: id fiona; id hank
+        expected: |
+          uid=1001(fiona) gid=1001(fiona) groups=1001(fiona),1003(finance)
+          uid=1003(hank) gid=1004(hank) groups=1004(hank)
+        why: Every permission decision starts with "which class am I - owner, group or other?" and that depends on these memberships.
+      - title: Create the directory and give it to the group
+        explain: '`chown user:group` sets both at once; `chgrp finance /srv/finance` would only change the group.'
+        command: mkdir /srv/finance && chown root:finance /srv/finance
+      - title: Set the mode in octal
+        explain: |
+          Four octal digits: special bits, owner, group, others. Each digit is a sum of r=4, w=2, x=1; in the first
+          digit setuid=4, **setgid=2**, sticky=1. So `2770` = setgid, owner rwx (7), group rwx (7), others nothing (0).
+        command: chmod 2770 /srv/finance
+      - title: The same mode in symbolic form
+        explain: |
+          Symbolic mode names the class (`u`, `g`, `o`, `a`), the operator (`=` set exactly, `+` add, `-` remove) and
+          the permissions. `s` on the group class is setgid. This command produces exactly the same result - run it
+          to see that nothing changes.
+        command: chmod u=rwx,g=rwxs,o= /srv/finance
+        why: Octal always sets all bits at once; symbolic `+`/`-` changes only what you name. Use octal for "make it exactly this", symbolic for "add or remove one thing".
+      - title: Read the result
+        explain: The `s` in the group's execute position means setgid **and** x. A capital `S` would mean setgid without x - a mistake.
+        command: ls -ld /srv/finance
+        expected: drwxrws---. 2 root finance 6 Oct  4 10:00 /srv/finance
+      - title: Test as a team member
+        explain: fiona creates a file. Her primary group is `fiona`, yet the file belongs to `finance` because of setgid.
+        command: su - fiona -c 'touch /srv/finance/test.txt; ls -l /srv/finance/test.txt'; rm -f /srv/finance/test.txt
+        expected: -rw-r--r--. 1 fiona finance 0 Oct  4 10:01 /srv/finance/test.txt
+        verify: su - hank -c 'ls /srv/finance'   # Permission denied
+    checks:
+      - { type: path_exists, path: /srv/finance, kind: dir }
+      - { type: owner, path: /srv/finance, user: root, group: finance }
+      - { type: mode, path: /srv/finance, mode: "2770" }
+      - { type: command, as_user: greg, run: "f=$(mktemp -p /srv/finance .check.XXXXXX) && g=$(stat -c %G \"$f\"); rm -f \"$f\"; [ \"$g\" = finance ]", label: "A file greg creates in /srv/finance belongs to the group finance" }
+      - { type: command, as_user: hank, run: "test -d /srv/finance && ! ls /srv/finance >/dev/null 2>&1", label: "hank cannot list /srv/finance" }
+
+  - id: reports
+    title: A read-only reports folder
+    description: |
+      Create `/srv/finance/reports`. Members of `finance` may list it and read files in it but **not** create,
+      rename or delete anything; only root writes there. New files still belong to the group `finance`. Final mode:
+      `2750`, owner `root`, group `finance`.
+    skills: [permissions]
+    steps:
+      - title: Create the directory and look at what it inherited
+        explain: |
+          A directory created inside a setgid directory gets the parent's **group** and **also the setgid bit**, so
+          the rule propagates down the tree. The rest comes from root's umask 0022 (777 - 022 = 755).
+        command: mkdir /srv/finance/reports && ls -ld /srv/finance/reports
+        expected: drwxr-sr-x. 2 root finance 6 Oct  4 10:05 /srv/finance/reports
+      - title: Remove access for others - symbolic
+        explain: '`o=` sets the others class to nothing and leaves owner, group and the setgid bit untouched.'
+        command: chmod o= /srv/finance/reports
+        why: Symbolic mode is the safe tool when you only want to change one class.
+      - title: The octal equivalent, and a surprise
+        explain: |
+          `chmod 750` gives the same result here. GNU chmod **keeps** the setgid and setuid bits of a directory when
+          you give a numeric mode with fewer than five digits; to clear them you must say so (`chmod g-s` or
+          `chmod 00750`). On a regular file, `chmod 750` would clear them.
+        command: chmod 750 /srv/finance/reports && stat -c '%a %A' /srv/finance/reports
+        expected: 2750 drwxr-s---
+      - title: Test as a team member
+        explain: greg may list the folder (`r` + `x` for the group) but not create files in it (no `w`).
+        command: su - greg -c 'ls -la /srv/finance/reports; touch /srv/finance/reports/x'
+        expected: "touch: cannot touch '/srv/finance/reports/x': Permission denied"
+    checks:
+      - { type: path_exists, path: /srv/finance/reports, kind: dir }
+      - { type: owner, path: /srv/finance/reports, user: root, group: finance }
+      - { type: mode, path: /srv/finance/reports, mode: "2750" }
+      - { type: command, as_user: greg, run: "ls /srv/finance/reports >/dev/null && ! test -w /srv/finance/reports", label: "greg can list the reports folder but cannot write to it" }
+
+  - id: dropbox
+    title: A drop box for expense forms
+    description: |
+      Create `/srv/dropbox`, owned by `root`. **Every** user can put files into it, but users other than root
+      cannot list its contents, and nobody can delete or rename another user's file. Use mode `1733`.
+    skills: [permissions]
+    steps:
+      - title: Why 1733 and not 1777
+        explain: |
+          `/tmp` is `1777`: everyone can create **and list**. For a drop box, listing would show everyone's file names
+          (names of expense forms can be personal). `1733` gives others `w` and `x` but no `r`: they can create a file
+          and open it again by its exact name, but `ls` is refused. The sticky bit (`1`) restricts deleting and
+          renaming to the file's owner, the directory's owner and root.
+        command: ls -ld /tmp
+        expected: drwxrwxrwt. 12 root root 4096 Oct  4 10:00 /tmp
+      - title: Create the drop box
+        command: mkdir /srv/dropbox && chmod 1733 /srv/dropbox && ls -ld /srv/dropbox
+        expected: drwx-wx-wt. 2 root root 6 Oct  4 10:10 /srv/dropbox
+        why: Symbolic equivalent - `chmod u=rwx,go=wx,+t /srv/dropbox`. The `t` in the others' execute position is the sticky bit.
+      - title: Test as hank
+        explain: hank can hand in a form, but cannot see what is in the box.
+        command: su - hank -c 'echo "taxi 42.50" > /srv/dropbox/hank-expenses.txt; ls /srv/dropbox'
+        expected: "ls: cannot open directory '/srv/dropbox': Permission denied"
+        verify: ls -l /srv/dropbox    # as root you see hank's file
+    checks:
+      - { type: path_exists, path: /srv/dropbox, kind: dir }
+      - { type: owner, path: /srv/dropbox, user: root }
+      - { type: mode, path: /srv/dropbox, mode: "1733" }
+      - { type: command, as_user: hank, run: "test -w /srv/dropbox && test -x /srv/dropbox && ! ls /srv/dropbox >/dev/null 2>&1", label: "hank can write into /srv/dropbox but cannot list it" }
+
+  - id: budget
+    title: Move the budget into the project area
+    description: |
+      Move `/root/budget-2027.csv` to `/srv/finance/budget-2027.csv` (it must no longer be in /root). The file stays
+      owned by `root`, belongs to the group `finance`, the team may read but not change it, others have no access
+      (`640`). Its content must not change.
+    skills: [permissions]
+    steps:
+      - title: Move it and look at the ownership
+        explain: |
+          `mv` within a file system only renames: owner, group and mode stay as they were. setgid on the directory
+          affects only files **created** there, so the file is still `root root 0600`.
+        command: mv /root/budget-2027.csv /srv/finance/ && ls -l /srv/finance/budget-2027.csv
+        expected: -rw-------. 1 root root 63 Oct  4 10:15 /srv/finance/budget-2027.csv
+        why: This is the most common cause of "the file is in the shared folder but nobody can open it".
+      - title: Give it to the group
+        command: chgrp finance /srv/finance/budget-2027.csv
+      - title: Add read for the group - symbolic
+        explain: '`g+r` adds one bit and keeps everything else, so the mode becomes 640. The octal equivalent is `chmod 640`.'
+        command: chmod g+r /srv/finance/budget-2027.csv && ls -l /srv/finance/budget-2027.csv
+        expected: -rw-r-----. 1 root finance 63 Oct  4 10:15 /srv/finance/budget-2027.csv
+      - title: Test as a team member
+        command: su - greg -c 'head -2 /srv/finance/budget-2027.csv'
+        expected: |
+          cost_center,quarter,amount
+          FIN-100,Q1,125000
+    checks:
+      - { type: path_absent, path: /root/budget-2027.csv }
+      - { type: owner, path: /srv/finance/budget-2027.csv, user: root, group: finance }
+      - { type: mode, path: /srv/finance/budget-2027.csv, mode: "640" }
+      - { type: file_contains, path: /srv/finance/budget-2027.csv, pattern: "FIN-100,Q2,118500", fixed: true, label: "The budget data is intact" }
+      - { type: command, as_user: greg, run: "cat /srv/finance/budget-2027.csv", stdout_regex: "FIN-100,Q1,125000", label: "greg can read the budget" }
+
+  - id: fiona-umask
+    title: Private-by-default files for fiona
+    description: |
+      Files `fiona` creates must by default be readable (not writable) by her group and give nothing to others;
+      directories accordingly. Make it permanent for her login shells: umask `0027`.
+    skills: [umask]
+    steps:
+      - title: See the current value
+        explain: The umask lists the bits that are **removed** from the defaults - 666 for files, 777 for directories.
+        command: su - fiona -c umask
+        expected: "0022"
+      - title: Make it persistent
+        explain: |
+          `umask 027` typed at a prompt affects only that shell. A login shell reads `~/.bash_profile`, which sources
+          `~/.bashrc`, so a line at the end of fiona's `~/.bashrc` applies to all her logins. Appending with `>>`
+          keeps the file owned by fiona.
+        command: echo 'umask 027' >> /home/fiona/.bashrc
+      - title: Verify with a fresh login
+        explain: 666 - 027 → 640 for files, 777 - 027 → 750 for directories.
+        command: su - fiona -c 'umask; touch /tmp/fiona-test; ls -l /tmp/fiona-test; rm /tmp/fiona-test'
+        expected: |
+          0027
+          -rw-r-----. 1 fiona fiona 0 Oct  4 10:20 /tmp/fiona-test
+        why: For every user at once you would use a script in `/etc/profile.d/` instead (see PERM-03).
+    checks:
+      - { type: umask, user: fiona, value: "0027" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  mkdir /srv/finance
+  chown root:finance /srv/finance
+  chmod 2770 /srv/finance                 # = chmod u=rwx,g=rwxs,o=
+
+  mkdir /srv/finance/reports              # inherits group finance and setgid
+  chmod 750 /srv/finance/reports          # numeric chmod keeps setgid on directories -> 2750
+
+  mkdir /srv/dropbox
+  chmod 1733 /srv/dropbox                 # others: write + search, no read; sticky
+
+  mv /root/budget-2027.csv /srv/finance/
+  chgrp finance /srv/finance/budget-2027.csv
+  chmod g+r /srv/finance/budget-2027.csv  # 600 -> 640
+
+  echo 'umask 027' >> /home/fiona/.bashrc
+  su - fiona -c umask
+  ```
+  `1733` is chosen over `1777` because a drop box should not reveal other people's file names; the sticky bit
+  then stops anyone from deleting or renaming files they do not own. The moved budget file kept `root:root 0600`
+  because `mv` does not change ownership and setgid only acts on newly created files.
+tags: [permissions, setgid, sticky, umask, chmod]

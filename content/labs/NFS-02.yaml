@@ -1,0 +1,140 @@
+id: NFS-02
+title: NFS by hand, at boot and on demand
+version: 1
+mode: guided
+level: intermediate
+minutes: 45
+summary: Discover a server's exports, mount one manually, make it persistent in /etc/fstab with _netdev, and serve a second share on demand through an autofs indirect map - every file explained.
+story: |
+  serverb is the team's file server. servera needs two of its shares: the **documentation** share, mounted all the
+  time at `/mnt/docs`, and the **projects** share, which is used only now and then and should appear on demand at
+  `/shares/projects`.
+objectives: [FS-02, FS-03, STOR-05]
+skills: [nfs, fstab, autofs]
+commands: [showmount, mount, umount, findmnt, systemctl]
+learning:
+  - List a server's exports with showmount and mount one manually
+  - Write an NFS line in /etc/fstab, field by field, and test it before rebooting
+  - Configure an autofs master map drop-in and an indirect map
+  - Prove an automount works by accessing the path
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: NFS client }
+    - { name: serverb, template: rhel10-rhcsa-base, role: NFS server (managed for you), terminal: false }
+setup:
+  - { node: serverb, component: nfs-export, with: { dir: /exports/docs, message: Documentation share served by serverb } }
+  - { node: serverb, component: nfs-export, with: { dir: /exports/projects, message: Projects share served by serverb } }
+tasks:
+  - id: manual
+    title: Find the exports and mount one by hand
+    description: Mount `serverb:/exports/docs` at **`/mnt/docs`** on servera.
+    skills: [nfs]
+    steps:
+      - title: Ask the server what it exports
+        explain: |
+          `showmount -e HOST` asks the server's mount daemon for its export list and the clients each export
+          allows. `*` means any client.
+        command: showmount -e serverb
+        expected: |
+          Export list for serverb:
+          /exports/projects *
+          /exports/docs     *
+      - title: Create the mount point and mount
+        explain: |
+          The mount point is an ordinary empty directory. An NFS source is written `server:/exported/path`. `-t nfs`
+          lets the client negotiate the highest protocol version both sides support.
+        command: mkdir -p /mnt/docs; mount -t nfs serverb:/exports/docs /mnt/docs
+      - title: Check what was mounted
+        explain: '`findmnt` shows the source, the type actually negotiated (`nfs4`) and the options, including the NFS version (`vers=4.2`).'
+        command: findmnt /mnt/docs; cat /mnt/docs/README
+        expected: |
+          TARGET    SOURCE                 FSTYPE OPTIONS
+          /mnt/docs serverb:/exports/docs  nfs4   rw,relatime,vers=4.2,rsize=262144,...
+          Documentation share served by serverb
+        why: A manual mount lasts until the next reboot. The next task makes it permanent.
+    checks:
+      - { type: mount, mountpoint: /mnt/docs, fstype: nfs4 }
+      - { type: file_contains, path: /mnt/docs/README, pattern: Documentation share served by serverb, fixed: true, label: The documentation share is mounted (README readable) }
+
+  - id: fstab
+    title: Mount it at every boot
+    description: '`/mnt/docs` must be mounted automatically at boot from `/etc/fstab`, with the option **`_netdev`**.'
+    skills: [nfs, fstab]
+    steps:
+      - title: Write the fstab line
+        explain: |
+          The six fields of an fstab line are: **source** (`serverb:/exports/docs`), **mount point** (`/mnt/docs`),
+          **type** (`nfs`), **options** (`defaults,_netdev`), **dump** (`0`) and **fsck order** (`0` - never
+          fsck a network file system). `_netdev` marks the mount as needing the network, so systemd orders it after
+          the network is online and does not treat a failure as a broken local file system.
+        command: echo 'serverb:/exports/docs  /mnt/docs  nfs  defaults,_netdev  0 0' >> /etc/fstab
+        why: For type nfs systemd already knows the mount needs the network; `_netdev` makes that explicit and is required for any file system type that does not reveal it.
+      - title: Test the file before any reboot
+        explain: |
+          `systemctl daemon-reload` regenerates the mount units from fstab. `findmnt --verify` checks the syntax.
+          Unmounting and running `mount -a` proves that the line itself mounts the share.
+        command: systemctl daemon-reload; findmnt --verify; umount /mnt/docs; mount -a; findmnt /mnt/docs
+        expected: |
+          Success, no errors or warnings detected
+          TARGET    SOURCE                FSTYPE OPTIONS
+          /mnt/docs serverb:/exports/docs nfs4   rw,relatime,vers=4.2,...
+        why: A broken fstab line is found now, not by the next boot.
+    checks:
+      - { type: fstab, mountpoint: /mnt/docs, options: [_netdev] }
+      - { type: fstab_valid }
+      - { type: mount, id: mounted-at-boot, mountpoint: /mnt/docs, fstype: nfs4 }
+      - { type: file_contains, id: data-at-boot, path: /mnt/docs/README, pattern: Documentation share served by serverb, fixed: true, label: The documentation share is mounted after boot }
+
+  - id: autofs
+    title: The projects share on demand
+    description: |
+      Accessing **`/shares/projects`** on servera must mount `serverb:/exports/projects` (NFS) automatically, through
+      an autofs **indirect map**, now and after a reboot. Do not put this mount in /etc/fstab.
+    skills: [autofs]
+    steps:
+      - title: Hand /shares to autofs in a master map drop-in
+        explain: |
+          The **master map** (`/etc/auto.master` plus every `/etc/auto.master.d/*.autofs` file) tells autofs which
+          directories it manages and which map file describes each one. This line says: autofs owns `/shares`, and
+          the keys below it are in `/etc/auto.shares`. The drop-in file name **must** end in `.autofs`.
+        command: echo '/shares  /etc/auto.shares' > /etc/auto.master.d/shares.autofs
+      - title: Write the indirect map
+        explain: |
+          Each line of an indirect map is `key  [-options]  location`. The **key** `projects` becomes
+          `/shares/projects`; the options are mount options; the location is the NFS source.
+        command: echo 'projects  -rw,sync  serverb:/exports/projects' > /etc/auto.shares
+        why: Do not create /shares/projects yourself - autofs creates the directory when the key is accessed.
+      - title: Start autofs and enable it at boot
+        explain: '`enable --now` starts the service and creates the symlink that starts it at boot. autofs reads the master map when it starts.'
+        command: systemctl enable --now autofs
+      - title: Access the path and watch it mount
+        explain: |
+          `ls /shares` is empty until a key is used: autofs cannot list keys of an indirect map by default. Accessing
+          `/shares/projects` triggers the mount, which is unmounted again after a period of inactivity.
+        command: ls /shares; ls /shares/projects; findmnt /shares/projects
+        expected: |
+          README
+          TARGET           SOURCE                    FSTYPE OPTIONS
+          /shares/projects serverb:/exports/projects nfs4   rw,relatime,sync,vers=4.2,...
+    checks:
+      - { type: autofs_mount, path: /shares/projects, fstype: nfs }
+      - { type: file_contains, path: /shares/projects/README, pattern: Projects share served by serverb, fixed: true, label: /shares/projects shows the projects share }
+      - { type: service, unit: autofs, active: true, enabled: true }
+      - { type: command, run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/shares'", label: /shares is not configured in /etc/fstab }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  showmount -e serverb
+  mkdir -p /mnt/docs
+  mount -t nfs serverb:/exports/docs /mnt/docs
+  echo 'serverb:/exports/docs  /mnt/docs  nfs  defaults,_netdev  0 0' >> /etc/fstab
+  systemctl daemon-reload; findmnt --verify; umount /mnt/docs; mount -a
+  echo '/shares  /etc/auto.shares' > /etc/auto.master.d/shares.autofs
+  echo 'projects  -rw,sync  serverb:/exports/projects' > /etc/auto.shares
+  systemctl enable --now autofs
+  ls /shares/projects; findmnt /shares/projects
+  ```
+  fstab mounts are made at boot and stay mounted; autofs mounts are made on first access and released when idle,
+  which suits shares that are rarely used. Both must survive a reboot: fstab by its nature, autofs because the
+  service is enabled and the maps are files.
+tags: [nfs, fstab, autofs, netdev]

@@ -1,0 +1,126 @@
+id: SW-05
+title: dnf is broken
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 35
+summary: dnf cannot install a package the network team needs. Work through a mistyped repository URL, a disabled repository and a package exclusion, one error message at a time, without switching off signature checks or hiding errors.
+story: |
+  The network team needs `tcpdump` on **servera** to capture traffic for a support case. `dnf install tcpdump` fails.
+  The machine's repository file was "tidied up" by a colleague who has since gone on holiday, and the security team
+  confirms that tcpdump has been **approved** for servers since this quarter - the old ban on packet-capture tools is
+  lifted, but kernel updates stay blocked outside the maintenance window. The lab mirror serves BaseOS at
+  `{{lab.baseos_url}}` and AppStream at `{{lab.appstream_url}}`.
+objectives: [SW-01, SW-02]
+skills: [dnf]
+commands: [dnf, rpm, curl, grep]
+prerequisites: [SW-01]
+learning:
+  - Read dnf's error messages and tell repository problems from package problems
+  - Fix a repository definition and enable a disabled repository
+  - Find and remove a package exclusion while keeping the rest of the policy
+  - Keep gpgcheck on and do not hide broken repositories with skip_if_unavailable
+requires: [repo]
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Network diagnostics host }
+faults:
+  - component: repo-file
+    with: { id: lab-baseos, name: Lab mirror - BaseOS, baseurl: "{{lab.repo_url}}/BaseOs" }
+  - component: repo-file
+    with: { id: lab-appstream, name: Lab mirror - AppStream, baseurl: "{{lab.appstream_url}}", enabled: false }
+  - component: dnf-exclude
+    with: { packages: "kernel* tcpdump*", comment: "Security baseline 2025: no kernel updates outside the maintenance window, no packet-capture tools" }
+tasks:
+  - id: repos
+    title: dnf can read its repositories
+    description: |
+      Both lab repositories - BaseOS `{{lab.baseos_url}}` and AppStream `{{lab.appstream_url}}` - must be enabled
+      and usable, with GPG signature checking on. dnf must not report any repository errors, and errors must not be
+      hidden (no `skip_if_unavailable`).
+    skills: [dnf]
+    hints:
+      - Read the first error line of `dnf install tcpdump` carefully. Is it about the package or about a repository?
+      - The error names a URL that returns 404. Compare it, character by character, with the URL you were given.
+      - "`grep -E '^\\[|baseurl|enabled' /etc/yum.repos.d/*.repo` shows every repository and whether it is enabled; `dnf repolist --all` shows the same from dnf's point of view."
+      - URLs are case-sensitive. Fix the BaseOS `baseurl`, set `enabled=1` for AppStream, then `dnf clean all; dnf makecache`.
+    checks:
+      - { type: repo, baseurl: "{{lab.baseos_url}}", enabled: true, gpgcheck: true }
+      - { type: repo, baseurl: "{{lab.appstream_url}}", enabled: true, gpgcheck: true }
+      - { type: command, run: "dnf -q makecache", label: "dnf reads the metadata of every enabled repository without errors" }
+      - { type: file_contains, path: /etc/dnf/dnf.conf, pattern: "^\\s*skip_if_unavailable\\s*=\\s*(1|[Tt]rue|[Yy]es)", negate: true, label: "Repository errors are not hidden with skip_if_unavailable" }
+
+  - id: exclude
+    title: tcpdump is no longer blocked
+    description: |
+      tcpdump is approved: remove the exclusion that hides it. Kernel packages must stay excluded.
+    skills: [dnf]
+    hints:
+      - With the repositories fixed, what exactly does dnf say about tcpdump now?
+      - '"filtered out by exclude filtering" means a configuration option hides the package from every repository.'
+      - "Excludes can be set in `/etc/dnf/dnf.conf` ([main]) or per repository: `grep -ri exclude /etc/dnf/dnf.conf /etc/yum.repos.d/`."
+      - "Edit the line to `excludepkgs=kernel*` - remove `tcpdump*` and keep the kernel exclusion."
+    checks:
+      - { type: file_contains, path: /etc/dnf/dnf.conf, pattern: "^\\s*exclude(pkgs)?\\s*=.*tcpdump", negate: true, label: "tcpdump is no longer excluded" }
+      - { type: file_contains, path: /etc/dnf/dnf.conf, pattern: "^\\s*exclude(pkgs)?\\s*=.*kernel", label: "Kernel packages are still excluded" }
+
+  - id: install
+    title: tcpdump is installed
+    description: Install `tcpdump` from the lab repositories.
+    skills: [dnf]
+    hints:
+      - Once dnf reads its repositories and nothing hides the package, a normal install works.
+      - "`dnf install -y tcpdump`, then `rpm -q tcpdump`."
+    checks:
+      - { type: package, name: tcpdump, installed: true }
+      - { type: file_contains, path: /etc/dnf/dnf.conf, pattern: "^\\s*gpgcheck\\s*=\\s*(1|[Tt]rue|[Yy]es)\\s*$", label: "Global GPG signature checking is still on" }
+diagnosis:
+  symptom: "`dnf install tcpdump` fails. After each fix a different error appears: first a repository error, then `No match for argument: tcpdump`, then `All matches were filtered out by exclude filtering for argument: tcpdump`."
+  causes:
+    - The repository URL is wrong, so dnf cannot download metadata
+    - The mirror is down or unreachable from servera
+    - The repository that contains the package is disabled
+    - The package is excluded in dnf.conf or in a repository section
+    - The package name is misspelled
+  inspect:
+    - { run: "dnf install tcpdump", look_for: "`Status code: 404 for .../BaseOs/repodata/repomd.xml` and `Failed to download metadata for repo 'lab-baseos'`" }
+    - { run: "curl -sI {{lab.baseos_url}}/repodata/repomd.xml | head -1", look_for: "`HTTP/1.1 200 OK` - the mirror works; only the URL in the file is wrong" }
+    - { run: "dnf repolist --all", look_for: "`lab-appstream ... disabled`: tcpdump lives in AppStream" }
+    - { run: "grep -ri exclude /etc/dnf/dnf.conf /etc/yum.repos.d/", look_for: "`excludepkgs=kernel* tcpdump*` in /etc/dnf/dnf.conf" }
+    - { run: "dnf info tcpdump", look_for: "after all fixes: `Available Packages ... Repository : lab-appstream`" }
+  evidence: |
+    The metadata request for BaseOS gets 404 because the file says `BaseOs` instead of `BaseOS` (the mirror answers
+    for the correct URL). After fixing that, tcpdump is unknown because the AppStream section has `enabled=0`. After
+    enabling it, dnf names exclude filtering, and dnf.conf excludes `tcpdump*` together with `kernel*`.
+  root_cause: |
+    Three layered configuration errors: a case typo in the BaseOS baseurl (any broken enabled repository stops every
+    dnf transaction), the AppStream repository left disabled, and an outdated exclusion of packet-capture tools in
+    the global DNF configuration.
+  fix: |
+    ```bash
+    sed -i 's|/BaseOs$|/BaseOS|' /etc/yum.repos.d/lab.repo
+    dnf config-manager --set-enabled lab-appstream      # or enabled=1 in the file
+    sed -i 's/^excludepkgs=.*/excludepkgs=kernel*/' /etc/dnf/dnf.conf
+    dnf clean all && dnf makecache
+    dnf install -y tcpdump
+    ```
+  verify: |
+    `dnf repolist` lists lab-baseos and lab-appstream without errors, `grep exclude /etc/dnf/dnf.conf` shows only
+    `kernel*`, and `rpm -q tcpdump` prints a version.
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  dnf install tcpdump                     # 404 for .../BaseOs/repodata/repomd.xml
+  grep -E '^\[|baseurl|enabled' /etc/yum.repos.d/lab.repo
+  vi /etc/yum.repos.d/lab.repo            # baseurl={{lab.baseos_url}} ; in [lab-appstream] enabled=1
+  dnf clean all && dnf makecache
+  dnf install tcpdump                     # All matches were filtered out by exclude filtering
+  grep -ri exclude /etc/dnf/dnf.conf /etc/yum.repos.d/
+  vi /etc/dnf/dnf.conf                    # excludepkgs=kernel*
+  dnf install -y tcpdump
+  rpm -q tcpdump
+  ```
+  Shortcuts that "work" but are wrong: `gpgcheck=0`, `skip_if_unavailable=True` (the broken repository is then
+  silently ignored), `--disableexcludes=all` on the command line (the next update brings the problem back), or
+  deleting the whole exclude line (kernel updates must stay blocked).
+tags: [troubleshooting, dnf, repositories, exclude]

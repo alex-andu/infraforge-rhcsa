@@ -1,0 +1,162 @@
+id: PERM-04
+title: The team can't save its files
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 40
+summary: A design team's share stopped working after a "permissions cleanup" - a parent directory that cannot be traversed, a shared directory without setgid and group write, and a file left behind by a departed user. Diagnose along the path and fix it without opening it to everyone.
+story: |
+  The design team (`lena`, team lead, and `omar`; group `design`) keeps its work in `/srv/projects/design` on
+  **servera**. Since a colleague ran a "permissions cleanup" on Friday, nobody in the team can get into the folder,
+  and when they could, new files were "owned by the wrong group" and nobody could edit the brand guide that
+  `kurt` - who left the company last month - had last worked on. kurt's account is kept for the audit and must not
+  be removed. `/srv/projects` will also hold other teams' folders, so every user must be able to list it.
+objectives: [FS-05, TOOLS-10, SEC-02]
+skills: [permissions, umask]
+commands: [ls, stat, id, chmod, chown, chgrp, umask, su]
+prerequisites: [PERM-02]
+learning:
+  - Diagnose a permission problem as the affected user, not as root
+  - Walk the whole path with namei -l and find the directory that blocks traversal
+  - Restore setgid and group write on a shared directory
+  - Take over a file from a departed user and make team defaults persistent with umask
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Team file server }
+setup:
+  - component: local-users
+    with: { users: lena omar kurt, group: design }
+  - component: directory
+    with: { path: /srv/projects, mode: "0755" }
+  - component: directory
+    with: { path: /srv/projects/design, group: design, mode: "0770" }
+  - component: file-content
+    with: { path: /srv/projects/design/brand-guide.txt, content: "Brand guide v3\nPrimary colour: #1f6feb\nLogo clear space: 2x the cap height", owner: lena, group: design, mode: "0660" }
+  - component: file-content
+    with: { path: /srv/projects/design/campaign-2027.txt, content: "Spring campaign: three posters, one landing page", owner: omar, group: design, mode: "0660" }
+faults:
+  - { component: file-mode, with: { path: /srv/projects, mode: "0754", owner: root } }
+  - { component: file-mode, with: { path: /srv/projects/design, mode: "0750", owner: root } }
+  - { component: file-mode, with: { path: /srv/projects/design/brand-guide.txt, mode: "0600", owner: kurt } }
+tasks:
+  - id: reach
+    title: The team can reach its folder
+    description: |
+      Every user must be able to list `/srv/projects` and pass through it; only root may create or remove entries in
+      it. Team members must be able to enter `/srv/projects/design`.
+    skills: [permissions]
+    hints:
+      - Reproduce the problem as the user who has it, not as root - root ignores permission bits.
+      - To open anything below a directory you need execute (search) permission on **every** directory of the path, not only on the last one.
+      - "`su - omar -c 'ls /srv/projects/design'`, then `namei -l /srv/projects/design` - which component lacks `x` for the class that applies to omar?"
+      - "`/srv/projects` is `drwxr-xr--`: others can read names but not traverse. `chmod 755 /srv/projects`."
+    checks:
+      - { type: mode, path: /srv/projects, mode: "755" }
+      - { type: owner, path: /srv/projects, user: root }
+      - { type: command, as_user: omar, run: "ls /srv/projects/design", label: "omar can list /srv/projects/design" }
+
+  - id: shared-dir
+    title: The shared directory works for the group again
+    description: |
+      `/srv/projects/design` stays owned by `root` and the group `design`. Team members can create, change and
+      delete files in it, new files automatically belong to the group `design`, and other users have no access.
+    skills: [permissions]
+    hints:
+      - Create a test file as omar and look at its group with `ls -l`. Which group did it get, and why?
+      - Two things are missing on the directory - one rwx bit for the group and one special bit.
+      - "`ls -ld /srv/projects/design` shows `drwxr-x---`. The special bit that hands the directory's group to new files is setgid."
+      - "`chmod 2770 /srv/projects/design` (or `chmod g+ws /srv/projects/design`), then test again as omar."
+    checks:
+      - { type: owner, path: /srv/projects/design, user: root, group: design }
+      - { type: mode, path: /srv/projects/design, mode: "2770" }
+      - { type: command, as_user: omar, run: "f=$(mktemp -p /srv/projects/design .check.XXXXXX) && g=$(stat -c %G \"$f\"); rm -f \"$f\"; [ \"$g\" = design ]", label: "omar can create a file in the share and it belongs to design" }
+      - { type: file_contains, path: /srv/projects/design/campaign-2027.txt, pattern: "Spring campaign", fixed: true, label: "The team's existing files are intact" }
+
+  - id: brand-guide
+    title: The brand guide is the team's again
+    description: |
+      `/srv/projects/design/brand-guide.txt` now belongs to the team lead `lena` and the group `design`; lena and the
+      group can read and edit it, others nothing. Its content must not change, and kurt's account stays.
+    skills: [permissions]
+    hints:
+      - Look at the file's owner and mode with `ls -l`. Who can read it right now?
+      - A file belongs to whoever created it, even after that person left. Only root can give it to someone else.
+      - "`chown lena:design FILE` changes owner and group in one step; then set read and write for owner and group."
+      - "`chown lena:design /srv/projects/design/brand-guide.txt && chmod 660 /srv/projects/design/brand-guide.txt`"
+    checks:
+      - { type: owner, path: /srv/projects/design/brand-guide.txt, user: lena, group: design }
+      - { type: mode, path: /srv/projects/design/brand-guide.txt, mode: "660" }
+      - { type: file_contains, path: /srv/projects/design/brand-guide.txt, pattern: "Logo clear space: 2x the cap height", fixed: true, label: "The brand guide's content is intact" }
+      - { type: command, as_user: omar, run: "test -r /srv/projects/design/brand-guide.txt && test -w /srv/projects/design/brand-guide.txt", label: "omar can read and edit the brand guide" }
+      - { type: user_exists, user: kurt, label: "kurt's account was kept" }
+
+  - id: team-umask
+    title: New files stay editable for the team
+    description: |
+      Even with the directory fixed, a file lena creates comes out `-rw-r--r--` and omar cannot edit it. Make the
+      login shells of `lena` and `omar` use umask `0007` permanently, so their new files are `660` and new
+      directories `770`.
+    skills: [umask]
+    hints:
+      - The bits a new file gets come from the creating process's umask, not from the directory.
+      - "`su - lena -c umask` shows the current value. 666 - 022 = 644: group write is removed."
+      - A umask typed at the prompt is lost when the shell ends. Login shells read `~/.bash_profile`, which sources `~/.bashrc`.
+      - "`echo 'umask 0007' >> /home/lena/.bashrc` (same for omar), then `su - lena -c umask`."
+    checks:
+      - { type: umask, user: lena, value: "0007" }
+      - { type: umask, user: omar, value: "0007" }
+diagnosis:
+  symptom: "`su - omar -c 'ls /srv/projects/design'` fails with *Permission denied*, although omar is in the group `design` and the folder belongs to that group."
+  causes:
+    - omar is not (or not yet, in his session) a member of the group `design`
+    - A directory higher up in the path cannot be traversed by omar
+    - The shared directory lacks group write or setgid
+    - The file's owner or mode excludes the team
+    - An ACL or SELinux denies the access
+  inspect:
+    - { run: "id omar", look_for: "`design` in the groups list - membership is fine (a new membership needs a new login)" }
+    - { run: "namei -l /srv/projects/design/brand-guide.txt", look_for: "`drwxr-xr-- root root projects`: others have `r` but no `x`, so omar cannot pass `/srv/projects`" }
+    - { run: "ls -ld /srv/projects /srv/projects/design", look_for: "`drwxr-x--- root design design`: no `w` for the group and no `s` (setgid)" }
+    - { run: "ls -l /srv/projects/design", look_for: "`-rw------- kurt design brand-guide.txt` - only kurt can open it" }
+    - { run: "su - omar -c 'umask'; getfacl /srv/projects/design; ls -Zd /srv/projects/design", look_for: "umask `0022` (new files 644); no extra ACL entries; ordinary `var_t` label - ACLs and SELinux are not involved" }
+  evidence: |
+    `id` shows that omar is in `design`. `namei -l` stops at `/srv/projects` with mode `754`: others may list the
+    names but not enter. `/srv/projects/design` is `750` - the group can enter but not write, and without setgid new
+    files would take the creator's private group. The brand guide is `600` owned by `kurt`. omar's umask is `0022`,
+    so files he creates are not writable by the rest of the team.
+  root_cause: |
+    The "cleanup" removed the search bit for others on the parent directory, replaced `2770` with `750` on the share
+    (losing setgid and group write), and an earlier `chmod 600` by kurt left the brand guide private to a user who no
+    longer works here. The default umask of 0022 completes the picture: even correctly grouped new files are not
+    group-writable.
+  fix: |
+    ```bash
+    chmod 755 /srv/projects
+    chmod 2770 /srv/projects/design
+    chown lena:design /srv/projects/design/brand-guide.txt
+    chmod 660 /srv/projects/design/brand-guide.txt
+    for u in lena omar; do echo 'umask 0007' >> /home/$u/.bashrc; done
+    ```
+  verify: |
+    `su - omar -c 'touch /srv/projects/design/t; ls -l /srv/projects/design/t; rm /srv/projects/design/t'` shows
+    `-rw-rw---- omar design`; `su - omar -c 'echo ok >> /srv/projects/design/brand-guide.txt'` would succeed (do not
+    actually change it); `namei -l` shows `x` for every directory on the path.
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  su - omar -c 'ls /srv/projects/design'        # Permission denied
+  id omar                                       # member of design
+  namei -l /srv/projects/design/brand-guide.txt # /srv/projects is drwxr-xr--
+  chmod 755 /srv/projects
+  ls -ld /srv/projects/design                   # drwxr-x--- root design
+  chmod 2770 /srv/projects/design
+  ls -l /srv/projects/design/brand-guide.txt    # -rw------- kurt design
+  chown lena:design /srv/projects/design/brand-guide.txt
+  chmod 660 /srv/projects/design/brand-guide.txt
+  echo 'umask 0007' >> /home/lena/.bashrc
+  echo 'umask 0007' >> /home/omar/.bashrc
+  su - omar -c umask                            # 0007
+  ```
+  Never "fix" a share with `chmod -R 777`: it would also give every other user write access to the team's work and
+  hide the real causes. Work along the path from `/` down, as the user who has the problem.
+tags: [troubleshooting, permissions, setgid, umask, namei]

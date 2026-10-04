@@ -8,7 +8,7 @@ summary: Find the right documentation on the system itself - man pages and their
 objectives: [TOOLS-11]
 skills: [documentation]
 commands: [man, mandb, info, whatis]
-labs: [DOC-01]
+labs: [DOC-01, FUND-01]
 terms: [man-section, man-page, info-manual, mandb]
 related: [shell-basics, exam-strategy]
 sources:
@@ -204,6 +204,10 @@ fix: "Run mandb as root, then repeat man -k partition."
 Answer administration questions using only the documentation on the system.
 
 ::lab[DOC-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[FUND-01]
 
 ## Quiz
 

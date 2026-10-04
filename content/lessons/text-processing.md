@@ -8,7 +8,7 @@ summary: Turn command output and configuration files into exactly the answer you
 objectives: [TOOLS-02, TOOLS-08, TOOLS-03]
 skills: [redirection, files, grep-regex]
 commands: [cut, sort, uniq, tr, wc, head, tail, find, locate]
-labs: [TOOL-02]
+labs: [TOOL-02, TOOL-04]
 terms: [pipe, field-delimiter, command-substitution]
 related: [redirection-grep, files-and-links, scripting-basics]
 sources:
@@ -215,6 +215,10 @@ fix: "Add -type f; if names collide, use cp --parents or keep the structure (cp 
 Answer questions about the system with pipelines and find, and save each answer to a file.
 
 ::lab[TOOL-02]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[TOOL-04]
 
 ## Quiz
 

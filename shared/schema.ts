@@ -174,6 +174,12 @@ export const Component = z.object({
   kind: z.enum(['setup', 'fault']),
   title: z.string(),
   description: z.string(),
+  /**
+   * The effect does not survive a reboot (a runtime-only change, a running process) or makes the next boot fail
+   * (a broken fstab entry). Labs using such a component take their Reset snapshot with memory, so Reset returns to
+   * the running scenario instead of booting it.
+   */
+  volatile: z.boolean().default(false),
   params: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.object({
     type: ParamType,
     required: z.boolean().default(true),
@@ -208,6 +214,8 @@ export const Topology = z.object({
     nics: z.number().int().min(1).max(4).optional(),
     /** Learner gets a terminal on this node. */
     terminal: z.boolean().default(true),
+    /** Learner gets an SSH root shell on this node. false = serial console only (boot-recovery labs, requires: [console]). */
+    ssh: z.boolean().default(true),
   }).strict()).min(1),
 }).strict();
 

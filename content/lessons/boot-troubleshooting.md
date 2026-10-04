@@ -8,7 +8,7 @@ summary: Reboot and shut down cleanly, choose the target a server boots into, in
 objectives: [RUN-01, RUN-02, RUN-03, DEPLOY-03, STOR-05, RUN-07]
 skills: [boot, fstab, logs]
 commands: [systemctl, journalctl, findmnt, mount, blkid, grubby]
-labs: [TRB-01]
+labs: [TRB-01, TRB-04]
 terms: [target, default-target, rescue-target, emergency-target, grub, kernel-command-line, initramfs, fstab, persistent-journal]
 related: [systemd-services, persistent-mounts-swap, selinux-fundamentals]
 sources:
@@ -293,6 +293,10 @@ fix: "mount -o remount,rw /, correct or remove the line, mkdir the mount point i
 Fix an /etc/fstab entry that would send the server into emergency mode, and prove the next boot is clean.
 
 ::lab[TRB-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[TRB-04]
 
 ## Quiz
 

@@ -1,0 +1,143 @@
+id: SYS-03
+title: Nothing runs after the reboot
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 40
+summary: After a maintenance reboot an agent service fails, time synchronisation is dead and two scheduled jobs never run. Find a 203/EXEC failure, a masked unit and a crontab that cron silently ignores, and fix them persistently.
+story: |
+  **servera** was rebooted after last night's maintenance. This morning the monitoring team reports three things:
+  the inventory agent has not sent a heartbeat since the reboot, the clock is not synchronised ("chronyd is just
+  gone"), and the `inventory` account's scheduled jobs - a sync every 15 minutes and the nightly export at 02:30 -
+  have not run at all. During the maintenance the old application server's crontabs were "restored from backup"
+  by copying files around.
+objectives: [DEPLOY-02, DEPLOY-01, RUN-09, RUN-07]
+skills: [systemd, scheduling, logs]
+commands: [systemctl, journalctl, crontab, chmod, ls, chronyc]
+prerequisites: [SYS-01, SCHED-01]
+learning:
+  - Read a unit's status and journal to tell an exec failure from a configuration problem
+  - Recognise a masked unit and bring it back
+  - Find why cron ignores a crontab, from its log, and repair it with the crontab command
+  - Prove that all fixes survive a reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Inventory application server }
+setup:
+  - component: local-users
+    with: { users: inventory }
+  - component: failing-service
+    with: { name: inventory-agent }
+faults:
+  - component: unit-masked
+    with: { unit: chronyd.service }
+  - component: crontab-entry
+    with:
+      user: inventory
+      content: |
+        # Restored from the old application server
+        */15 * * * * /usr/bin/logger -t inventory-sync sync-run
+        2 30 * * * /usr/bin/logger -t inventory-export nightly-export
+tasks:
+  - id: agent
+    title: The inventory agent runs again
+    description: |
+      `inventory-agent.service` must be running now and start at every boot. Fix the cause without editing the unit
+      file.
+    skills: [systemd, logs]
+    hints:
+      - Start with the unit itself - `systemctl status inventory-agent`. Which exit status does it report?
+      - "`203/EXEC` means systemd could not execute the program named in `ExecStart=`."
+      - "`journalctl -u inventory-agent -b` names the file and the reason. Look at that file with `ls -l`."
+      - "`chmod 755 /usr/local/bin/inventory-agent && systemctl enable --now inventory-agent`"
+    checks:
+      - { type: command, run: "test -x /usr/local/bin/inventory-agent", label: "The agent program is executable" }
+      - { type: service, unit: inventory-agent, active: true, enabled: true }
+
+  - id: chronyd
+    title: Time synchronisation is back
+    description: The time service `chronyd` must be running now and start at every boot. Keep its configuration as it is.
+    skills: [systemd]
+    hints:
+      - Try to start it and read the exact error message.
+      - "`systemctl is-enabled chronyd` prints one word. Which state blocks every start, by hand or at boot?"
+      - A masked unit is a symlink to /dev/null in /etc/systemd/system - `ls -l /etc/systemd/system/chronyd.service`.
+      - "`systemctl unmask chronyd && systemctl enable --now chronyd`, then `chronyc tracking`."
+    checks:
+      - { type: command, run: "[ \"$(systemctl is-enabled chronyd 2>/dev/null)\" != masked ]", label: "chronyd is not masked" }
+      - { type: service, unit: chronyd, active: true, enabled: true }
+
+  - id: cron
+    title: The inventory jobs run again
+    description: |
+      The crontab of the user `inventory` must contain exactly these two jobs and be accepted by cron:
+      - `/usr/bin/logger -t inventory-sync sync-run` every 15 minutes
+      - `/usr/bin/logger -t inventory-export nightly-export` every day at **02:30**
+    skills: [scheduling, logs]
+    hints:
+      - Cron logs every crontab it loads - and every one it refuses. Look in `/var/log/cron` or `journalctl -u crond`.
+      - "A single invalid line makes cron ignore the **whole** crontab of that user, so the valid sync job does not run either."
+      - "`crontab -l -u inventory`: the fields are minute, hour, day of month, month, day of week. Is `30` a valid hour?"
+      - "Edit with `crontab -u inventory -e` (it checks the syntax before saving) and change the export line to `30 2 * * * ...`."
+    checks:
+      - { type: cron, user: inventory, pattern: "^(\\*/15|0,15,30,45|0-59/15)\\s+\\*\\s+\\*\\s+\\*\\s+\\*\\s+/usr/bin/logger\\s+-t\\s+inventory-sync\\s+sync-run\\s*$" }
+      - { type: cron, user: inventory, pattern: "^30\\s+0?2\\s+\\*\\s+\\*\\s+\\*\\s+/usr/bin/logger\\s+-t\\s+inventory-export\\s+nightly-export\\s*$" }
+      - { type: command, run: "! crontab -l -u inventory | grep -Eq '^[[:space:]]*[0-9]+[[:space:]]+([3-9][0-9]|2[4-9])[[:space:]]'", label: "No job with an invalid hour field is left" }
+      - { type: service, unit: crond, active: true, enabled: true }
+diagnosis:
+  symptom: "After the reboot: `inventory-agent` is failed, `chronyd` is not running, and neither of the inventory user's cron jobs leaves anything in the journal."
+  causes:
+    - The agent's program cannot be executed (missing, not executable, wrong interpreter)
+    - The agent's unit file is wrong
+    - chronyd was disabled, or masked so that nothing can start it
+    - crond is not running
+    - The user's crontab contains a line cron refuses, so the whole crontab is ignored
+  inspect:
+    - { run: "systemctl status inventory-agent; journalctl -u inventory-agent -b --no-pager | tail", look_for: "`status=203/EXEC` and `Unable to locate executable '/usr/local/bin/inventory-agent': Permission denied`" }
+    - { run: "ls -l /usr/local/bin/inventory-agent", look_for: "`-rw-r--r--` - no execute bit" }
+    - { run: "systemctl start chronyd; systemctl is-enabled chronyd; ls -l /etc/systemd/system/chronyd.service", look_for: "`Unit chronyd.service is masked.`, `masked`, and a symlink to `/dev/null`" }
+    - { run: "systemctl is-active crond; grep inventory /var/log/cron | tail -5", look_for: "crond is active, but it logs an error such as `bad hour` for `/var/spool/cron/inventory` and ignores that crontab" }
+    - { run: "crontab -l -u inventory", look_for: "`2 30 * * *` - minute and hour swapped; 30 is not a valid hour" }
+  evidence: |
+    The agent fails before its code runs (203/EXEC) because its program file has mode 644. `systemctl start chronyd`
+    answers that the unit is masked, and the unit file in /etc/systemd/system is a link to /dev/null. crond itself
+    runs, but its log shows that it rejected the inventory user's crontab because of an invalid hour - and cron
+    ignores the whole file, which is why the 15-minute sync never ran either.
+  root_cause: |
+    Three independent mistakes from the maintenance window: the agent program was copied without its execute bit,
+    chronyd was masked to stop it from "interfering" with a manual clock change, and the crontab was copied straight
+    into `/var/spool/cron/` with the minute and hour fields swapped, bypassing the syntax check that `crontab` does.
+  fix: |
+    ```bash
+    chmod 755 /usr/local/bin/inventory-agent
+    systemctl enable --now inventory-agent
+    systemctl unmask chronyd
+    systemctl enable --now chronyd
+    crontab -u inventory -e     # 2 30 * * *  ->  30 2 * * *
+    ```
+  verify: |
+    `systemctl is-active inventory-agent chronyd` → active, active; `systemctl is-enabled inventory-agent chronyd` →
+    enabled, enabled; `crontab -l -u inventory` shows both jobs and `/var/log/cron` logs no new error after the
+    edit; then **Check with reboot**.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  systemctl status inventory-agent               # status=203/EXEC
+  journalctl -u inventory-agent -b | tail -3     # Permission denied
+  chmod 755 /usr/local/bin/inventory-agent
+  systemctl enable --now inventory-agent
+
+  systemctl start chronyd                        # Unit chronyd.service is masked.
+  systemctl unmask chronyd
+  systemctl enable --now chronyd
+  chronyc tracking
+
+  grep inventory /var/log/cron | tail            # bad hour ... crontab ignored
+  crontab -u inventory -l                        # 2 30 * * * ...
+  crontab -u inventory -e                        # change to: 30 2 * * * /usr/bin/logger -t inventory-export nightly-export
+  crontab -u inventory -l
+  ```
+  `crontab -e` refuses to save a file with a syntax error ("bad hour ... errors in crontab file, can't install"),
+  which is exactly why crontabs must never be copied into `/var/spool/cron/` by hand. Unmasking alone is not
+  enough: a unit that was disabled before it was masked also needs `enable`.
+tags: [troubleshooting, systemd, mask, cron, crontab, chronyd]

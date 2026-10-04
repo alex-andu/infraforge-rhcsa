@@ -8,7 +8,7 @@ summary: Find and filter messages in the systemd journal and in the rsyslog file
 objectives: [RUN-07, RUN-08]
 skills: [logs]
 commands: [journalctl, logger, systemctl, tail]
-labs: [LOG-01]
+labs: [LOG-01, TRB-03]
 terms: [journal, persistent-journal, systemd, unit]
 related: [troubleshooting-method, boot-troubleshooting, scheduling]
 sources:
@@ -237,6 +237,10 @@ Extract evidence from the journal, route an application's facility to its own lo
 reboots.
 
 ::lab[LOG-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[TRB-03]
 
 ## Quiz
 

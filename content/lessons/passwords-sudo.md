@@ -8,7 +8,7 @@ summary: Set passwords safely, control password and account expiry, and delegate
 objectives: [USERS-02, USERS-04]
 skills: [passwords, sudo]
 commands: [passwd, chage, visudo, sudo, su, usermod]
-labs: [USR-01]
+labs: [USR-01, USR-02, USR-03]
 terms: [shadow-file, password-aging, login-defs, sudoers, wheel-group, login-shell, drop-in]
 related: [users-groups]
 sources:
@@ -267,6 +267,12 @@ fix: "chage -E -1 user (or a new date), if the task allows re-enabling the accou
 The users lab includes setting a password non-interactively, aging rules and a group sudo rule.
 
 ::lab[USR-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[USR-02]
+
+::lab[USR-03]
 
 ## Quiz
 

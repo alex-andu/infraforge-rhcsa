@@ -1,0 +1,191 @@
+id: SW-03
+title: Repositories, packages and the RPM database, step by step
+version: 1
+mode: guided
+level: foundation
+minutes: 35
+summary: Write a repository file for the lab mirror with signature checking, install a package, ask the RPM database which files and configuration it owns, remove a package and read the transaction history.
+story: |
+  **servera** has no repositories configured. The lab mirror serves BaseOS at `{{lab.baseos_url}}` and AppStream at
+  `{{lab.appstream_url}}`. The operations team wants the `sysstat` performance tools (`sar`, `iostat`), a record of
+  where sysstat keeps its configuration and of which package provides the `crontab` command, and the file-name
+  database `plocate` removed from this server.
+objectives: [SW-01, SW-02, DEPLOY-05]
+skills: [dnf]
+commands: [dnf, rpm]
+prerequisites: []
+learning:
+  - Write a .repo file section by section and check it with dnf repolist
+  - Inspect a package before installing it and install it with dependencies
+  - Ask the RPM database which package owns a file and which files are configuration
+  - Remove a package and read dnf's transaction history
+requires: [repo]
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Operations server }
+tasks:
+  - id: repos
+    title: Configure the mirror
+    description: |
+      Create `/etc/yum.repos.d/lab.repo` with two enabled repositories, both with GPG signature checking **on** and
+      the key `/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release`:
+      - BaseOS: `{{lab.baseos_url}}`
+      - AppStream: `{{lab.appstream_url}}`
+    skills: [dnf]
+    steps:
+      - title: See what is configured now
+        explain: |
+          dnf reads every file ending in `.repo` in `/etc/yum.repos.d/`. On an unregistered machine there is nothing
+          useful there (at most an empty `redhat.repo` managed by subscription-manager).
+        command: ls /etc/yum.repos.d/; dnf repolist
+      - title: Find the signing key
+        explain: Release keys are installed with the OS in `/etc/pki/rpm-gpg/`. dnf needs a `file://` URL to the key.
+        command: ls /etc/pki/rpm-gpg/
+        expected: RPM-GPG-KEY-redhat-beta  RPM-GPG-KEY-redhat-release
+      - title: Write the repository file
+        explain: |
+          One INI section per repository. The id in brackets must be unique and contain no spaces; `baseurl` is the
+          directory that contains `repodata/`. `gpgcheck=1` makes dnf verify every package's signature with `gpgkey`.
+        command: |
+          cat > /etc/yum.repos.d/lab.repo <<'EOF'
+          [lab-baseos]
+          name=Lab mirror - BaseOS
+          baseurl={{lab.baseos_url}}
+          enabled=1
+          gpgcheck=1
+          gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+
+          [lab-appstream]
+          name=Lab mirror - AppStream
+          baseurl={{lab.appstream_url}}
+          enabled=1
+          gpgcheck=1
+          gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+          EOF
+        why: '`dnf config-manager --add-repo URL` can write a section for you, but it adds no GPG settings - you would still edit the file.'
+      - title: Check that dnf can use both
+        explain: '`makecache` downloads the metadata of every enabled repository and fails loudly on a wrong URL; `repolist` then lists them.'
+        command: dnf makecache && dnf repolist
+        expected: |
+          repo id                     repo name
+          lab-appstream               Lab mirror - AppStream
+          lab-baseos                  Lab mirror - BaseOS
+    checks:
+      - { type: repo, baseurl: "{{lab.baseos_url}}", enabled: true, gpgcheck: true }
+      - { type: repo, baseurl: "{{lab.appstream_url}}", enabled: true, gpgcheck: true }
+      - { type: command, run: "dnf -q makecache", label: "dnf reads the metadata of every enabled repository without errors" }
+
+  - id: install
+    title: Install sysstat
+    description: Install the package `sysstat`.
+    skills: [dnf]
+    steps:
+      - title: Look before you install
+        explain: '`dnf info` shows the version, the repository it comes from and a description - useful to confirm you have the right package.'
+        command: dnf info sysstat
+        expected: |
+          Available Packages
+          Name         : sysstat
+          Repository   : lab-appstream
+          Summary      : Collection of performance monitoring tools for Linux
+      - title: Install it
+        explain: dnf resolves dependencies, checks signatures against the key, and installs everything in one transaction.
+        command: dnf install -y sysstat
+        expected: Complete!
+      - title: Verify
+        command: rpm -q sysstat
+        expected: sysstat-12.7.6-1.el10.x86_64
+    checks:
+      - { type: package, name: sysstat, installed: true }
+
+  - id: config-files
+    title: Record sysstat's configuration files
+    description: Write the list of sysstat's **configuration files**, as the RPM database knows them, into `/root/sysstat-config.txt` (one path per line).
+    skills: [dnf]
+    steps:
+      - title: All files of the package
+        explain: '`rpm -ql` lists every file the package installed - binaries, libraries, documentation, configuration.'
+        command: rpm -ql sysstat | head
+      - title: Only the configuration files
+        explain: '`rpm -qc` lists the files the package marks as configuration; `rpm -qd` would list its documentation.'
+        command: rpm -qc sysstat
+        expected: |
+          /etc/sysconfig/sysstat
+          /etc/sysconfig/sysstat.ioconf
+      - title: Save the answer
+        command: rpm -qc sysstat > /root/sysstat-config.txt
+        why: The grader compares your file with the RPM database of this VM, so any version of sysstat gives the right answer.
+    checks:
+      - { type: output_file, path: /root/sysstat-config.txt, reference: "rpm -qc sysstat" }
+
+  - id: owner
+    title: Which package owns crontab?
+    description: Write the full name of the installed package that owns the file `/usr/bin/crontab`, exactly as `rpm -qf` prints it, into `/root/crontab-package.txt`.
+    skills: [dnf]
+    steps:
+      - title: Ask the RPM database about the file
+        explain: '`rpm -qf FILE` answers "which installed package put this file here". It only knows installed packages; for packages that are not installed, use `dnf provides`.'
+        command: rpm -qf /usr/bin/crontab
+        expected: cronie-1.7.0-10.el10.x86_64
+      - title: Save it
+        command: rpm -qf /usr/bin/crontab > /root/crontab-package.txt
+    checks:
+      - { type: output_file, path: /root/crontab-package.txt, reference: "rpm -qf /usr/bin/crontab" }
+
+  - id: remove
+    title: Remove plocate and read the history
+    description: Remove the package `plocate` from servera.
+    skills: [dnf]
+    steps:
+      - title: Remove it
+        explain: '`dnf remove` also removes dependencies that were installed only for this package and are no longer needed.'
+        command: dnf remove -y plocate
+        expected: |
+          Removed:
+            plocate-1.1.22-2.el10.x86_64
+          Complete!
+      - title: Verify
+        command: rpm -q plocate
+        expected: package plocate is not installed
+      - title: Read the transaction history
+        explain: |
+          Every dnf transaction is recorded with an ID. `dnf history` lists them; `dnf history info ID` shows what one
+          changed; `dnf history undo ID` reverses it (here it would reinstall plocate - do not run it).
+        command: dnf history; dnf history info last
+        expected: |
+          ID | Command line             | Date and time    | Action(s)      | Altered
+          ----------------------------------------------------------------------------
+           2 | remove -y plocate        | 2026-10-04 10:30 | Removed        |        1
+           1 | install -y sysstat       | 2026-10-04 10:20 | Install        |        2
+        why: The history is how you find out what changed on a server, and the quickest way to roll back a bad install.
+    checks:
+      - { type: package, name: plocate, installed: false }
+      - { type: package, name: sysstat, installed: true, label: "sysstat is still installed" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  cat > /etc/yum.repos.d/lab.repo <<'EOF'
+  [lab-baseos]
+  name=Lab mirror - BaseOS
+  baseurl={{lab.baseos_url}}
+  enabled=1
+  gpgcheck=1
+  gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+
+  [lab-appstream]
+  name=Lab mirror - AppStream
+  baseurl={{lab.appstream_url}}
+  enabled=1
+  gpgcheck=1
+  gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+  EOF
+  dnf makecache && dnf repolist
+  dnf install -y sysstat
+  rpm -qc sysstat > /root/sysstat-config.txt
+  rpm -qf /usr/bin/crontab > /root/crontab-package.txt
+  dnf remove -y plocate
+  dnf history
+  ```
+  `rpm` answers questions about what is **installed** (`-q`, `-qf`, `-ql`, `-qc`, `-qd`); `dnf` works with the
+  repositories (`info`, `install`, `remove`, `provides`, `history`).
+tags: [dnf, rpm, repositories, gpg, history]

@@ -1,0 +1,126 @@
+id: INT-02
+title: "Integrated: an internal web server for the content team"
+version: 1
+mode: independent
+level: advanced
+minutes: 60
+summary: Serve a site from a non-default directory on a non-standard port with correct SELinux labels and an open firewall, give a content team a shared setgid directory, and delegate exactly one privileged command through sudo.
+story: |
+  The communications team wants its intranet news site on **servera**. The pages are already in
+  `/srv/intranet`, put there by a colleague who left before finishing. Two editors, `nina` and `omar`, will
+  maintain the pages and must be able to restart the web server after a configuration change - but nothing else
+  as root. Users read the site from their workstations, represented by **serverb**. Exam conditions: no hints,
+  exact values, graded after a reboot. SELinux stays enforcing and firewalld stays running.
+objectives: [DEPLOY-02, SEC-05, SEC-06, SEC-07, NET-04, USERS-03, USERS-04, TOOLS-10]
+skills: [systemd, selinux, firewalld, groups, permissions, sudo]
+commands: [systemctl, semanage, restorecon, ls, firewall-cmd, curl, groupadd, usermod, chown, chmod, visudo, sudo]
+prerequisites: [SEL-01, FW-01, PERM-01, USR-01]
+learning:
+  - Configure httpd for a custom document root and port
+  - Make SELinux file and port labels persistent with semanage
+  - Open a port permanently and verify from another machine
+  - Build a team directory with group ownership and the setgid bit
+  - Write a narrow sudo rule for a single command
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Intranet web server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Employee workstation }
+setup:
+  - { node: servera, component: local-users, with: { users: nina omar } }
+  - node: servera
+    component: file-content
+    with: { path: /srv/intranet/index.html, content: "Intranet news - week 41: new canteen opening hours" }
+tasks:
+  - id: web
+    title: httpd serves /srv/intranet on port 8484
+    description: |
+      Configure the Apache web server on servera so that `http://servera:8484/` serves the files in
+      **`/srv/intranet`** (the existing `index.html` must be the home page). httpd must start at boot. Leave the
+      default site on port 80 as it is.
+    skills: [systemd]
+    checks:
+      - { type: service, node: servera, unit: httpd, active: true, enabled: true }
+      - { type: http, node: servera, url: "http://localhost:8484/", status: 200, body_regex: "Intranet news - week 41" }
+      - { type: file_contains, node: servera, path: /srv/intranet/index.html, pattern: "new canteen opening hours", fixed: true, label: The existing page was kept }
+
+  - id: selinux
+    title: Persistent SELinux labels
+    description: |
+      SELinux must stay **enforcing**. Everything under `/srv/intranet` must carry the web content type, with a rule
+      that survives a file system relabel, and port 8484/tcp must be labelled for web servers.
+    skills: [selinux]
+    checks:
+      - { type: selinux_default_type, node: servera, path: /srv/intranet/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, node: servera, path: /srv/intranet, setype: httpd_sys_content_t, recursive: true }
+      - { type: selinux_port, node: servera, port: 8484, setype: http_port_t }
+      - { type: selinux_mode, node: servera, runtime: enforcing, config: enforcing }
+
+  - id: firewall
+    title: Reachable from the workstations
+    description: '`curl http://servera:8484/` from **serverb** must return the news page. firewalld must keep running; open only what the site needs.'
+    skills: [firewalld]
+    checks:
+      - { type: http, url: "http://servera:8484/", from: serverb, status: 200, body_regex: "Intranet news" }
+      - { type: firewall_port, node: servera, port: 8484, protocol: tcp }
+      - { type: firewall_running, node: servera }
+
+  - id: team
+    title: A shared directory for the editors
+    description: |
+      Create the group **`webeditors`** with GID **4100** and make `nina` and `omar` members (keep their other
+      groups). `/srv/intranet` must belong to the group `webeditors` (owner stays `root`), with mode **2775**, so
+      that both editors can create files there and new files belong to `webeditors` automatically. The site must
+      keep working.
+    skills: [groups, permissions]
+    checks:
+      - { type: group_exists, node: servera, group: webeditors, gid: 4100 }
+      - { type: group_member, node: servera, user: nina, group: webeditors }
+      - { type: group_member, node: servera, user: omar, group: webeditors }
+      - { type: owner, node: servera, path: /srv/intranet, user: root, group: webeditors }
+      - { type: mode, node: servera, path: /srv/intranet, mode: "2775" }
+
+  - id: sudo
+    title: Editors may restart the web server, nothing more
+    description: |
+      Members of `webeditors` may run exactly **`/usr/bin/systemctl restart httpd`** as root with sudo (with their
+      own password), and no other command. Put the rule in a file under `/etc/sudoers.d/`.
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, node: servera, user: nina, command: /usr/bin/systemctl restart httpd }
+      - { type: sudo_privilege, node: servera, user: omar, command: /usr/bin/systemctl restart httpd }
+      - { type: sudo_privilege, id: no-stop-firewall, node: servera, user: nina, command: /usr/bin/systemctl stop firewalld, allowed: false, label: nina may not stop firewalld with sudo }
+      - { type: sudo_privilege, id: no-shell, node: servera, user: omar, command: /usr/bin/bash, allowed: false, label: omar may not start a root shell with sudo }
+      - { type: sudoers_valid, node: servera }
+grading: { reboot: true, pass_score: 80 }
+solution: |
+  ```bash
+  cat > /etc/httpd/conf.d/intranet.conf <<'EOF'
+  Listen 8484
+  <VirtualHost *:8484>
+      DocumentRoot "/srv/intranet"
+      <Directory "/srv/intranet">
+          Require all granted
+      </Directory>
+  </VirtualHost>
+  EOF
+  semanage fcontext -a -t httpd_sys_content_t '/srv/intranet(/.*)?'
+  restorecon -Rv /srv/intranet
+  semanage port -a -t http_port_t -p tcp 8484
+  httpd -t && systemctl enable --now httpd && systemctl restart httpd
+  firewall-cmd --permanent --add-port=8484/tcp ; firewall-cmd --reload
+
+  groupadd -g 4100 webeditors
+  usermod -aG webeditors nina ; usermod -aG webeditors omar
+  chgrp webeditors /srv/intranet
+  chmod 2775 /srv/intranet
+
+  echo '%webeditors ALL=(root) /usr/bin/systemctl restart httpd' > /etc/sudoers.d/webeditors
+  chmod 440 /etc/sudoers.d/webeditors
+  visudo -c ; sudo -l -U nina
+  curl http://servera:8484/      # from serverb
+  ```
+  The order matters for SELinux: httpd refuses to start on 8484 until the port is labelled, and serves 403 until the
+  content has `httpd_sys_content_t`. `chcon` would also relabel the files, but a relabel would undo it; the
+  `semanage fcontext` rule is what makes it persistent. If `semanage port -a` reports the port as already defined,
+  use `-m`. The setgid bit (the `2` in 2775) makes new files inherit the directory's group.
+tags: [integrated, httpd, selinux, firewalld, setgid, sudo, exam-style]

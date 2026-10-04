@@ -1,0 +1,98 @@
+id: SEL-03
+title: A new site, the right way
+version: 1
+mode: independent
+level: advanced
+minutes: 40
+summary: Bring a new web site live on a custom directory and port with SELinux enforcing - persistent file-context rule, port label, boolean, firewall and service - and record the context its processes run in.
+story: |
+  The bookshop team delivered a new site for servera. The content is in `/srv/bookshop`, and the Apache
+  configuration (already in place, do not change it) serves it on port **8077**. To "get things going" the person who
+  prepared the server switched SELinux to permissive. The site goes live today, properly: every SELinux, firewall and
+  service setting must survive a reboot and a full file system relabel. serverb is a customer machine on the lab
+  network.
+objectives: [SEC-04, SEC-05, SEC-06, SEC-07, SEC-08, NET-04, DEPLOY-02]
+skills: [selinux, firewalld, systemd]
+commands: [getenforce, setenforce, semanage, restorecon, setsebool, getsebool, ps, ls, firewall-cmd, systemctl, curl]
+prerequisites: [SEL-01]
+learning:
+  - Plan the complete set of persistent changes a confined service needs on a non-default directory and port
+  - Return SELinux to enforcing without breaking the service
+  - Read process contexts and record them
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Bookshop web server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Customer workstation }
+setup:
+  - node: servera
+    component: httpd-site
+    with: { docroot: /srv/bookshop, port: 8077, content: InfraForge bookshop - new titles every week, label: false, firewall: false, start: false }
+faults:
+  - { node: servera, component: selinux-permissive }
+tasks:
+  - id: enforcing
+    title: SELinux enforcing
+    description: SELinux on servera must be in **enforcing** mode now and at every boot.
+    skills: [selinux]
+    checks:
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: content-label
+    title: Content labelled persistently
+    description: '`/srv/bookshop` and everything in it must carry the type **`httpd_sys_content_t`**, through a policy rule that a relabel of the file system keeps.'
+    skills: [selinux]
+    checks:
+      - { type: selinux_default_type, path: /srv/bookshop/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_default_type, path: /srv/bookshop, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, path: /srv/bookshop, setype: httpd_sys_content_t, recursive: true }
+
+  - id: site-live
+    title: The site is live on port 8077
+    description: |
+      `httpd` must run and start at boot, serving the bookshop on **TCP port 8077**. Customers on the lab network
+      must reach `http://servera:8077/`. The port must be labelled for web servers in the SELinux policy and open in
+      the default firewall zone.
+    skills: [selinux, firewalld, systemd]
+    checks:
+      - { type: selinux_port, port: 8077, protocol: tcp, setype: http_port_t }
+      - { type: service, unit: httpd, active: true, enabled: true }
+      - { type: firewall_port, port: 8077, protocol: tcp }
+      - { type: http, url: "http://servera:8077/", from: serverb, status: 200, body_regex: InfraForge bookshop }
+      - { type: firewall_running }
+
+  - id: mail-boolean
+    title: Order confirmations by mail
+    description: The shop sends order confirmation e-mails from its web application. Allow the web server to send mail by setting the appropriate SELinux boolean, persistently.
+    skills: [selinux]
+    checks:
+      - { type: selinux_boolean, name: httpd_can_sendmail, value: true }
+
+  - id: process-context
+    title: Record the web server's context
+    description: Write the **full SELinux context** of the running `httpd` processes into `/root/httpd-context.txt`, one line per distinct context and nothing else.
+    skills: [selinux]
+    checks:
+      - { type: output_file, path: /root/httpd-context.txt, reference: "ps -C httpd -o label= | sort -u" }
+      - { type: selinux_process_type, process: httpd, setype: httpd_t }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  setenforce 1
+  sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+  semanage fcontext -a -t httpd_sys_content_t '/srv/bookshop(/.*)?'
+  restorecon -Rv /srv/bookshop
+  semanage port -a -t http_port_t -p tcp 8077        # use -m if the port already has another type
+  firewall-cmd --permanent --add-port=8077/tcp
+  firewall-cmd --reload
+  systemctl enable --now httpd
+  setsebool -P httpd_can_sendmail on
+  ps -C httpd -o label= | sort -u > /root/httpd-context.txt     # system_u:system_r:httpd_t:s0
+  ```
+  From serverb: `curl http://servera:8077/`.
+
+  Order matters little here, except for one trap: in permissive mode httpd starts on 8077 and reads `var_t` files
+  without complaint, so a test before `setenforce 1` proves nothing. Switch to enforcing first (or restart httpd
+  afterwards) and test again. `chcon` would label the files too, but only until the next relabel; `setsebool`
+  without `-P` lasts only until the next boot. `semanage boolean -l | grep sendmail` or `getsebool -a | grep mail`
+  finds the boolean's name.
+tags: [selinux, semanage, booleans, httpd, firewalld]

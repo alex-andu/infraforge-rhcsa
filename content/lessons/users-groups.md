@@ -8,7 +8,7 @@ summary: How Linux identifies users and groups, where accounts are stored, and h
 objectives: [USERS-01, USERS-03]
 skills: [users, groups]
 commands: [useradd, usermod, userdel, groupadd, gpasswd, id, getent, su]
-labs: [USR-01]
+labs: [USR-01, USR-02]
 terms: [uid, gid, primary-group, supplementary-group, user-private-group, gecos, system-account, nologin-shell, login-defs, shadow-file]
 related: [passwords-sudo, permissions]
 sources:
@@ -278,6 +278,10 @@ Practise on a real RHEL 10 machine: create a group with a fixed GID, a user with
 set a password policy, delegate sudo and remove a departed contractor.
 
 ::lab[USR-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[USR-02]
 
 ## Quiz
 

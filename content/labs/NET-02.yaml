@@ -1,0 +1,207 @@
+id: NET-02
+title: A storage network interface, step by step
+version: 1
+mode: guided
+level: foundation
+minutes: 45
+summary: Rename a server, give its second interface a persistent dual-stack profile with DNS and autoconnect, and make both machines reach it by name - every nmcli property explained.
+story: |
+  servera is being turned into the backup node **backup01**. It has a second network interface,
+  **{{servera.nic2}}**, reserved for backup traffic, with the address **{{servera.spare_ip2}}** on the lab network.
+  serverb, the application server, will send its backups to the name **`backup01-stor`**.
+
+  The first interface, **{{servera.nic1}}**, is your management link. Every command in this lab names
+  {{servera.nic2}} or the new profile explicitly; never modify or bring down the profile on {{servera.nic1}}.
+objectives: [NET-01, NET-02, NET-03]
+skills: [networkmanager, ip-addressing, name-resolution]
+commands: [hostnamectl, nmcli, ip, getent, ping]
+learning:
+  - Set a persistent static host name with hostnamectl
+  - Read device and profile state with nmcli before changing anything
+  - Create a profile with static IPv4, static IPv6, a DNS server and autoconnect, and know what each property does
+  - Tell stored configuration (nmcli connection show) from applied configuration (ip address)
+  - Add local names to /etc/hosts and test them the way applications resolve names
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-network, role: Backup node with a second NIC }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Application server (backup client) }
+tasks:
+  - id: hostname
+    title: Rename the server
+    description: The static host name of servera must be **`backup01.{{lab.domain}}`**, now and after a reboot.
+    skills: [name-resolution]
+    steps:
+      - title: Look at the current names
+        explain: |
+          A system has a **static** host name (stored in `/etc/hostname`, used at boot) and a **transient** one (the
+          kernel's current name, which DHCP or a tool may change). `hostnamectl` shows both.
+        command: hostnamectl
+        expected: |
+           Static hostname: servera.{{lab.domain}}
+                 Icon name: computer-vm
+      - title: Set the static host name
+        explain: |
+          `hostnamectl hostname NAME` (the older form `set-hostname` still works) writes `/etc/hostname` and changes
+          the running name in one step. Use the fully qualified name: the short name is the part before the first dot.
+        command: hostnamectl hostname backup01.{{lab.domain}}
+        why: Editing /etc/hostname by hand also persists the name, but the running system keeps the old name until the next boot.
+      - title: Verify
+        explain: '`hostname -s` prints the short name. Your shell prompt shows the new name after you log in again.'
+        command: hostnamectl hostname; cat /etc/hostname; hostname -s
+        expected: |
+          backup01.{{lab.domain}}
+          backup01.{{lab.domain}}
+          backup01
+    checks:
+      - { type: hostname, name: "backup01.{{lab.domain}}" }
+
+  - id: profile
+    title: A dual-stack profile for the backup interface
+    description: |
+      Create a NetworkManager connection profile named **`backup-net`** bound to interface **`{{servera.nic2}}`** with:
+      - IPv4 address **`{{servera.spare_ip2}}/{{lab.prefix}}`**, method manual, **no gateway** (the management
+        interface keeps the default route)
+      - IPv6 address **`fd00:2a::21/64`**, method manual
+      - DNS server **`{{lab.dns}}`**
+      - activated automatically at boot
+
+      It must be the active profile on {{servera.nic2}}, and serverb must reach servera on {{servera.spare_ip2}}.
+    skills: [networkmanager, ip-addressing]
+    steps:
+      - title: Find the interfaces and their profiles
+        explain: |
+          A **device** is a network interface; a **connection** (profile) is a stored set of settings that
+          NetworkManager can apply to a device. `nmcli device status` lists each device and the profile active on it.
+          {{servera.nic1}} carries your session: leave it alone. {{servera.nic2}} may show `disconnected`, or an
+          automatic profile such as "Wired connection 1" that NetworkManager created because nothing else claimed it.
+        command: nmcli device status
+        expected: |
+          DEVICE  TYPE      STATE                   CONNECTION
+          {{servera.nic1}}    ethernet  connected               cloud-init {{servera.nic1}}
+          {{servera.nic2}}    ethernet  disconnected            --
+          lo      loopback  connected (externally)  lo
+      - title: Remove an automatic profile on the second interface (if there is one)
+        explain: |
+          If a "Wired connection" profile is shown for {{servera.nic2}}, delete it so that only your profile can claim
+          the interface. Check first with `nmcli -f NAME,DEVICE connection show` that you delete the profile on
+          {{servera.nic2}}, not the one on {{servera.nic1}}.
+        command: nmcli -f NAME,UUID,DEVICE connection show; nmcli connection delete "Wired connection 1"
+        why: Two profiles with autoconnect for one interface compete at boot; NetworkManager picks one by priority and last use, which is not something to rely on.
+      - title: Create the profile
+        explain: |
+          The properties used:
+          - `type ethernet` and `ifname {{servera.nic2}}` (`connection.interface-name`) bind the profile to that one interface.
+          - `con-name backup-net` (`connection.id`) is the name you use in every later command.
+          - `ipv4.method manual` means "use the addresses I give you" (`auto` would mean DHCP); `ipv4.addresses` is
+            address/prefix.
+          - `ipv4.dns` lists DNS servers; NetworkManager writes them into `/etc/resolv.conf`.
+          - `ipv6.method manual` and `ipv6.addresses` do the same for IPv6. `fd00::/8` addresses are unique local
+            addresses, the IPv6 counterpart of private IPv4 ranges.
+          - `connection.autoconnect yes` (the default for new profiles, written here to be explicit) activates the
+            profile at boot and whenever the device appears.
+          - No `ipv4.gateway`: one default route, through the management interface, is what this server needs.
+        command: |
+          nmcli connection add type ethernet ifname {{servera.nic2}} con-name backup-net \
+            ipv4.method manual ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}} ipv4.dns {{lab.dns}} \
+            ipv6.method manual ipv6.addresses fd00:2a::21/64 connection.autoconnect yes
+        expected: Connection 'backup-net' (6b1f...) successfully added.
+        why: The profile is saved as a keyfile in /etc/NetworkManager/system-connections/backup-net.nmconnection; RHEL 10 no longer uses ifcfg files.
+      - title: Activate it
+        explain: |
+          `nmcli connection add` usually activates a new profile whose device is free, but do not rely on it: `nmcli
+          connection up` applies the stored settings to the interface now. Always do this after an `add` or `modify`.
+        command: nmcli connection up backup-net
+        expected: 'Connection successfully activated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/3)'
+      - title: Compare stored and applied settings
+        explain: |
+          `nmcli -f` selects properties of the **stored** profile; `ip -br address` shows what the **kernel** uses.
+          Both must agree. A profile that was modified but not re-activated shows the new values in nmcli only.
+        command: |
+          nmcli -f connection.interface-name,connection.autoconnect,ipv4.method,ipv4.addresses,ipv4.dns,ipv6.addresses connection show backup-net
+          ip -br address show {{servera.nic2}}
+        expected: |
+          connection.interface-name:              {{servera.nic2}}
+          connection.autoconnect:                 yes
+          ipv4.method:                            manual
+          ipv4.addresses:                         {{servera.spare_ip2}}/{{lab.prefix}}
+          ipv4.dns:                               {{lab.dns}}
+          ipv6.addresses:                         fd00:2a::21/64
+          {{servera.nic2}}  UP  {{servera.spare_ip2}}/{{lab.prefix}} fd00:2a::21/64 fe80::.../64
+      - title: Test from serverb
+        explain: A configuration is only done when another machine can use it. On **serverb**, ping the new address.
+        command: ping -c 2 {{servera.spare_ip2}}
+        expected: 2 packets transmitted, 2 received, 0% packet loss
+    checks:
+      - { type: nm_connection, name: backup-net, device: "{{servera.nic2}}", method4: manual, address4: "{{servera.spare_ip2}}/{{lab.prefix}}", dns4: ["{{lab.dns}}"], method6: manual, address6: "fd00:2a::21/64", autoconnect: true }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "{{servera.spare_ip2}}/{{lab.prefix}}" }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "fd00:2a::21/64" }
+      - { type: command, run: "nmcli -g GENERAL.CONNECTION device show {{servera.nic2}}", stdout_equals: backup-net, label: "backup-net is the active profile on {{servera.nic2}}" }
+      - { type: tcp_reachable, host: "{{servera.spare_ip2}}", port: 22, from: serverb, label: "serverb reaches servera on {{servera.spare_ip2}}" }
+
+  - id: names
+    title: The storage name resolves on both machines
+    description: |
+      On **servera and serverb**, the names **`backup01-stor.{{lab.domain}}`** and **`backup01-stor`** must resolve
+      to **`{{servera.spare_ip2}}`** through `/etc/hosts`. serverb must reach SSH on servera by the name
+      `backup01-stor`.
+    skills: [name-resolution]
+    steps:
+      - title: See where names come from
+        explain: |
+          The `hosts:` line of `/etc/nsswitch.conf` sets the order of sources: `files` (/etc/hosts) first, then
+          `dns`, then `myhostname`. A line in /etc/hosts therefore wins over DNS. The platform already put the lab
+          machines into /etc/hosts; leave that block as it is.
+        command: grep ^hosts /etc/nsswitch.conf; cat /etc/hosts
+        expected: 'hosts:      files dns myhostname'
+      - title: Add the name on servera
+        explain: 'Format: the address, then the canonical (fully qualified) name, then any aliases, separated by spaces.'
+        command: echo '{{servera.spare_ip2}} backup01-stor.{{lab.domain}} backup01-stor' >> /etc/hosts
+        why: Use `>>`, not `>` - a single `>` would replace the whole file, including the localhost lines.
+      - title: Test it the way applications do
+        explain: |
+          `getent hosts NAME` asks the C library resolver, which follows nsswitch.conf - exactly what ssh, curl or a
+          backup agent do. `dig` and `nslookup` query DNS directly and would not see /etc/hosts.
+        command: getent hosts backup01-stor
+        expected: '{{servera.spare_ip2}}  backup01-stor.{{lab.domain}} backup01-stor'
+      - title: Do the same on serverb and connect by name
+        explain: |
+          Each machine has its own /etc/hosts. On **serverb**, add the same line (with `sudo tee -a`, because a
+          redirection is done by your own, unprivileged shell), then resolve the name and open a TCP connection to
+          port 22 by name.
+        command: |
+          echo '{{servera.spare_ip2}} backup01-stor.{{lab.domain}} backup01-stor' | sudo tee -a /etc/hosts
+          getent hosts backup01-stor.{{lab.domain}}
+          timeout 3 bash -c '</dev/tcp/backup01-stor/22' && echo "port 22 reachable"
+        expected: |
+          {{servera.spare_ip2}}  backup01-stor.{{lab.domain}} backup01-stor
+          port 22 reachable
+        why: Bash's /dev/tcp opens a plain TCP connection - a quick reachability test that needs no extra tools.
+    checks:
+      - { type: resolves, name: "backup01-stor.{{lab.domain}}", address: "{{servera.spare_ip2}}" }
+      - { type: resolves, name: backup01-stor, address: "{{servera.spare_ip2}}" }
+      - { type: resolves, node: serverb, name: "backup01-stor.{{lab.domain}}", address: "{{servera.spare_ip2}}" }
+      - { type: resolves, node: serverb, name: backup01-stor, address: "{{servera.spare_ip2}}" }
+      - { type: tcp_reachable, host: backup01-stor, port: 22, from: serverb, label: "serverb reaches backup01-stor:22 by name" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  On servera:
+  ```bash
+  hostnamectl hostname backup01.{{lab.domain}}
+  nmcli device status                                   # find any automatic profile on {{servera.nic2}}
+  nmcli connection add type ethernet ifname {{servera.nic2}} con-name backup-net \
+      ipv4.method manual ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}} ipv4.dns {{lab.dns}} \
+      ipv6.method manual ipv6.addresses fd00:2a::21/64 connection.autoconnect yes
+  nmcli connection up backup-net
+  ip -br address show {{servera.nic2}}
+  echo '{{servera.spare_ip2}} backup01-stor.{{lab.domain}} backup01-stor' >> /etc/hosts
+  getent hosts backup01-stor
+  ```
+  On serverb:
+  ```bash
+  echo '{{servera.spare_ip2}} backup01-stor.{{lab.domain}} backup01-stor' | sudo tee -a /etc/hosts
+  getent hosts backup01-stor
+  ```
+  The profile is a keyfile that NetworkManager re-applies at every boot because `connection.autoconnect` is `yes`;
+  `nmcli connection up` is what applies it right now. The host name lives in /etc/hostname, and /etc/hosts is read
+  on every lookup, so nothing needs restarting. The grader reboots servera to prove all three persist.
+tags: [nmcli, hostnamectl, ipv6, hosts]

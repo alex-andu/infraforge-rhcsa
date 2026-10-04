@@ -1,0 +1,103 @@
+id: STG-06
+title: Three new partitions beside live data
+version: 1
+mode: independent
+level: intermediate
+minutes: 40
+summary: Add an ext4 partition mounted by label, a VFAT exchange partition and a swap partition to a disk that already holds production data, all persistent and without touching the existing partition.
+story: |
+  **{{servera.disk1}}** on servera already carries the ledger archive: one XFS partition mounted at `/srv/ledger`.
+  The rest of the disk is unused. The finance team needs a scratch area for its batch jobs, an exchange area that
+  their Windows tools can read from a USB copy, and the server needs more swap. Everything must go on the same
+  disk, must survive a reboot, and the ledger archive must stay exactly as it is.
+objectives: [STOR-01, STOR-06, STOR-05, FS-01]
+skills: [partitions, filesystems, fstab, swap]
+commands: [lsblk, parted, mkfs, blkid, mount, findmnt, mkswap, swapon, free]
+prerequisites: [STG-01, STG-05]
+learning:
+  - Add partitions to a GPT disk that is in use, without touching the existing partition
+  - Create ext4 and VFAT file systems and swap on new partitions
+  - Mount by label and by UUID, and activate swap at boot
+  - Verify /etc/fstab before trusting a reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Finance batch server }
+setup:
+  - component: data-partition
+    with: { disk: "{{servera.disk1}}", size_mib: 1024, fstype: xfs, fs_label: ledger, mountpoint: /srv/ledger, seed: "Ledger archive 2020-2026: do not modify" }
+tasks:
+  - id: scratch
+    title: Partition 2, ext4 by label
+    description: |
+      Create partition **2** on `{{servera.disk1}}`, **1 GiB** in size, with an **ext4** file system labeled
+      **`batchscratch`**. Mount it at `/srv/scratch` now and at every boot, referring to it **by its label** in
+      `/etc/fstab`.
+    skills: [partitions, filesystems, fstab]
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 2, min_mib: 980, max_mib: 1100 }
+      - { type: filesystem, device: "{{servera.disk1}}2", fstype: ext4, fs_label: batchscratch }
+      - { type: mount, mountpoint: /srv/scratch, fstype: ext4, source: "{{servera.disk1}}2" }
+      - { type: fstab, mountpoint: /srv/scratch, by: label, fstype: ext4 }
+
+  - id: exchange
+    title: Partition 3, VFAT by UUID
+    description: |
+      Create partition **3** on `{{servera.disk1}}`, **512 MiB** in size, with a **VFAT** file system. Mount it at
+      `/srv/exchange` now and at every boot, referring to it **by UUID** in `/etc/fstab`.
+    skills: [partitions, filesystems, fstab]
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 3, min_mib: 490, max_mib: 540 }
+      - { type: filesystem, device: "{{servera.disk1}}3", fstype: vfat }
+      - { type: mount, mountpoint: /srv/exchange, fstype: vfat, source: "{{servera.disk1}}3" }
+      - { type: fstab, mountpoint: /srv/exchange, by: uuid, fstype: vfat }
+
+  - id: swap
+    title: Partition 4, swap at boot
+    description: |
+      Create partition **4** on `{{servera.disk1}}`, **768 MiB** in size, and use it as **additional** swap space,
+      active now and at every boot. Keep the system's existing swap.
+    skills: [partitions, swap, fstab]
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 4, min_mib: 740, max_mib: 800 }
+      - { type: swap, device: "{{servera.disk1}}4", active: true, in_fstab: true }
+
+  - id: ledger
+    title: The ledger archive is untouched
+    description: |
+      The existing partition 1 and its data must be intact and still mounted at `/srv/ledger`, the disk must hold
+      exactly the four partitions above, and `/etc/fstab` must be free of errors.
+    skills: [partitions, fstab]
+    checks:
+      - { type: file_contains, path: /srv/ledger/IMPORTANT.txt, pattern: "Ledger archive 2020-2026", fixed: true, label: The ledger data is intact }
+      - { type: mount, mountpoint: /srv/ledger, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: xfs, fs_label: ledger }
+      - { type: partition_count, disk: "{{servera.disk1}}", count: 4 }
+      - { type: fstab_valid }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  Look before you write: the first partition ends at 1025 MiB, so the new ones start there. `parted mkpart` only
+  adds entries to the partition table; it never touches partition 1 or its data.
+  ```bash
+  lsblk {{servera.disk1}}
+  parted {{servera.disk1}} unit MiB print free
+  parted -s {{servera.disk1}} mkpart scratch ext4 1025MiB 2049MiB
+  parted -s {{servera.disk1}} mkpart exchange fat32 2049MiB 2561MiB
+  parted -s {{servera.disk1}} mkpart swap linux-swap 2561MiB 3329MiB
+  udevadm settle
+
+  mkfs.ext4 -L batchscratch {{servera.disk1}}2
+  mkfs.vfat {{servera.disk1}}3
+  mkswap {{servera.disk1}}4
+
+  mkdir -p /srv/scratch /srv/exchange
+  echo 'LABEL=batchscratch /srv/scratch ext4 defaults 0 0' >> /etc/fstab
+  echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}3) /srv/exchange vfat defaults 0 0" >> /etc/fstab
+  echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}4) none swap defaults 0 0" >> /etc/fstab
+
+  findmnt --verify && systemctl daemon-reload && mount -a && swapon -a
+  findmnt /srv/scratch ; findmnt /srv/exchange ; swapon --show ; cat /srv/ledger/IMPORTANT.txt
+  ```
+  `e2label` or `tune2fs -L` can add a label to an existing ext4 file system if you forgot `-L`. The VFAT UUID is a
+  short serial such as `7A1B-2C3D`; it works in fstab exactly like a long one. The file system type names given to
+  `mkpart` only set the partition type; they do not create a file system.
+tags: [parted, gpt, ext4, vfat, swap, fstab, label]

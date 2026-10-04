@@ -1,0 +1,115 @@
+id: USR-02
+title: Contractors and service accounts
+version: 1
+mode: independent
+level: intermediate
+minutes: 35
+summary: From an access request alone, create a contractor group and accounts with exact IDs, set an account end date and a forced first password change, change the aging defaults for new accounts, and delegate exactly one root command to a team through sudo.
+story: |
+  A web agency starts a project on **servera** next week. The access request below has been approved by security.
+  Implement it exactly: the auditors compare IDs, dates and sudo rules with the request.
+objectives: [USERS-01, USERS-02, USERS-03, USERS-04]
+skills: [users, groups, passwords, sudo]
+commands: [groupadd, useradd, usermod, passwd, chage, visudo, sudo, id, getent]
+prerequisites: [USR-01]
+learning:
+  - Create groups and users with fixed IDs, comments and supplementary groups
+  - Give an account a fixed end date and force a password change at first login
+  - Change the password aging defaults for accounts created later through /etc/login.defs
+  - Write a sudo rule that allows exactly one command without a password, and nothing else
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Project web server }
+tasks:
+  - id: contractors-group
+    title: Contractor group
+    description: Create the group `contractors` with GID **4100** and the group `webops` (any GID).
+    skills: [groups]
+    checks:
+      - { type: group_exists, group: contractors, gid: 4100 }
+      - { type: group_exists, group: webops }
+
+  - id: accounts
+    title: Contractor accounts
+    description: |
+      | Login | UID | Comment | Supplementary groups |
+      |---|---|---|---|
+      | `ivan` | 4101 | `Ivan Petrov` | contractors |
+      | `sofia` | 4102 | `Sofia Marin` | contractors, webops |
+
+      Both use `/bin/bash` and have a home directory under `/home`.
+    skills: [users, groups]
+    checks:
+      - { type: user_exists, user: ivan, uid: 4101, comment: Ivan Petrov, shell: /bin/bash, home: /home/ivan }
+      - { type: user_exists, user: sofia, uid: 4102, comment: Sofia Marin, shell: /bin/bash, home: /home/sofia }
+      - { type: group_member, user: ivan, group: contractors }
+      - { type: group_member, user: sofia, group: contractors }
+      - { type: group_member, user: sofia, group: webops }
+      - { type: group_member, user: ivan, group: webops, member: false, label: "ivan is not in webops" }
+
+  - id: ivan-contract
+    title: ivan's contract terms
+    description: |
+      ivan's contract ends on **2030-06-30**: his account must stop working after that date. Give him the initial
+      password `Agency-Start-2026`, which he must change the first time he logs in.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: ivan, expire_date: "2030-06-30" }
+      - { type: password_matches, user: ivan, password: Agency-Start-2026 }
+      - { type: password_aging, user: ivan, must_change: true, label: "ivan must change his password at first login" }
+
+  - id: new-account-defaults
+    title: Aging defaults for new accounts
+    description: |
+      From now on, every **newly created** account must get these password aging values automatically: maximum
+      **60** days, minimum **1** day, warning **10** days. Then create the account `tomas` (a normal user with a
+      home directory); he must receive these values from the defaults.
+    skills: [passwords, users]
+    checks:
+      - { type: login_defs, key: PASS_MAX_DAYS, value: "60" }
+      - { type: login_defs, key: PASS_MIN_DAYS, value: "1" }
+      - { type: login_defs, key: PASS_WARN_AGE, value: "10" }
+      - { type: password_aging, user: tomas, max_days: 60, min_days: 1, warn_days: 10 }
+
+  - id: webops-sudo
+    title: webops may restart the web server
+    description: |
+      Members of `webops` may run exactly `/usr/bin/systemctl restart httpd` as root **without a password**, and
+      nothing else as root. Keep the rule in its own file under `/etc/sudoers.d/`. All sudoers files must stay valid.
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: sofia, command: /usr/bin/systemctl restart httpd, nopasswd: true }
+      - { type: sudo_privilege, user: sofia, command: /usr/bin/systemctl stop httpd, allowed: false, label: "sofia may not stop httpd" }
+      - { type: sudo_privilege, user: sofia, command: /usr/bin/bash, allowed: false, label: "sofia may not start a root shell" }
+      - { type: sudo_privilege, user: ivan, command: /usr/bin/systemctl restart httpd, allowed: false, label: "ivan (not in webops) may not restart httpd" }
+      - { type: sudoers_valid }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  groupadd -g 4100 contractors
+  groupadd webops
+  useradd -u 4101 -c "Ivan Petrov" -s /bin/bash -G contractors ivan
+  useradd -u 4102 -c "Sofia Marin" -s /bin/bash -G contractors,webops sofia
+  id ivan; id sofia
+
+  chage -E 2030-06-30 ivan
+  echo 'Agency-Start-2026' | passwd --stdin ivan
+  chage -d 0 ivan                    # after setting the password: force a change at first login
+  chage -l ivan
+
+  vim /etc/login.defs                # PASS_MAX_DAYS 60, PASS_MIN_DAYS 1, PASS_WARN_AGE 10
+  useradd tomas
+  chage -l tomas                     # 1 / 60 / 10, inherited from login.defs
+
+  echo '%webops ALL=(root) NOPASSWD: /usr/bin/systemctl restart httpd' > /etc/sudoers.d/webops
+  chmod 440 /etc/sudoers.d/webops
+  visudo -c
+  sudo -l -U sofia                   # (root) NOPASSWD: /usr/bin/systemctl restart httpd
+  ```
+
+  `-G` sets supplementary groups (the primary group is still the user's private group). `chage -E` disables the
+  whole account after the date, while password aging only forces a password change. `chage -d 0` must come after
+  `passwd`, because setting a password resets the last-change date. `/etc/login.defs` is read by `useradd` when an
+  account is created, so it affects tomas but not ivan and sofia. A sudo rule that lists a command with arguments
+  allows exactly that command line; writing `/usr/bin/systemctl` alone would allow every systemctl action.
+tags: [users, groups, chage, login-defs, sudo]

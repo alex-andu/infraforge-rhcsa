@@ -8,7 +8,7 @@ summary: Write executable Bash scripts that read positional arguments, test cond
 objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
 skills: [shell-scripting]
 commands: [bash, test]
-labs: [SCRIPT-01]
+labs: [SCRIPT-01, SCRIPT-03, SCRIPT-04]
 terms: [exit-status, command-substitution, quoting, environment-variable, path-variable]
 related: [shell-basics, redirection-grep, text-processing, scripting-automation]
 sources:
@@ -287,6 +287,12 @@ Write three scripts that take arguments, test conditions and loop over input, th
 test cases.
 
 ::lab[SCRIPT-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[SCRIPT-03]
+
+::lab[SCRIPT-04]
 
 ## Quiz
 

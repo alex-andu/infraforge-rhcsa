@@ -217,7 +217,7 @@ export async function buildApp(deps: AppDeps) {
     const nodes = engine.nodes(inst.id).map((n) => {
       const def = env.topology.nodes.find((x) => x.name === n.name);
       const f = JSON.parse(n.facts) as Record<string, unknown>;
-      return { name: n.name, role: def?.role, terminal: def?.terminal ?? true, template: n.template, vmid: n.vmid, ip: n.ip, hostname: facts[n.name]?.fqdn,
+      return { name: n.name, role: def?.role, terminal: def?.terminal ?? true, ssh: def?.ssh ?? true, template: n.template, vmid: n.vmid, ip: n.ip, hostname: facts[n.name]?.fqdn,
         disks: Object.entries(f).filter(([k]) => /^disk\d+$/.test(k)).map(([k, v]) => ({ key: k, path: v })), nics: Object.entries(f).filter(([k]) => /^nic\d+$/.test(k)).map(([k, v]) => ({ key: k, dev: v })), spareIps: f.spare_ips ?? [] };
     });
     const last = db.prepare('SELECT id, score, passed, report, finished_at FROM lab_attempts WHERE instance_id = ? AND score IS NOT NULL ORDER BY id DESC LIMIT 1').get(inst.id) as { id: number; report: string } | undefined;
@@ -253,6 +253,10 @@ export async function buildApp(deps: AppDeps) {
       } catch (e) { return fail(reply, e); }
     });
   }
+  app.post<{ Params: { id: string; node: string } }>('/api/instances/:id/nodes/:node/power-reset', async (req, reply) => {
+    const inst = ownInstance(req, reply); if (!inst) return;
+    try { await engine.powerReset(inst.id, req.params.node); return { ok: true }; } catch (e) { return fail(reply, e); }
+  });
   app.post<{ Params: { id: string }; Body: { taskId: string } }>('/api/instances/:id/hint', async (req, reply) => {
     const inst = ownInstance(req, reply); if (!inst) return;
     try { return engine.revealHint(inst.id, req.user!.id, String(req.body?.taskId ?? '')); } catch (e) { return fail(reply, e); }
@@ -370,6 +374,7 @@ export async function buildApp(deps: AppDeps) {
     const def = env.topology.nodes.find((n) => n.name === req.params.node);
     const node = engine.nodes(inst.id).find((n) => n.name === req.params.node);
     if (!def || !node || !def.terminal || !node.ip) return deny('Acest nod nu are terminal.');
+    if (req.query.mode !== 'console' && def.ssh === false) return deny('Pe acest nod lucrezi doar din consola serială.');
     const cols = Math.max(20, Math.min(500, Number(req.query.cols) || 120));
     const rows = Math.max(5, Math.min(300, Number(req.query.rows) || 32));
     if (req.query.mode === 'console') void attachConsole(socket, engine, inst.id, node, cols, rows);

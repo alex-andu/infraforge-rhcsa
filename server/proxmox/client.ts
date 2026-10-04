@@ -113,7 +113,8 @@ export class PveClient {
   start(node: string, vmid: number) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/status/start`); }
   stop(node: string, vmid: number) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/status/stop`); }
   shutdown(node: string, vmid: number, timeout = 60) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/status/shutdown`, { timeout, forceStop: true }); }
-  snapshot(node: string, vmid: number, name: string, description = '') { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/snapshot`, { snapname: name, description, vmstate: false }); }
+  /** vmstate: include RAM, so a rollback resumes the running system instead of booting from disk. */
+  snapshot(node: string, vmid: number, name: string, description = '', vmstate = false) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/snapshot`, { snapname: name, description, vmstate }); }
   rollback(node: string, vmid: number, name: string) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/snapshot/${encodeURIComponent(name)}/rollback`); }
   destroy(node: string, vmid: number) { return this.request<string>('DELETE', `/nodes/${node}/qemu/${vmid}`, { purge: true, 'destroy-unreferenced-disks': true }); }
 

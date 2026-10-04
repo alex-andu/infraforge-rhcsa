@@ -8,7 +8,7 @@ summary: What SELinux adds on top of Unix permissions, how to read process and f
 objectives: [SEC-04, SEC-05, SEC-06, SEC-08, SEC-07]
 skills: [selinux]
 commands: [getenforce, setenforce, sestatus, ls, ps, id, semanage, restorecon, chcon, getsebool, setsebool]
-labs: [SEL-01]
+labs: [SEL-01, SEL-03]
 terms: [selinux, mac, dac, enforcing-mode, permissive-mode, security-context, selinux-type, domain, targeted-policy, fcontext-rule, relabel, port-label, selinux-boolean]
 related: [selinux-troubleshooting, permissions, firewalld]
 sources:
@@ -255,6 +255,10 @@ fix: "Add the semanage fcontext rule and run restorecon."
 Return SELinux to enforcing, label a custom web root persistently, set a boolean and read process contexts.
 
 ::lab[SEL-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[SEL-03]
 
 ## Quiz
 

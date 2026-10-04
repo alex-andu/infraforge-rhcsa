@@ -1,0 +1,186 @@
+components:
+  # ------------------------------------------------------------ setup
+  - id: sudoers-dropin
+    kind: setup
+    title: sudoers drop-in file
+    description: >
+      Writes /etc/sudoers.d/NAME with the given rules (mode 0440, root:root) after validating them with
+      `visudo -cf`, so the drop-in always parses. Used as setup (an existing delegation) and, with a wrong group or
+      user name in it, as a fault: a rule that parses cleanly but grants nothing to the intended people. A name that
+      contains a dot is accepted on purpose, because sudo silently ignores such files.
+    params:
+      name: { type: name, description: "File name under /etc/sudoers.d" }
+      content: { type: text, description: "sudoers rules, one per line" }
+    script: |
+      n={{name}}
+      c={{content}}
+      f="/etc/sudoers.d/$n"
+      tmp=$(mktemp)
+      printf '%s\n' "${c%$'\n'}" > "$tmp"
+      if ! visudo -cqf "$tmp"; then
+        rm -f "$tmp"
+        echo "sudoers drop-in $n does not parse" >&2
+        exit 1
+      fi
+      install -o root -g root -m 0440 "$tmp" "$f"
+      rm -f "$tmp"
+      restorecon -F "$f" 2>/dev/null || true
+    verify: |
+      f=/etc/sudoers.d/{{name}}
+      c={{content}}
+      [ -f "$f" ] && visudo -cqf "$f" && printf '%s\n' "${c%$'\n'}" | cmp -s - "$f"
+
+  - id: acct-tar-backup
+    kind: setup
+    title: tar backup of existing paths
+    description: >
+      Creates a tar archive (gzip, bzip2 or xz) of existing files or directories, stored with paths relative to /
+      (etc/app/app.conf), as a nightly backup job would. Used to provide a backup the learner restores from.
+    params:
+      path: { type: path, description: "Archive to create, e.g. /root/backups/etc-app.tar.gz" }
+      sources: { type: string, description: "Space-separated absolute paths to include" }
+      compression: { type: name, default: gzip, description: "gzip, bzip2 or xz" }
+    script: |
+      out={{path}}
+      case {{compression}} in gzip) z=-z ;; bzip2) z=-j ;; xz) z=-J ;; *) echo "compression must be gzip, bzip2 or xz" >&2; exit 1 ;; esac
+      read -r -a list <<< {{sources}}
+      [ "${#list[@]}" -gt 0 ] || { echo "no sources given" >&2; exit 1; }
+      rel=()
+      for s in "${list[@]}"; do
+        case "$s" in /*) ;; *) echo "source must be absolute: $s" >&2; exit 1 ;; esac
+        [ -e "$s" ] || { echo "source does not exist: $s" >&2; exit 1; }
+        rel+=("${s#/}")
+      done
+      mkdir -p "$(dirname "$out")"
+      tar "$z" -cf "$out" -C / "${rel[@]}"
+      chmod 0600 "$out"
+    verify: |
+      tar -tf {{path}} >/dev/null 2>&1
+
+  # ------------------------------------------------------------ faults
+  - id: shell-startup-line
+    kind: fault
+    title: Line appended to a user's shell startup file
+    description: >
+      Appends one line to a user's ~/.bash_profile or ~/.bashrc (creating the file if needed), the way a user
+      pasting a snippet from a wiki or from their laptop's dotfiles would: a PATH assignment that forgets $PATH, an
+      alias that shadows a command, an exit or a typo. The line is added only once.
+    params:
+      user: { type: name }
+      file: { type: string, default: .bash_profile, description: "Startup file in the home directory: .bash_profile, .bashrc, .profile or .bash_login" }
+      line: { type: string, description: "Line to append, written verbatim" }
+    script: |
+      u={{user}}
+      f={{file}}
+      line={{line}}
+      case "$f" in .bash_profile|.bashrc|.profile|.bash_login) ;; *) echo "unsupported startup file: $f" >&2; exit 1 ;; esac
+      home=$(getent passwd "$u" | cut -d: -f6)
+      [ -n "$home" ] && [ -d "$home" ] || { echo "user $u has no home directory" >&2; exit 1; }
+      p="$home/$f"
+      [ -f "$p" ] || install -o "$u" -g "$(id -gn "$u")" -m 0644 /dev/null "$p"
+      grep -qxF -- "$line" "$p" || printf '%s\n' "$line" >> "$p"
+    verify: |
+      p="$(getent passwd {{user}} | cut -d: -f6)/"{{file}}
+      grep -qxF -- {{line}} "$p"
+
+  - id: user-shell
+    kind: fault
+    title: Wrong login shell for a user
+    description: >
+      Sets a user's login shell to the given value, typically a path that does not exist (/bin/bsh) or a shell that
+      refuses logins, as a typo in `usermod -s` would. Logins and `su -` to that user then fail. Recent shadow-utils
+      may refuse a missing shell; the script then edits the shell field the way vipw would.
+    params:
+      user: { type: name }
+      shell: { type: path }
+    script: |
+      u={{user}}
+      sh={{shell}}
+      id "$u" >/dev/null 2>&1 || { echo "no such user: $u" >&2; exit 1; }
+      usermod -s "$sh" "$u" >/dev/null 2>&1 || true
+      if [ "$(getent passwd "$u" | cut -d: -f7)" != "$sh" ]; then
+        tmp=$(mktemp)
+        awk -F: -v OFS=: -v u="$u" -v s="$sh" '$1 == u { $7 = s } { print }' /etc/passwd > "$tmp"
+        cat "$tmp" > /etc/passwd
+        rm -f "$tmp"
+      fi
+    verify: |
+      [ "$(getent passwd {{user}} | cut -d: -f7)" = {{shell}} ]
+
+  - id: file-truncated
+    kind: fault
+    title: File emptied (truncated)
+    description: >
+      Truncates an existing file to zero bytes, keeping its owner, mode and SELinux context, as a mistaken
+      `> file` redirection or a full disk during a write would. Pair it with a backup the learner restores from.
+    params:
+      path: { type: path }
+    script: |
+      p={{path}}
+      [ -f "$p" ] || { echo "$p does not exist" >&2; exit 1; }
+      : > "$p"
+    verify: |
+      [ -f {{path}} ] && [ ! -s {{path}} ]
+
+  - id: account-expired
+    kind: fault
+    title: User account expired
+    description: >
+      Sets the account expiry date of a user to a date in the past (chage -E), as a contractor end date entered on
+      the wrong account would. The password stays valid, but PAM refuses every login, su and sudo for the user.
+    params:
+      user: { type: name }
+      date: { type: string, default: "2025-12-31", description: "Expiry date YYYY-MM-DD, in the past" }
+    script: |
+      u={{user}}
+      d={{date}}
+      [[ $d =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "date must be YYYY-MM-DD" >&2; exit 1; }
+      id "$u" >/dev/null 2>&1 || { echo "no such user: $u" >&2; exit 1; }
+      chage -E "$d" "$u"
+    verify: |
+      e=$(getent shadow {{user}} | cut -d: -f8)
+      [ -n "$e" ] && [ "$e" -le $(( $(date +%s) / 86400 )) ]
+
+  - id: user-groups-replaced
+    kind: fault
+    title: Supplementary groups replaced instead of appended
+    description: >
+      Runs `usermod -G LIST USER` without -a, which replaces all of the user's supplementary groups with LIST - the
+      classic mistake when someone meant to add one group. Every group in LIST must exist.
+    params:
+      user: { type: name }
+      groups: { type: string, description: "Comma-separated group list that becomes the user's only supplementary groups" }
+    script: |
+      u={{user}}
+      g={{groups}}
+      id "$u" >/dev/null 2>&1 || { echo "no such user: $u" >&2; exit 1; }
+      IFS=, read -r -a list <<< "$g"
+      for x in "${list[@]}"; do
+        getent group "$x" >/dev/null || { echo "no such group: $x" >&2; exit 1; }
+      done
+      usermod -G "$g" "$u"
+    verify: |
+      u={{user}}
+      want=$(tr ',' '\n' <<< {{groups}} | grep -v '^$' | sort | xargs)
+      have=$(id -nG "$u" | tr ' ' '\n' | grep -vxF "$(id -gn "$u")" | sort | xargs)
+      [ "$want" = "$have" ]
+
+  - id: script-crlf
+    kind: fault
+    title: Script with Windows (CRLF) line endings
+    description: >
+      Converts a text file to CRLF line endings in place (same inode, owner, mode and SELinux context), as copying a
+      script through a Windows editor or file share does. A script then fails with "bad interpreter: ...^M".
+    params:
+      path: { type: path }
+    script: |
+      p={{path}}
+      [ -f "$p" ] || { echo "$p does not exist" >&2; exit 1; }
+      if ! grep -q $'\r$' "$p"; then
+        tmp=$(mktemp)
+        sed 's/$/\r/' "$p" > "$tmp"
+        cat "$tmp" > "$p"
+        rm -f "$tmp"
+      fi
+    verify: |
+      grep -q $'\r$' {{path}}

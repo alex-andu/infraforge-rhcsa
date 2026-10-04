@@ -1,0 +1,222 @@
+id: FW-02
+title: Zones, services and sources, step by step
+version: 1
+mode: guided
+level: intermediate
+minutes: 45
+summary: Read the firewall's zones, open a service and a port persistently, practise the runtime-first workflow with --runtime-to-permanent, and give one admin workstation its own zone with access nobody else gets.
+story: |
+  servera runs three things: the public website (Apache, port 80), a status API on **8081/tcp** and an admin
+  console on **8443/tcp**. The website and the API are for everyone on the lab network. The admin console is only for
+  the admin workstation, **serverb** ({{serverb.ip}}). At the moment the firewall lets none of it through.
+objectives: [SEC-01, NET-04]
+skills: [firewalld]
+commands: [firewall-cmd, ss, curl]
+learning:
+  - Find the default and active zones and read a zone with --list-all
+  - Add services and ports to the permanent configuration and apply them with --reload
+  - Change the runtime first, test, then save it with --runtime-to-permanent
+  - Bind a source address to a zone and understand that the source then decides which rules apply
+  - Verify from another machine, because local tests never cross the firewall
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: "Web, API and admin server" }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Admin workstation }
+setup:
+  - { node: servera, component: httpd-site, with: { content: InfraForge public website, firewall: false } }
+  - { node: servera, component: tcp-service, with: { name: status-api, port: 8081, directory: /srv/status-api, message: status API OK } }
+  - { node: servera, component: tcp-service, with: { name: admin-console, port: 8443, directory: /srv/admin-console, message: admin console } }
+tasks:
+  - id: inspect
+    title: Read the firewall's state
+    description: Write the name of servera's **default zone** (only the name) into `/root/default-zone.txt`. firewalld must keep running.
+    skills: [firewalld]
+    steps:
+      - title: Is firewalld running?
+        explain: '`firewall-cmd --state` asks the daemon itself. If it is not running, every other firewall-cmd command fails.'
+        command: firewall-cmd --state; systemctl is-enabled firewalld
+        expected: |
+          running
+          enabled
+      - title: Default and active zones
+        explain: |
+          The **default zone** judges traffic from interfaces and sources that are not assigned to another zone. A
+          zone is **active** when at least one interface or source is bound to it. On a fresh system both are
+          `public`.
+        command: firewall-cmd --get-default-zone; firewall-cmd --get-active-zones
+        expected: |
+          public
+          public (default)
+            interfaces: {{servera.nic1}}
+      - title: Read the whole zone
+        explain: '`--list-all` shows everything the zone allows: services, ports, sources and more. Without `--zone` it shows the default zone.'
+        command: firewall-cmd --list-all
+        expected: |
+          public (default, active)
+            target: default
+            interfaces: {{servera.nic1}}
+            sources:
+            services: cockpit dhcpv6-client ssh
+            ports:
+      - title: Save the default zone's name
+        command: firewall-cmd --get-default-zone > /root/default-zone.txt
+    checks:
+      - { type: output_file, path: /root/default-zone.txt, reference: "firewall-cmd --get-default-zone" }
+      - { type: firewall_running }
+
+  - id: website
+    title: Open the website permanently
+    description: The website must be reachable from the lab network on port 80, now and after a reboot, through the predefined `http` service in the default zone.
+    skills: [firewalld]
+    steps:
+      - title: Prove the firewall is the problem
+        explain: |
+          On servera itself the site answers, because local traffic never crosses the firewall. From **serverb**
+          it does not. `ss -tln` confirms that httpd listens on all addresses, so the application side is fine.
+        command: ss -tln | grep ':80 '; curl -s http://localhost/   # on servera
+        expected: |
+          LISTEN 0  511  *:80  *:*
+          InfraForge public website
+      - title: Find the service definition
+        explain: |
+          A firewalld **service** is a named set of ports (and helpers). `--info-service` shows what it opens.
+          Using `http` instead of `80/tcp` documents *why* the port is open.
+        command: firewall-cmd --info-service=http
+        expected: |
+          http
+            ports: 80/tcp
+      - title: Add it to the permanent configuration and reload
+        explain: |
+          `--permanent` writes the zone file under /etc/firewalld/zones/ but does **not** change the running
+          firewall. `--reload` rebuilds the running firewall from the permanent configuration.
+        command: firewall-cmd --permanent --add-service=http; firewall-cmd --reload
+        expected: |
+          success
+          success
+      - title: Verify both configurations, then from serverb
+        explain: '`--list-services` shows the runtime; with `--permanent` it shows what the next boot will load. Then test from **serverb**.'
+        command: firewall-cmd --list-services; firewall-cmd --permanent --list-services; curl -s http://servera/
+        expected: |
+          cockpit dhcpv6-client http ssh
+          cockpit dhcpv6-client http ssh
+          InfraForge public website
+    checks:
+      - { type: firewall_service, service: http }
+      - { type: http, url: "http://servera/", from: serverb, status: 200, body_regex: public website }
+
+  - id: api-port
+    title: Open the API port the runtime-first way
+    description: TCP port **8081** must be open in the default zone, runtime and permanent, and reachable from serverb.
+    skills: [firewalld]
+    steps:
+      - title: Open it in the runtime only
+        explain: |
+          Without `--permanent`, a change applies immediately and is not saved. This is useful for testing: if it
+          does not work, a reload throws it away.
+        command: firewall-cmd --add-port=8081/tcp
+        expected: success
+      - title: Test from serverb
+        command: curl -s http://servera:8081/
+        expected: status API OK
+      - title: See the difference between runtime and permanent
+        explain: The port is in the runtime but not in the permanent configuration. A reload or a reboot right now would close it again.
+        command: firewall-cmd --list-ports; echo "---"; firewall-cmd --permanent --list-ports
+        expected: |
+          8081/tcp
+          ---
+      - title: Save the runtime as permanent
+        explain: |
+          `--runtime-to-permanent` copies the **whole** running configuration into the permanent one. It is the
+          natural last step of "change, test, keep". Make sure the runtime contains only what you want to keep.
+        command: firewall-cmd --runtime-to-permanent; firewall-cmd --permanent --list-ports
+        expected: |
+          success
+          8081/tcp
+        why: The alternative is to repeat the same command with --permanent; both end with identical runtime and permanent configurations.
+    checks:
+      - { type: firewall_port, port: 8081, protocol: tcp }
+      - { type: tcp_reachable, host: servera, port: 8081, from: serverb }
+
+  - id: admin-zone
+    title: An admin zone for serverb
+    description: |
+      - Traffic from **{{serverb.ip}}** must be handled by the **`internal`** zone (permanent and runtime).
+      - The admin console, **8443/tcp**, must be open in `internal` only - **not** in the default zone.
+      - serverb must keep its access to the website (`http`) and the API (8081/tcp), so allow those in `internal` as well.
+    skills: [firewalld]
+    steps:
+      - title: Look at the internal zone
+        explain: |
+          `internal` is a predefined zone for trusted internal machines. It is not active yet: no interface or source
+          is bound to it.
+        command: firewall-cmd --zone=internal --list-all
+        expected: |
+          internal
+            target: default
+            interfaces:
+            sources:
+            services: cockpit dhcpv6-client mdns samba-client ssh
+            ports:
+      - title: Bind serverb's address to the zone
+        explain: |
+          For each incoming packet firewalld first looks for a zone whose **sources** match the sender's address;
+          only if none matches does the interface's zone apply. After this, everything serverb sends is judged by
+          `internal`.
+        command: firewall-cmd --permanent --zone=internal --add-source={{serverb.ip}}
+        expected: success
+      - title: Open the admin console in that zone only
+        command: firewall-cmd --permanent --zone=internal --add-port=8443/tcp; firewall-cmd --reload
+        expected: |
+          success
+          success
+      - title: Test from serverb - and notice what broke
+        explain: |
+          The console answers. The website and the API no longer do: serverb is now in `internal`, which knows
+          nothing about http or 8081. Rules are per zone; a source binding moves a host to a different rule set.
+        command: 'curl -s -m 3 http://servera:8443/; curl -s -m 3 http://servera/ || echo "website: no answer"' 
+        expected: |
+          admin console
+          website: no answer
+      - title: Give the internal zone what serverb still needs
+        command: firewall-cmd --permanent --zone=internal --add-service=http --add-port=8081/tcp; firewall-cmd --reload
+        expected: |
+          success
+          success
+      - title: Verify the zones
+        explain: '`--get-active-zones` now lists `internal` with its source. The default zone still does not open 8443.'
+        command: firewall-cmd --get-active-zones; firewall-cmd --zone=internal --list-all; firewall-cmd --list-ports
+        expected: |
+          internal
+            sources: {{serverb.ip}}
+          public (default)
+            interfaces: {{servera.nic1}}
+        why: Other machines on the lab network still fall into `public` and cannot reach 8443.
+    checks:
+      - { type: command, run: "firewall-cmd --permanent --zone=internal --list-sources", stdout_regex: "(^|\\s){{serverb.ip}}(/32)?(\\s|$)", label: "{{serverb.ip}} is a permanent source of zone internal" }
+      - { type: command, run: "firewall-cmd --zone=internal --list-sources", stdout_regex: "(^|\\s){{serverb.ip}}(/32)?(\\s|$)", label: "{{serverb.ip}} is a runtime source of zone internal" }
+      - { type: firewall_port, zone: internal, port: 8443, protocol: tcp }
+      - { type: firewall_port, port: 8443, protocol: tcp, allowed: false, label: "8443/tcp is not open in the default zone" }
+      - { type: firewall_service, zone: internal, service: http }
+      - { type: firewall_port, zone: internal, port: 8081, protocol: tcp }
+      - { type: tcp_reachable, host: servera, port: 8443, from: serverb }
+      - { type: http, id: website-from-admin, url: "http://servera/", from: serverb, status: 200, body_regex: public website }
+      - { type: tcp_reachable, id: api-from-admin, host: servera, port: 8081, from: serverb }
+      - { type: firewall_running }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  firewall-cmd --get-default-zone > /root/default-zone.txt
+  firewall-cmd --permanent --add-service=http
+  firewall-cmd --permanent --add-port=8081/tcp
+  firewall-cmd --permanent --zone=internal --add-source={{serverb.ip}}
+  firewall-cmd --permanent --zone=internal --add-service=http --add-port=8081/tcp --add-port=8443/tcp
+  firewall-cmd --reload
+  firewall-cmd --get-active-zones
+  firewall-cmd --list-all; firewall-cmd --zone=internal --list-all
+  ```
+  From serverb: `curl http://servera/`, `curl http://servera:8081/`, `curl http://servera:8443/`.
+
+  `--permanent` changes what the next reload or boot loads; without it, only the running firewall changes. A source
+  binding takes precedence over the interface: once {{serverb.ip}} belongs to `internal`, only `internal`'s rules
+  apply to serverb, which is why http and 8081 must be allowed there too.
+tags: [firewalld, zones, sources, runtime-to-permanent]

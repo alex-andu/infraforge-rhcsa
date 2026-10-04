@@ -45,7 +45,7 @@ export class FakePve {
   }
   async start(_n: string, vmid: number) { this.log(`start ${vmid}`); this.vm(vmid).status = 'running'; return this.upid('qmstart'); }
   async stop(_n: string, vmid: number) { this.log(`stop ${vmid}`); this.vm(vmid).status = 'stopped'; return this.upid('qmstop'); }
-  async snapshot(_n: string, vmid: number, name: string) { this.log(`snapshot ${vmid}`); this.vm(vmid).snapshots.add(name); return this.upid('qmsnapshot'); }
+  async snapshot(_n: string, vmid: number, name: string, _d = "", vmstate = false) { this.log(`snapshot ${vmid}${vmstate ? " vmstate" : ""}`); this.vm(vmid).snapshots.add(name); return this.upid('qmsnapshot'); }
   async rollback(_n: string, vmid: number, name: string) {
     this.log(`rollback ${vmid}`);
     const v = this.vm(vmid);
