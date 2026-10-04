@@ -46,7 +46,7 @@ export interface LessonResponse {
   answered: { item_id: string; correct: number; at: number }[];
 }
 
-export interface TopologyNode { name: string; template: string; role: string; templateTitle: string; disks: { size_gib: number }[]; nics: number; terminal: boolean; cpu?: number; memory_mib?: number }
+export interface TopologyNode { name: string; template: string; role: string; templateTitle: string; disks: { size_gib: number }[]; nics: number; terminal: boolean; ssh: boolean; cpu?: number; memory_mib?: number }
 export interface TaskView {
   id: string; title: string; points?: number; description: string;
   steps: { title: string; explain?: string; command?: string; expected?: string; why?: string; verify?: string }[];
@@ -69,7 +69,7 @@ export interface AttemptRow {
 export interface LabResponse { lab: LabView; blockers: string[]; attempts: AttemptRow[]; solutionAvailable: boolean }
 
 export type LabState = 'pending' | 'provisioning' | 'preparing' | 'ready' | 'running' | 'grading' | 'passed' | 'failed' | 'resetting' | 'destroying' | 'destroyed' | 'error';
-export interface InstanceNode { name: string; role?: string; terminal: boolean; template: string; vmid: number | null; ip: string | null; hostname?: string; disks: { key: string; path: string }[]; nics: { key: string; dev: string }[]; spareIps: string[] }
+export interface InstanceNode { name: string; role?: string; terminal: boolean; ssh: boolean; template: string; vmid: number | null; ip: string | null; hostname?: string; disks: { key: string; path: string }[]; nics: { key: string; dev: string }[]; spareIps: string[] }
 export interface LabEvent { at: number; level: 'info' | 'warn' | 'error'; message: string; data: string | null }
 export interface InstanceResponse {
   instance: { id: string; kind: 'lab' | 'exam'; refId: string; state: LabState; stage: string | null; error: string | null; createdAt: number; readyAt: number | null; expiresAt: number | null; resetCount: number; hintsUsed: number; busy: boolean; deadline: number | null };

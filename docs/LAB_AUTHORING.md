@@ -43,6 +43,7 @@ topology:
   nodes:
     - { name: servera, template: rhel10-rhcsa-storage, role: File server }
     - { name: serverb, template: rhel10-rhcsa-base, role: NFS server, terminal: false }
+    # ssh: false keeps the terminal but offers only the serial console (boot-recovery labs; needs requires: [console])
 requires: []                     # console, repo and/or internet, when the lab cannot work without them
 setup:                           # components that build the starting state
   - { node: servera, component: data-partition, with: { disk: "{{servera.disk1}}", size_mib: 1024, mountpoint: /archive } }
@@ -88,6 +89,14 @@ facts are a test failure, so typos are caught before a lab reaches a learner.
 | `{{servera.spare_ip2}}` … | a free address on the lab network reserved for the node's second NIC |
 | `{{lab.domain}}`, `{{lab.gateway}}`, `{{lab.dns}}`, `{{lab.prefix}}` | lab network settings |
 | `{{lab.repo_url}}`, `{{lab.baseos_url}}`, `{{lab.appstream_url}}` | local repository mirror (labs with `requires: [repo]`) |
+
+### Console-only nodes
+
+A node with `ssh: false` gets no SSH shell, only the Proxmox serial console, and the workspace shows a **forced
+restart** button for it (a Proxmox `reset`, the equivalent of the reset button). Use it for labs where logging in is
+the problem to solve, such as a root password reset: the learner restarts the node, edits the boot entry in GRUB and
+recovers the system without the root shell the platform normally provides. The platform's own SSH access (grading,
+setup) is not affected. Such labs must declare `requires: [console]`.
 
 NIC 1 is how the platform reaches the VM. Never ask learners to reconfigure it; use a second NIC
 (`rhel10-rhcsa-network` profile) for networking tasks.

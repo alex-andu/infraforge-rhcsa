@@ -1,0 +1,138 @@
+id: USR-03
+title: Locked out of sudo
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 35
+summary: After an account clean-up, the operations team has lost sudo, one administrator cannot log in at all and another has lost a group. Find three different causes - a sudo rule, an account expiry and a group membership - and repair them without granting more than before.
+story: |
+  The operations team on **servera** (group `operators`: `petra`, `nina` and `omar`) used to have full sudo rights
+  through the drop-in `/etc/sudoers.d/operators`. After yesterday's "account clean-up" ticket:
+
+  - `petra`: "`sudo -i` says I am not in the sudoers file. This incident will be reported."
+  - `nina`: "I cannot log in at all, not even with `su - nina`. My password is right, I promise."
+  - `omar`: "Same sudo error as petra - and I also lost access to the developers' shared files."
+
+  All three passwords are `Lab-Password-2026`; do not change them. omar must keep his membership in `devteam`. Do
+  not solve this by adding people to `wheel`.
+objectives: [USERS-02, USERS-03, USERS-04]
+skills: [sudo, passwords, groups]
+commands: [sudo, visudo, chage, usermod, gpasswd, id, getent, su]
+prerequisites: [USR-01]
+learning:
+  - Read sudo's own diagnosis with sudo -l -U and compare a rule's group name with the real group
+  - Tell an expired account from an expired or locked password with chage -l
+  - Recognise the effect of usermod -G without -a and restore a membership safely
+  - Prove each fix from the user's point of view
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Operations server }
+setup:
+  - component: local-users
+    with: { users: "petra nina omar", group: operators }
+  - component: local-users
+    with: { users: "omar", group: devteam }
+faults:
+  - component: sudoers-dropin
+    with: { name: operators, content: "%operator ALL=(ALL) ALL" }
+  - component: account-expired
+    with: { user: nina, date: "2025-12-31" }
+  - component: user-groups-replaced
+    with: { user: omar, groups: devteam }
+tasks:
+  - id: operators-sudo
+    title: The operators rule works again
+    description: Every member of `operators` must again be able to run any command as root with sudo (typing their own password), through the drop-in for the team. All sudoers files must stay valid.
+    skills: [sudo]
+    hints:
+      - "sudo found no rule for petra. Either the rule does not name her (or a group she is in), or she is not in the group it names."
+      - "As root, `sudo -l -U petra` shows what sudo thinks petra may do. Then read the team's drop-in under /etc/sudoers.d."
+      - "Compare the group name in the rule (`%...`) with `getent group operators` and `id petra`. sudo does not complain about a group that does not exist."
+      - "`visudo -f /etc/sudoers.d/operators` and change the rule to `%operators ALL=(ALL) ALL`, then `visudo -c` and `sudo -l -U petra`."
+    checks:
+      - { type: sudo_privilege, user: petra, all: true, nopasswd: false }
+      - { type: group_member, user: petra, group: wheel, member: false, label: "petra was not simply added to wheel" }
+      - { type: sudoers_valid }
+
+  - id: nina-login
+    title: nina can log in again
+    description: nina's account must be usable again - either without an expiry date or with one in the future - with her existing password.
+    skills: [passwords]
+    hints:
+      - "A correct password that is still refused points at the account, not the password. There is a difference between an expired password and an expired account."
+      - "The aging and expiry fields live in /etc/shadow; `chage -l nina` shows them in plain language."
+      - "Look at the line *Account expires*. A date in the past disables every login, su and sudo for that user."
+      - "`chage -E -1 nina` removes the expiry date. Test with `chage -l nina` and `su - nina -c id`."
+    checks:
+      - { type: command, run: "e=$(getent shadow nina | cut -d: -f8); [ -n \"$(getent shadow nina)\" ] && { [ -z \"$e\" ] || [ \"$e\" -gt $(( $(date +%s) / 86400 )) ]; }", label: "nina's account never expires or expires in the future" }
+      - { type: password_matches, user: nina, password: Lab-Password-2026, label: "nina keeps her password" }
+      - { type: password_set, user: nina, label: "nina's password is not locked" }
+
+  - id: omar-groups
+    title: omar's groups are complete
+    description: omar must be a member of both `operators` and `devteam` again, and have the same sudo rights as the rest of the team.
+    skills: [groups, sudo]
+    hints:
+      - "Compare omar's groups with what the story says he should have."
+      - "`id omar` lists the primary and supplementary groups. Which group is missing?"
+      - "`usermod -G LIST` *replaces* the supplementary groups; `-a` appends. Someone forgot `-a`."
+      - "`usermod -aG operators omar` (or `gpasswd -a omar operators`), then `id omar` and `sudo -l -U omar`."
+    checks:
+      - { type: group_member, user: omar, group: operators }
+      - { type: group_member, user: omar, group: devteam }
+      - { type: sudo_privilege, user: omar, all: true }
+diagnosis:
+  symptom: "petra and omar get `is not in the sudoers file` from sudo; nina cannot log in or su to her account although her password is correct; omar cannot reach the developers' files."
+  causes:
+    - A sudoers rule that names a group that does not exist
+    - The sudoers drop-in ignored because of its file name or broken syntax
+    - An account expiry date in the past
+    - A locked or expired password
+    - A supplementary group lost through usermod -G without -a
+  inspect:
+    - { run: "sudo -l -U petra", look_for: "`User petra is not allowed to run sudo on servera`" }
+    - { run: "visudo -c; cat /etc/sudoers.d/operators", look_for: "every file parses OK, and the rule reads `%operator ALL=(ALL) ALL` - singular" }
+    - { run: "getent group operator operators", look_for: "only `operators` exists; `operator` is not a group" }
+    - { run: "chage -l nina; getent shadow nina | cut -d: -f2 | cut -c1", look_for: "`Account expires : Dec 31, 2025`, while the hash does not start with `!` (the password is not locked)" }
+    - { run: "id omar; id petra", look_for: "omar is in devteam but not in operators; petra is in operators" }
+  evidence: |
+    The drop-in parses, so visudo is silent, but it grants rights to `%operator`, a group that does not exist; sudo
+    therefore finds no rule for anyone. nina's shadow entry has an account expiry date in the past while her
+    password hash is intact. omar's only supplementary group is devteam.
+  root_cause: |
+    Three independent clean-up mistakes: a typo in the group name of the sudo rule, an end date entered on the wrong
+    account (`chage -E`), and `usermod -G devteam omar` run without `-a`, which removed omar from every other
+    supplementary group.
+  fix: |
+    ```bash
+    sed -i 's/^%operator /%operators /' /etc/sudoers.d/operators && visudo -c
+    chage -E -1 nina
+    usermod -aG operators omar
+    ```
+  verify: |
+    `sudo -l -U petra` and `sudo -l -U omar` show `(ALL) ALL`; `chage -l nina` shows `Account expires : never`;
+    `id omar` lists operators and devteam; `visudo -c` parses every file.
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  sudo -l -U petra                       # not allowed to run sudo
+  cat /etc/sudoers.d/operators           # %operator ALL=(ALL) ALL   <- wrong group name
+  getent group operator operators        # only operators exists
+  visudo -f /etc/sudoers.d/operators     # %operators ALL=(ALL) ALL
+  visudo -c && sudo -l -U petra
+
+  chage -l nina                          # Account expires: Dec 31, 2025
+  chage -E -1 nina
+  chage -l nina                          # Account expires: never
+
+  id omar                                # groups=...(omar),...(devteam) - operators missing
+  usermod -aG operators omar
+  id omar && sudo -l -U omar
+  ```
+
+  sudo does not check that a `%group` in a rule exists, so a misspelt group parses cleanly and simply matches
+  nobody; `sudo -l -U USER` is the quickest way to see what sudo really grants. An expired **account** (`chage -E`)
+  blocks every login, su and sudo even with the right password, unlike an expired **password**, which only forces
+  a change. `usermod -G` sets the complete list of supplementary groups; always use `-aG` to add one. Adding the
+  team to wheel would also "work", but it bypasses the team's own rule and is not what the request said.
+tags: [sudo, sudoers, chage, account-expiry, usermod, groups]

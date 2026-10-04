@@ -1,0 +1,193 @@
+id: EXAM-02
+title: The practice run that lost everything on reboot
+version: 1
+mode: troubleshooting
+level: advanced
+minutes: 45
+summary: A colleague's five practice tasks on servera all work right now, but most of the work is runtime-only and would vanish at the graded reboot. Find every change that would not survive a reboot and make it persistent without losing the archived data.
+story: |
+  A colleague practised an exam-style assignment on **servera** and asks you to review it before the grader
+  reboots the machine. Their task sheet was:
+
+  1. The host name of servera must be **`archive01.{{lab.domain}}`**.
+  2. The Apache web server must serve its page now and **start at boot**, and the firewall must allow the `http`
+     service in the default zone.
+  3. SELinux must allow httpd to use NFS file systems (boolean **`httpd_use_nfs`**), persistently.
+  4. The archive file system on **`{{servera.disk1}}1`** must be mounted at **`/srv/archive`** at every boot, by
+     **UUID**. It already holds data that must be kept.
+  5. The swap partition **`{{servera.disk1}}2`** must be active as additional swap, now and at every boot.
+
+  "I checked every task, everything works," they say - and right now, it does: the prompt shows the new name, the
+  page loads, the boolean is on, `/srv/archive` is mounted and the swap is active. In their last practice run the
+  same work scored zero after the reboot. Find out which changes would be lost and make them persistent. Keep
+  SELinux enforcing and firewalld running, and do not recreate any file system: the archive data must survive.
+objectives: [RUN-01, NET-02, DEPLOY-02, NET-04, SEC-01, SEC-08, STOR-05, STOR-06, FS-01]
+skills: [boot, systemd, firewalld, selinux, fstab, swap, filesystems, name-resolution]
+commands: [hostnamectl, systemctl, firewall-cmd, getsebool, setsebool, semanage, findmnt, blkid, lsblk, swapon, mount, free]
+prerequisites: [EXAM-01, FW-01, SEL-01, STG-05]
+learning:
+  - Tell runtime state from persistent configuration for host names, services, firewall rules, SELinux booleans, mounts and swap
+  - Read the persistent side with the right command for each subsystem
+  - Make existing runtime changes persistent without recreating anything
+  - Validate /etc/fstab and survive a reboot with the data intact
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Archive web server }
+setup:
+  - component: httpd-site
+    with: { content: "Archive portal: records 2019-2026", firewall: false, start: false }
+faults:
+  - { component: exam-hostname-transient, with: { name: "archive01.{{lab.domain}}" } }
+  - { component: exam-service-not-enabled, with: { unit: httpd.service } }
+  - { component: firewall-runtime-only, with: { service: http } }
+  - { component: exam-boolean-runtime, with: { name: httpd_use_nfs, value: true } }
+  - component: exam-mount-no-fstab
+    with: { disk: "{{servera.disk1}}", size_mib: 1024, fstype: xfs, fs_label: archive, mountpoint: /srv/archive, seed: "Archive index 2019-2026: 48211 records, checksum list in /srv/archive/SHA256SUMS" }
+  - { component: exam-swap-no-fstab, with: { disk: "{{servera.disk1}}", size_mib: 512 } }
+tasks:
+  - id: hostname
+    title: The host name survives the reboot
+    description: The host name of servera must be **`archive01.{{lab.domain}}`**, now and after a reboot.
+    skills: [name-resolution, boot]
+    hints:
+      - A host name exists twice - the name the kernel uses right now, and the name configured to be set at every boot. Which one did your colleague change?
+      - systemd keeps the boot-time name in `/etc/hostname`. Compare it with what `hostname` prints.
+      - "`hostnamectl` shows the **Static hostname** and, when it differs, a **Transient hostname**."
+      - "`hostnamectl hostname archive01.{{lab.domain}}` (or `hostnamectl set-hostname`) writes the static name and updates the running one."
+    checks:
+      - { type: hostname, name: "archive01.{{lab.domain}}" }
+
+  - id: web
+    title: The web server and its firewall rule persist
+    description: |
+      httpd must serve the archive portal page on port 80 and **start at boot**, and the `http` service must be
+      allowed in the default zone in both the running and the permanent firewall configuration. firewalld keeps
+      running.
+    skills: [systemd, firewalld]
+    hints:
+      - A service that runs now is not necessarily started at boot, and a firewall rule that works now is not necessarily saved. Check both halves of each.
+      - systemd answers two separate questions - `systemctl is-active httpd` and `systemctl is-enabled httpd`.
+      - firewalld has a runtime and a permanent configuration. Compare `firewall-cmd --list-services` with `firewall-cmd --permanent --list-services`.
+      - "`systemctl enable httpd`; `firewall-cmd --permanent --add-service=http` (or `firewall-cmd --runtime-to-permanent`), then `firewall-cmd --reload`."
+    checks:
+      - { type: service, unit: httpd, active: true, enabled: true }
+      - { type: http, url: "http://localhost/", status: 200, body_regex: "Archive portal" }
+      - { type: firewall_service, service: http }
+      - { type: firewall_running }
+
+  - id: boolean
+    title: The SELinux boolean is persistent
+    description: The SELinux boolean **`httpd_use_nfs`** must be **on** now and after a reboot. SELinux stays **enforcing**, now and in its configuration.
+    skills: [selinux]
+    hints:
+      - An SELinux boolean has two values - the current one, and the one loaded at boot from the policy store.
+      - "`getsebool` shows only the current value. Which command lists both?"
+      - "`semanage boolean -l | grep httpd_use_nfs` prints `(current , default)`; the default is what the next boot loads."
+      - "`setsebool -P httpd_use_nfs on` (or `semanage boolean -m --on httpd_use_nfs`)."
+    checks:
+      - { type: selinux_boolean, name: httpd_use_nfs, value: true }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: archive
+    title: The archive is mounted at boot, by UUID, with its data
+    description: |
+      The existing XFS file system on `{{servera.disk1}}1` must be mounted at **`/srv/archive`** now and at every
+      boot, referred to **by UUID** in `/etc/fstab`. Its data must be intact, and `/etc/fstab` must be free of errors.
+    skills: [fstab, filesystems]
+    hints:
+      - A file system mounted by hand stays mounted until the next shutdown. What tells systemd to mount it again at boot?
+      - Compare what is mounted (`findmnt /srv/archive`) with what will be mounted (`/etc/fstab`).
+      - Do not run mkfs - the data lives on this file system. You only need its UUID, from `blkid {{servera.disk1}}1` or `lsblk -f`.
+      - "Add `UUID=<uuid> /srv/archive xfs defaults 0 0` to /etc/fstab, then `systemctl daemon-reload`, `findmnt --verify` and `mount -a`."
+    checks:
+      - { type: mount, mountpoint: /srv/archive, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: fstab, mountpoint: /srv/archive, by: uuid, fstype: xfs }
+      - { type: fstab_valid }
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: xfs, fs_label: archive }
+      - { type: file_contains, path: /srv/archive/IMPORTANT.txt, pattern: "Archive index 2019-2026: 48211 records", fixed: true, label: The archived data survived }
+
+  - id: swap
+    title: The additional swap is active at boot
+    description: The swap partition `{{servera.disk1}}2` must be active as additional swap now and at every boot.
+    skills: [swap, fstab]
+    hints:
+      - The same class of problem as the archive - active now, but nothing activates it at boot.
+      - "`swapon --show` lists the active swap areas. Which of them appear in `/etc/fstab`?"
+      - There is no need to run mkswap again (it would give the area a new UUID). Read the existing UUID with `blkid {{servera.disk1}}2`.
+      - "Add `UUID=<uuid> none swap defaults 0 0` to /etc/fstab, then `systemctl daemon-reload`, `swapon -a` and `findmnt --verify`."
+    checks:
+      - { type: swap, device: "{{servera.disk1}}2", active: true, in_fstab: true }
+diagnosis:
+  symptom: |
+    Every one of the colleague's five tasks passes a live check right now. In their last practice run the same work
+    scored zero after the grader's reboot: the old host name was back, the page did not load, the boolean was off,
+    `/srv/archive` was an empty directory and the extra swap was gone.
+  causes:
+    - The host name was set with `hostname`, which changes only the running kernel name, not /etc/hostname
+    - httpd was started but never enabled
+    - The firewall rule was added without `--permanent`
+    - The boolean was set with `setsebool` without `-P`
+    - "`/srv/archive` and the swap partition were activated by hand (`mount`, `swapon`) with no /etc/fstab entries"
+    - A broken /etc/fstab line that would stop the boot (ruled out - `findmnt --verify` is clean)
+  inspect:
+    - { run: "hostnamectl ; cat /etc/hostname", look_for: "`Static hostname: servera...` and `Transient hostname: archive01.{{lab.domain}}`; /etc/hostname still names servera" }
+    - { run: "systemctl is-active httpd ; systemctl is-enabled httpd", look_for: "`active` but `disabled`" }
+    - { run: "firewall-cmd --list-services ; firewall-cmd --permanent --list-services", look_for: "`http` only in the runtime list" }
+    - { run: "getsebool httpd_use_nfs ; semanage boolean -l | grep '^httpd_use_nfs '", look_for: "`--> on`, but `(on   ,  off)`: on now, off at the next boot" }
+    - { run: "findmnt /srv/archive ; grep -v '^#' /etc/fstab", look_for: "/srv/archive is mounted from {{servera.disk1}}1, but no fstab line mentions it" }
+    - { run: "swapon --show ; free -m", look_for: "{{servera.disk1}}2 is active, while /etc/fstab lists only the system's own swap" }
+    - { run: "findmnt --verify", look_for: "the existing fstab is valid - the problem is what is missing, not what is wrong" }
+  evidence: |
+    Each subsystem has a runtime state and a persistent configuration, and for five of them the two disagree:
+    the transient host name differs from the static one, httpd is active but disabled, `http` is in the runtime
+    zone but not in the permanent one, `semanage boolean -l` shows `(on , off)`, and both `{{servera.disk1}}1` and
+    `{{servera.disk1}}2` are in use with no line in /etc/fstab.
+  root_cause: |
+    Every task was done with the runtime form of the command (`hostname`, `systemctl start`, `firewall-cmd` without
+    `--permanent`, `setsebool` without `-P`, `mount`, `swapon`) and verified with commands that read only the
+    runtime state. Nothing was written to the configuration the next boot loads, so the reboot restored the old
+    state. The data on the archive file system was never lost - it simply was not mounted.
+  fix: |
+    ```bash
+    hostnamectl hostname archive01.{{lab.domain}}
+    systemctl enable httpd
+    firewall-cmd --permanent --add-service=http ; firewall-cmd --reload
+    setsebool -P httpd_use_nfs on
+    echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /srv/archive xfs defaults 0 0" >> /etc/fstab
+    echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}2) none swap defaults 0 0" >> /etc/fstab
+    systemctl daemon-reload ; findmnt --verify ; mount -a ; swapon -a
+    ```
+  verify: |
+    Read the persistent side of each task: `hostnamectl` shows no transient name, `systemctl is-enabled httpd` →
+    enabled, `firewall-cmd --permanent --list-services` includes http, `semanage boolean -l` → `(on , on)`,
+    `findmnt --verify` → success. Then `systemctl reboot`, check that `/srv/archive/IMPORTANT.txt` is readable
+    and `swapon --show` lists {{servera.disk1}}2, and use **Check with reboot**.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  Read the **persistent** side of every task - the runtime side already looks right.
+  ```bash
+  hostnamectl                                   # Static: servera..., Transient: archive01...
+  hostnamectl hostname archive01.{{lab.domain}}
+
+  systemctl is-enabled httpd                    # disabled
+  systemctl enable httpd
+
+  firewall-cmd --permanent --list-services      # no http
+  firewall-cmd --permanent --add-service=http ; firewall-cmd --reload
+
+  semanage boolean -l | grep '^httpd_use_nfs '  # (on , off)
+  setsebool -P httpd_use_nfs on
+
+  findmnt /srv/archive ; grep -v '^#' /etc/fstab ; swapon --show
+  echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /srv/archive xfs defaults 0 0" >> /etc/fstab
+  echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}2) none swap defaults 0 0" >> /etc/fstab
+  systemctl daemon-reload ; findmnt --verify ; mount -a ; swapon -a
+
+  systemctl reboot                              # then verify everything again
+  ```
+  `firewall-cmd --runtime-to-permanent` is an equally valid fix for the firewall, and `semanage boolean -m --on
+  httpd_use_nfs` for the boolean. Do **not** run `mkfs` on `{{servera.disk1}}1`: the file system and its data are
+  fine, only the fstab line is missing. Running `mkswap` again would be harmless but pointless, and it changes the
+  UUID you just copied. The habit to take away: after every task, verify with a command that reads the
+  configuration the next boot will load, not only the running state.
+tags: [troubleshooting, persistence, reboot, exam-style, fstab, firewalld, selinux]

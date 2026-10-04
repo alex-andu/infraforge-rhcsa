@@ -1,0 +1,216 @@
+id: TRB-03
+title: "Walk-through: a status board that will not start"
+version: 1
+mode: guided
+level: intermediate
+minutes: 40
+summary: A guided diagnosis of a broken web service from the unit to the client - status, journal, sockets, SELinux audit records and permissions - with the reasoning behind each step, a persistent fix for each fault and a verification like the grader's.
+story: |
+  The operations status board on **servera** (httpd, port **8089**, content in `/srv/status`) went dark after a
+  change window. The change log says only "port review, file permission hardening". Colleagues open it from
+  **serverb** with `curl http://servera:8089/`. Two separate faults are waiting for you. This lab shows every
+  command, what to look for and why, so that you can practise the method before the troubleshooting labs where
+  you work alone.
+objectives: [RUN-07, RUN-09, SEC-07, FS-05]
+skills: [logs, systemd, selinux, permissions]
+commands: [systemctl, journalctl, ss, ausearch, semanage, ls, curl, firewall-cmd, getenforce]
+prerequisites: [SYS-01, SEL-01]
+learning:
+  - Start every diagnosis with the precise symptom, reproduced from the user's machine
+  - Read systemctl status and the unit's journal for this boot before changing anything
+  - Prove an SELinux denial with ausearch, and tell it apart from a Unix permission problem
+  - Fix each cause persistently and verify from the client, then after a reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Status board web server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Operator workstation }
+setup:
+  - node: servera
+    component: httpd-site
+    with: { docroot: /srv/status, port: 8089, content: Operations status board - all systems nominal, label: true, firewall: true, start: true }
+faults:
+  - { node: servera, component: file-mode, with: { path: /srv/status/index.html, mode: "0600" } }
+  - { node: servera, component: selinux-port-missing, with: { port: 8089 } }
+tasks:
+  - id: service
+    title: httpd starts and listens on 8089
+    description: '`httpd` on servera must run, start at boot and listen on TCP port **8089**, with SELinux **enforcing**.'
+    skills: [systemd, logs, selinux]
+    steps:
+      - title: Reproduce the symptom from the client
+        explain: |
+          Start where the user is. On **serverb**, request the page. The exact error already narrows the search:
+          *Connection refused* means the packet reached servera but nothing listens on that port (a firewall that
+          drops would make curl hang until it times out instead).
+        command: curl -m 5 http://servera:8089/
+        expected: "curl: (7) Failed to connect to servera port 8089 after 2 ms: Couldn't connect to server"
+        why: A precise symptom ("refused", not "timed out", not "403") tells you to look at the service before the firewall.
+      - title: Layer 1 - the unit
+        explain: |
+          On **servera**, `systemctl status` shows in a few lines whether the unit is enabled, whether it runs, how its
+          last start ended and its latest log lines. It is always the first command.
+        command: systemctl status httpd --no-pager
+        expected: |
+          × httpd.service - The Apache HTTP Server
+               Loaded: loaded (/usr/lib/systemd/system/httpd.service; enabled; preset: disabled)
+               Active: failed (Result: exit-code) since ...
+          ... httpd[2345]: (13)Permission denied: AH00072: make_sock: could not bind to address [::]:8089
+          ... httpd[2345]: (13)Permission denied: AH00072: make_sock: could not bind to address 0.0.0.0:8089
+          ... httpd[2345]: no listening sockets available, shutting down
+        why: The unit is enabled but failed. Something prevented httpd from opening its port - that is the lead to follow.
+      - title: Layer 2 - the journal of this boot
+        explain: |
+          `journalctl -u UNIT -b` shows every message of this unit since the current boot, in order, including the
+          lines that did not fit into the status output. `-p warning` would hide the informational noise.
+        command: journalctl -u httpd -b --no-pager | tail -n 8
+        expected: |
+          ... systemd[1]: Starting httpd.service - The Apache HTTP Server...
+          ... httpd[2345]: (13)Permission denied: AH00072: make_sock: could not bind to address [::]:8089
+          ... httpd[2345]: no listening sockets available, shutting down
+          ... systemd[1]: httpd.service: Main process exited, code=exited, status=1/FAILURE
+          ... systemd[1]: httpd.service: Failed with result 'exit-code'.
+        why: |
+          httpd starts as root, and root may bind any port as far as Unix permissions go. A *Permission denied* for
+          a root process points at the other access-control layer: SELinux.
+      - title: Layer 3 - is anything listening?
+        explain: '`ss -ltnp` lists listening TCP sockets with the owning process. It confirms what the client saw.'
+        command: ss -ltnp | grep -E ':(80|8089)\b' || echo "nothing listening on 80 or 8089"
+        expected: nothing listening on 80 or 8089
+        why: httpd binds all its Listen ports or none, so even port 80 is closed while 8089 is refused.
+      - title: Layer 4 - prove the SELinux denial
+        explain: |
+          SELinux records each denial as an AVC message in the audit log. `ausearch -m AVC -ts boot` lists the ones
+          since the boot; `-c httpd` narrows them to that command. Read the permission (`name_bind`), the port
+          (`src=8089`) and the target context type.
+        command: ausearch -m AVC -ts boot -c httpd -i | tail -n 4
+        expected: |
+          type=AVC msg=audit(...) : avc:  denied  { name_bind } for  pid=2345 comm=httpd src=8089
+            scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0
+            tclass=tcp_socket permissive=0
+        why: |
+          `httpd_t` may bind only ports whose type is one of the web port types. Port 8089 carries
+          `unreserved_port_t`. This is evidence, not a guess - and it says exactly what to change.
+      - title: Compare with the policy's port list
+        explain: '`semanage port -l` shows every port type. `-C` would list only local customisations - the place where someone removed 8089.'
+        command: semanage port -l | grep -w '^http_port_t'
+        expected: http_port_t                    tcp      80, 81, 443, 488, 8008, 8009, 8443, 9000
+        why: 8089 is not in the list. The configuration asks for a port the policy does not allow httpd to use.
+      - title: Fix the cause persistently
+        explain: |
+          Label the port instead of weakening SELinux. `semanage port -a` writes the rule into the policy store, so
+          it survives reboots. Then restart and enable the service.
+        command: |
+          semanage port -a -t http_port_t -p tcp 8089
+          systemctl restart httpd
+          systemctl enable httpd
+        why: '`setenforce 0` would also make httpd start - and remove protection from every service on the machine. It is a diagnostic at most, never a fix.'
+      - title: Verify this layer
+        command: systemctl is-active httpd; ss -ltnp | grep ':8089'; getenforce
+        expected: |
+          active
+          LISTEN 0  511  *:8089  *:*  users:(("httpd",pid=2401,fd=4),...)
+          Enforcing
+    checks:
+      - { type: service, node: servera, unit: httpd, active: true, enabled: true }
+      - { type: selinux_port, node: servera, port: 8089, setype: http_port_t }
+      - { type: selinux_mode, node: servera, runtime: enforcing, config: enforcing, label: SELinux is still enforcing }
+
+  - id: page
+    title: The status page is served
+    description: '`http://servera:8089/` must return the status page (HTTP 200). Grant no more access than a web page needs.'
+    skills: [permissions, selinux]
+    steps:
+      - title: Test again - the symptom changed
+        explain: 'One fault fixed, test again. `-I` asks only for the headers, enough to see the status code.'
+        command: curl -I http://localhost:8089/
+        expected: HTTP/1.1 403 Forbidden
+        why: 403 means a different layer now. httpd runs and received the request, but refused to serve the file.
+      - title: Read the error log
+        command: tail -n 3 /var/log/httpd/error_log
+        expected: "[core:error] [pid 2402:tid 2440] (13)Permission denied: [client ::1:41622] AH00132: file permissions deny server access: /srv/status/index.html"
+        why: httpd itself names the file and says *file permissions deny server access* - a Unix permission problem.
+      - title: Rule SELinux in or out
+        explain: |
+          A 403 can come from SELinux too. Check for new AVC denials and the file's label. No new AVC and the right
+          type (`httpd_sys_content_t`) mean SELinux is not involved this time.
+        command: ausearch -m AVC -ts recent -c httpd; ls -Z /srv/status/index.html
+        expected: |
+          <no matches>
+          unconfined_u:object_r:httpd_sys_content_t:s0 /srv/status/index.html
+        why: Each layer is checked on evidence. Fixing a label here would change something that is not broken.
+      - title: Check every component of the path
+        explain: |
+          `namei -l` lists the owner and mode of each directory down to the file. httpd workers run as `apache`,
+          which is "others" for a file owned by root.
+        command: namei -l /srv/status/index.html
+        expected: |
+          f: /srv/status/index.html
+          dr-xr-xr-x root root /
+          drwxr-xr-x root root srv
+          drwxr-xr-x root root status
+          -rw------- root root index.html
+        why: The directories are searchable, but the file is readable only by root.
+      - title: Fix with the smallest change
+        explain: 'A web page needs to be readable by others and writable only by its owner: mode 644.'
+        command: chmod 644 /srv/status/index.html
+        why: '`chmod 777` would "work" and let any local user rewrite the page. The minimum is the fix.'
+      - title: Verify
+        command: curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8089/
+        expected: "200"
+    checks:
+      - { type: http, node: servera, url: "http://localhost:8089/", status: 200, body_regex: status board }
+      - { type: mode, node: servera, path: /srv/status/index.html, mode: "644" }
+      - { type: selinux_file_type, node: servera, path: /srv/status/index.html, setype: httpd_sys_content_t }
+
+  - id: verify
+    title: Verify like the user and like the grader
+    description: The page must load from **serverb**, with firewalld running on servera, and everything must survive a reboot.
+    skills: [systemd, selinux]
+    steps:
+      - title: Test from the client
+        explain: The original symptom came from serverb, so the final test does too. It passes through servera's firewall.
+        command: curl http://servera:8089/
+        expected: Operations status board - all systems nominal
+      - title: Check that every change is persistent
+        explain: |
+          Ask each subsystem for its stored configuration, not the running state: the unit's enablement, the local
+          SELinux port rules, the permanent firewall rules and the SELinux configuration file.
+        command: |
+          systemctl is-enabled httpd
+          semanage port -l -C
+          firewall-cmd --permanent --list-ports
+          grep ^SELINUX= /etc/selinux/config
+        expected: |
+          enabled
+          SELinux Port Type              Proto    Port Number
+          http_port_t                    tcp      8089
+          8089/tcp
+          SELINUX=enforcing
+        why: The exam grader reboots before it checks anything. A fix that lives only in memory is not a fix.
+      - title: Reboot and test once more
+        explain: Reboot servera yourself (or use **Check with reboot**), then repeat the test from serverb.
+        command: systemctl reboot
+        verify: curl http://servera:8089/
+    checks:
+      - { type: http, url: "http://servera:8089/", from: serverb, status: 200, body_regex: status board }
+      - { type: firewall_running, node: servera }
+      - { type: firewall_port, node: servera, port: 8089, protocol: tcp }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  # on servera
+  systemctl status httpd                    # could not bind to 8089: Permission denied
+  ausearch -m AVC -ts boot -c httpd         # denied { name_bind } src=8089 unreserved_port_t
+  semanage port -a -t http_port_t -p tcp 8089
+  systemctl restart httpd ; systemctl enable httpd
+  curl -I http://localhost:8089/            # 403
+  tail /var/log/httpd/error_log             # file permissions deny server access
+  namei -l /srv/status/index.html           # -rw------- root root
+  chmod 644 /srv/status/index.html
+  # on serverb
+  curl http://servera:8089/
+  ```
+  The order of checks - unit, journal, socket, SELinux, permissions, firewall, client - finds each fault from
+  evidence. If `semanage port -a` ever answers that the port is *already defined*, the port has another type in
+  the policy: use `semanage port -m -t http_port_t -p tcp PORT` instead.
+tags: [troubleshooting, method, journal, selinux, permissions, httpd]

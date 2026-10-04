@@ -74,6 +74,7 @@ components:
   # ------------------------------------------------------------ faults
   - id: fstab-broken-entry
     kind: fault
+    volatile: true
     title: Broken /etc/fstab entry
     description: >
       Unmounts a file system and corrupts its fstab entry: the UUID gets a wrong character and the type field is

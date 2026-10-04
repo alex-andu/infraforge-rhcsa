@@ -1,0 +1,223 @@
+id: SCRIPT-04
+title: Scripts that worked on my laptop
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 35
+summary: Three small report scripts copied from a colleague's laptop all fail on the server - for three different reasons. Read the error messages, find the line endings, permission and quoting problems, and fix each script so the grader's test runs pass.
+story: |
+  Alex wrote three helpers for the quarterly reports on a laptop, then copied them to **servera** through a Windows
+  file share and went on holiday. The reports live in `/srv/reports` (one of them, `q2 final.txt`, has a space in
+  its name). The team now gets:
+
+  - `report-count /srv/reports` → `cannot execute: required file not found` (older shells say `bad interpreter`), although the file is right there
+  - `report-check /srv/reports/*.txt` → `q2 final.txt: no total`, although that report clearly has a total
+  - `report-title` → `Permission denied`
+
+  Repair the scripts **in place** (same paths, same purpose). The comment at the top of each script describes what
+  it must do.
+objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
+skills: [shell-scripting]
+commands: [bash, file, cat, chmod, sed, ls, test]
+prerequisites: [SCRIPT-01]
+learning:
+  - Recognise CRLF line endings behind a "required file not found" or "bad interpreter" error and remove them
+  - Find word-splitting bugs caused by unquoted variables with bash -x
+  - Read test's "missing ]" error and fix the spacing of a condition
+  - Tell a missing execute bit from a script error
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Reporting server }
+setup:
+  - component: file-content
+    with:
+      path: /srv/reports/q1.txt
+      content: |-
+        Q1 sales report
+        Total: 120
+  - component: file-content
+    with:
+      path: "/srv/reports/q2 final.txt"
+      content: |-
+        Q2 sales report (final)
+        Total: 95
+  - component: file-content
+    with:
+      path: /srv/reports/q3.txt
+      content: |-
+        Q3 sales report
+        (draft - no figures yet)
+  - component: file-content
+    with:
+      path: /usr/local/bin/report-count
+      mode: "0755"
+      content: |-
+        #!/bin/bash
+        # report-count DIR - print how many .txt reports DIR holds, as "N reports in DIR"
+        # exit 2 with a usage message on standard error when DIR is missing
+        dir="$1"
+        if [ -z "$dir" ]; then
+            echo "Usage: report-count DIR" >&2
+            exit 2
+        fi
+        count=$(ls "$dir"/*.txt | wc -l)
+        echo "$count reports in $dir"
+  - component: file-content
+    with:
+      path: /usr/local/bin/report-check
+      mode: "0755"
+      content: |-
+        #!/bin/bash
+        # report-check FILE... - for each report print "FILE: ok" if it has a "Total:" line,
+        # otherwise "FILE: no total"; exit 1 if any report has no total, else 0
+        rc=0
+        for f in "$@"; do
+            if grep -q '^Total:' $f 2>/dev/null; then
+                echo "$f: ok"
+            else
+                echo "$f: no total"
+                rc=1
+            fi
+        done
+        exit $rc
+  - component: file-content
+    with:
+      path: /usr/local/bin/report-title
+      mode: "0755"
+      content: |-
+        #!/bin/bash
+        # report-title FILE - print the title (first line) of one report
+        # exit 2 with a usage message unless exactly one argument is given; exit 1 if FILE does not exist
+        if [ $# -ne 1]; then
+            echo "Usage: report-title FILE" >&2
+            exit 2
+        fi
+        if [ ! -f "$1" ]; then
+            echo "no such report: $1" >&2
+            exit 1
+        fi
+        head -n 1 "$1"
+faults:
+  - component: script-crlf
+    with: { path: /usr/local/bin/report-count }
+  - component: file-mode
+    with: { path: /usr/local/bin/report-title, mode: "0644" }
+tasks:
+  - id: report-count
+    title: report-count runs
+    description: '`report-count /srv/reports` must print `3 reports in /srv/reports` and exit 0; without an argument it must exit 2.'
+    skills: [shell-scripting]
+    hints:
+      - "\"Required file not found\" for a file that clearly exists means the kernel could not find the **interpreter** named in the first line, the shebang - before Bash reads a single line. Look at that line byte by byte."
+      - "`cat -A /usr/local/bin/report-count` shows invisible characters; `file` describes the line endings."
+      - "`^M` before each `$` is a carriage return: the file has Windows (CRLF) line endings, so the interpreter it asks for is `/bin/bash\\r`."
+      - "`sed -i 's/\\r$//' /usr/local/bin/report-count`, then `file` and `report-count /srv/reports` again."
+    checks:
+      - type: script
+        path: /usr/local/bin/report-count
+        label: "report-count counts the reports and validates its argument"
+        runs:
+          - { args: ["/srv/reports"], expect_exit: 0, stdout_equals: "3 reports in /srv/reports" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+      - { type: command, run: "! grep -q $'\\r' /usr/local/bin/report-count", label: "report-count has Unix (LF) line endings" }
+
+  - id: report-check
+    title: report-check handles every file name
+    description: '`report-check` must report `ok` for every report with a `Total:` line - including `q2 final.txt` - and `no total` otherwise, with exit status 0 only when every report has a total.'
+    skills: [shell-scripting]
+    hints:
+      - "The script works for q1.txt but not for the file whose name contains a space. What happens to a value with a space when the shell expands it?"
+      - "Run it under trace: `bash -x /usr/local/bin/report-check '/srv/reports/q2 final.txt'` and look at the arguments grep receives."
+      - "An unquoted `$f` is split into words, so grep searches `/srv/reports/q2` and `final.txt`, two files that do not exist (and 2>/dev/null hides the errors)."
+      - "Quote the variable: `grep -q '^Total:' \"$f\"` (and `exit \"$rc\"` while you are there)."
+    checks:
+      - type: script
+        path: /usr/local/bin/report-check
+        label: "report-check gives the right verdict for every report"
+        runs:
+          - { args: ["/srv/reports/q1.txt", "/srv/reports/q2 final.txt"], expect_exit: 0, stdout_equals: "/srv/reports/q1.txt: ok\n/srv/reports/q2 final.txt: ok" }
+          - { args: ["/srv/reports/q2 final.txt", "/srv/reports/q3.txt"], expect_exit: 1, stdout_equals: "/srv/reports/q2 final.txt: ok\n/srv/reports/q3.txt: no total" }
+
+  - id: report-title
+    title: report-title runs and checks its arguments
+    description: '`report-title FILE` must print the first line of the report. Without exactly one argument it must exit 2 without output; for a file that does not exist it must exit 1 without output.'
+    skills: [shell-scripting]
+    hints:
+      - "\"Permission denied\" when running a script by name is about the file's mode, not its content. Once it runs, test the no-argument case and read every message."
+      - "`ls -l /usr/local/bin/report-title` - is there an x for anyone? After `chmod`, run `report-title; echo $?`."
+      - "`[: missing ']'` means test never saw its closing bracket as a separate word: `1]` is one word."
+      - "`chmod 755 /usr/local/bin/report-title` and change the first test to `if [ \"$#\" -ne 1 ]; then`."
+    checks:
+      - type: script
+        path: /usr/local/bin/report-title
+        label: "report-title prints the title and returns 2 / 1 on errors"
+        runs:
+          - { args: ["/srv/reports/q2 final.txt"], expect_exit: 0, stdout_equals: "Q2 sales report (final)" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+          - { args: ["/srv/reports/q1.txt", "/srv/reports/q3.txt"], expect_exit: 2, stdout_equals: "" }
+          - { args: ["/srv/reports/q9.txt"], expect_exit: 1, stdout_equals: "" }
+      - type: script
+        path: /usr/local/bin/report-title
+        as_user: nobody
+        label: "An unprivileged user can run report-title"
+        runs:
+          - { args: ["/srv/reports/q1.txt"], expect_exit: 0, stdout_equals: "Q1 sales report" }
+diagnosis:
+  symptom: "report-count fails with `cannot execute: required file not found` although it exists, report-check says a report with a total has none, and report-title is refused with `Permission denied`."
+  causes:
+    - Windows (CRLF) line endings, so the shebang names `/bin/bash\r`
+    - A wrong interpreter path in the shebang
+    - An unquoted variable split into several words at a space in a file name
+    - A missing execute bit
+    - "A test whose closing bracket is not a separate word (`[ ... 1]`)"
+  inspect:
+    - { run: "file /usr/local/bin/report-*; cat -A /usr/local/bin/report-count | head -3", look_for: "`with CRLF line terminators` for report-count, and `^M$` at every line end" }
+    - { run: "head -1 /usr/local/bin/report-count | od -c | head -2", look_for: "`\\r \\n` after `/bin/bash` - the path itself is correct" }
+    - { run: "bash -x /usr/local/bin/report-check '/srv/reports/q2 final.txt'", look_for: "`grep -q '^Total:' /srv/reports/q2 final.txt` - two arguments instead of one" }
+    - { run: "ls -l /usr/local/bin/report-title", look_for: "`-rw-r--r--` - no execute bit" }
+    - { run: "bash /usr/local/bin/report-title; echo $?", look_for: "`line 4: [: missing ']'`, then the wrong message and exit 1 instead of 2" }
+  evidence: |
+    `file` reports CRLF line terminators only for report-count; the kernel looks for an interpreter literally called
+    `/bin/bash\r`. Tracing report-check shows `$f` expanded into two words at the space. report-title has mode 644,
+    and once it runs, test reports a missing `]` because `1]` is a single word, so the usage branch never runs.
+  root_cause: |
+    Three classic portability and quoting mistakes: line endings converted by the Windows share, an unquoted variable
+    that only breaks on names with spaces (none existed on the laptop), and an execute bit lost in the copy that
+    also hid a syntax slip in the test.
+  fix: |
+    ```bash
+    sed -i 's/\r$//' /usr/local/bin/report-count
+    sed -i 's/grep -q .^Total:. \$f/grep -q "^Total:" "$f"/' /usr/local/bin/report-check
+    chmod 755 /usr/local/bin/report-title
+    sed -i 's/if \[ \$# -ne 1\]/if [ "$#" -ne 1 ]/' /usr/local/bin/report-title
+    ```
+    Editing the scripts in vim is just as good (`:set ff=unix` and `:wq` also removes CRLF endings).
+  verify: |
+    `report-count /srv/reports` prints `3 reports in /srv/reports`; `report-check /srv/reports/*.txt` prints ok, ok,
+    no total and exits 1; `report-title; echo $?` prints the usage and 2; `report-title '/srv/reports/q2 final.txt'`
+    prints the title.
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  report-count /srv/reports                     # cannot execute: required file not found
+  file /usr/local/bin/report-count              # ... with CRLF line terminators
+  sed -i 's/\r$//' /usr/local/bin/report-count
+  report-count /srv/reports                     # 3 reports in /srv/reports
+
+  bash -x /usr/local/bin/report-check '/srv/reports/q2 final.txt'   # grep sees two file names
+  vim /usr/local/bin/report-check               # grep -q '^Total:' "$f"   and   exit "$rc"
+  report-check /srv/reports/*.txt; echo $?      # ok, ok, no total, 1
+
+  ls -l /usr/local/bin/report-title             # -rw-r--r--
+  chmod 755 /usr/local/bin/report-title
+  report-title; echo $?                         # [: missing ']' ... exit 1
+  vim /usr/local/bin/report-title               # if [ "$#" -ne 1 ]; then
+  report-title; echo $?                         # Usage ... 2
+  ```
+
+  The shebang line is read by the kernel, which takes everything up to the newline - including a carriage return
+  - as the interpreter path. Unquoted `$f` undergoes word splitting, so one file name with a space becomes two
+  arguments; quoting every expansion avoids this whole class of bugs. `[` is a command and `]` must be its last
+  separate argument, so `1]` is an error, and because the error makes the condition false the script silently took
+  the wrong branch.
+tags: [bash, scripting, crlf, quoting, test, chmod, troubleshooting]

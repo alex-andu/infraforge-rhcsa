@@ -1,0 +1,116 @@
+# Service, scheduling and software scenario components. Scripts run as root on the target node with
+# `set -euo pipefail`; every {{param}} is replaced by a validated, shell-quoted value.
+components:
+  - id: unit-masked
+    kind: fault
+    title: systemd unit stopped, disabled and masked
+    description: >
+      Stops and disables a unit, then masks it (a symlink to /dev/null in /etc/systemd/system), as an administrator
+      might do to keep a service "out of the way for good" during an incident and then forget about it. A masked
+      unit cannot be started by hand, at boot or as a dependency until it is unmasked.
+    params:
+      unit: { type: unit, description: "Unit to mask, e.g. chronyd.service" }
+    script: |
+      u={{unit}}
+      systemctl cat "$u" >/dev/null 2>&1 || { echo "unit $u is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      systemctl disable -q --now "$u" 2>/dev/null || true
+      systemctl mask -q "$u"
+    verify: |
+      [ "$(systemctl is-enabled {{unit}} 2>/dev/null || true)" = masked ] && ! systemctl is-active -q {{unit}}
+
+  - id: crontab-entry
+    kind: fault
+    title: User crontab written straight into the spool
+    description: >
+      Installs a crontab for a user by writing /var/spool/cron/USER directly (owner the user, mode 0600), the way a
+      crontab restored by copying files from a backup arrives. Because `crontab` is bypassed, nothing checks the
+      syntax: a line with an invalid field makes cronie ignore the whole file. Can also be used as a setup component
+      for a valid crontab.
+    params:
+      user: { type: name, description: "Owner of the crontab (created if missing)" }
+      content: { type: text, description: "Complete crontab content" }
+    script: |
+      rpm -q cronie >/dev/null || { echo "cronie is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      u={{user}}
+      c={{content}}
+      id "$u" >/dev/null 2>&1 || useradd -m "$u"
+      f="/var/spool/cron/$u"
+      printf '%s\n' "${c%$'\n'}" > "$f"
+      chown "$u:" "$f"
+      chmod 0600 "$f"
+      restorecon -F "$f" 2>/dev/null || true
+      touch /var/spool/cron
+    verify: |
+      u={{user}}
+      c={{content}}
+      [ -f "/var/spool/cron/$u" ] && [ "$(cat "/var/spool/cron/$u")" = "$(printf '%s\n' "${c%$'\n'}")" ]
+
+  - id: repo-file
+    kind: fault
+    title: Repository definition with given values
+    description: >
+      Writes (or replaces) one repository section in a .repo file under /etc/yum.repos.d with exactly the given id,
+      name, baseurl, enabled and gpgcheck values. Used to start a lab from a repository definition with a typo in
+      the baseurl or a repository that was left disabled. Call it once per section; sections with other ids in the
+      same file are kept.
+    params:
+      id: { type: name, description: "Repository id, e.g. lab-baseos" }
+      name: { type: string, description: "Value of name=" }
+      baseurl: { type: string, description: "Value of baseurl=, written verbatim (may be wrong on purpose)" }
+      enabled: { type: bool, default: true }
+      gpgcheck: { type: bool, default: true }
+      gpgkey: { type: string, default: "file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release", description: "Value of gpgkey= (empty to omit)" }
+      file: { type: path, default: /etc/yum.repos.d/lab.repo }
+    script: |
+      f={{file}}; id={{id}}; name={{name}}; url={{baseurl}}; key={{gpgkey}}
+      case "$f" in /etc/yum.repos.d/*.repo) ;; *) echo "file must be /etc/yum.repos.d/NAME.repo" >&2; exit 1 ;; esac
+      if [ {{enabled}} = true ]; then en=1; else en=0; fi
+      if [ {{gpgcheck}} = true ]; then gc=1; else gc=0; fi
+      touch "$f"
+      tmp=$(mktemp)
+      awk -v sec="[$id]" '/^\[/ { skip = ($0 == sec) } !skip' "$f" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$tmp"
+      {
+        if [ -s "$tmp" ]; then cat "$tmp"; echo; fi
+        echo "[$id]"
+        echo "name=$name"
+        echo "baseurl=$url"
+        echo "enabled=$en"
+        echo "gpgcheck=$gc"
+        if [ -n "$key" ]; then echo "gpgkey=$key"; fi
+      } > "$f"
+      rm -f "$tmp"
+      chmod 0644 "$f"
+      restorecon -F "$f" 2>/dev/null || true
+    verify: |
+      f={{file}}; id={{id}}; url={{baseurl}}
+      if [ {{enabled}} = true ]; then en=1; else en=0; fi
+      sec=$(awk -v sec="[$id]" '/^\[/ { on = ($0 == sec) } on' "$f")
+      printf '%s\n' "$sec" | grep -qxF "baseurl=$url" && printf '%s\n' "$sec" | grep -qxF "enabled=$en"
+
+  - id: dnf-exclude
+    kind: fault
+    title: Package exclusion in the DNF main configuration
+    description: >
+      Sets `excludepkgs=` in the [main] section of /etc/dnf/dnf.conf (replacing any exclude line there), with a
+      comment as a security baseline might leave it. Excluded packages are invisible to every repository, so
+      `dnf install` reports that all matches were filtered out by exclude filtering.
+    params:
+      packages: { type: string, description: "Space-separated package globs, e.g. \"kernel* tcpdump*\"" }
+      comment: { type: string, default: "Security baseline: packages below are blocked on servers" }
+      file: { type: path, default: /etc/dnf/dnf.conf }
+    script: |
+      f={{file}}; pk={{packages}}; note={{comment}}
+      [[ $pk =~ ^[A-Za-z0-9_.*?+,\ -]+$ ]] || { echo "packages may only contain package globs" >&2; exit 1; }
+      [[ $note =~ ^[A-Za-z0-9\ .,:\;()_-]+$ ]] || { echo "comment may only contain letters, digits and simple punctuation" >&2; exit 1; }
+      [ -f "$f" ] || { echo "$f not found" >&2; exit 1; }
+      grep -q '^\[main\]' "$f" || { echo "no [main] section in $f" >&2; exit 1; }
+      sed -i -e '/^[[:space:]]*exclude\(pkgs\)\?[[:space:]]*=/d' -e "/^# $note\$/d" "$f"
+      if [ "$(grep '^\[' "$f" | tail -n1)" = "[main]" ]; then
+        printf '# %s\nexcludepkgs=%s\n' "$note" "$pk" >> "$f"
+      else
+        awk -v line="excludepkgs=$pk" -v note="# $note" '{ print } $0 == "[main]" { print note; print line }' "$f" > "$f.new"
+        cat "$f.new" > "$f"; rm -f "$f.new"
+      fi
+    verify: |
+      pk={{packages}}
+      grep -qxF "excludepkgs=$pk" {{file}}

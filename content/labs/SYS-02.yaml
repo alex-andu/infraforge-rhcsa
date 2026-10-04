@@ -1,0 +1,134 @@
+id: SYS-02
+title: Bring the server to its intended state
+version: 1
+mode: independent
+level: intermediate
+minutes: 45
+summary: From a written run book, set the boot target, enable and disable services, end a runaway process, start a job with a given priority, select a tuning profile, schedule a cron job and restore a disabled systemd timer - all persistent across a reboot.
+story: |
+  **servera** is being handed over from the web team to the operations team as a log and reporting host. The run
+  book below describes how it must look. The previous owners left it in whatever state their last experiment
+  produced. The operations account `devops` exists already.
+objectives: [RUN-04, RUN-05, RUN-06, DEPLOY-01, DEPLOY-02, DEPLOY-03]
+skills: [boot, systemd, processes, tuning, scheduling]
+commands: [systemctl, ps, kill, nice, tuned-adm, crontab, journalctl]
+prerequisites: [SYS-01, PROC-01]
+learning:
+  - Translate a run book into systemd, process, tuning and scheduling changes
+  - Tell runtime state (running processes) from boot-time state (enabled units, default target, profiles)
+  - Verify every change and prove it survives a reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Log and reporting host }
+setup:
+  - component: local-users
+    with: { users: devops }
+  - component: default-target
+    with: { target: graphical.target }
+  - component: httpd-site
+    with: { content: Old web team test page, firewall: false }
+  - component: stopped-service
+    with: { unit: rsyslog.service }
+  - component: stopped-service
+    with: { unit: logrotate.timer }
+  - component: background-process
+    with: { name: logscan, source: /usr/bin/sha1sum, arg: /dev/zero, user: devops }
+  - component: background-process
+    with: { name: nightly-report, count: 0 }
+tasks:
+  - id: target
+    title: Text-mode boot
+    description: servera must boot into the **multi-user** (text-mode) target by default.
+    skills: [boot]
+    checks:
+      - { type: default_target, target: multi-user.target }
+
+  - id: services
+    title: The right services
+    description: |
+      - `rsyslog` must be running and start at every boot - this host collects logs.
+      - `httpd` is no longer needed: it must be stopped and must not start at boot. Do not remove the package.
+    skills: [systemd]
+    checks:
+      - { type: service, unit: rsyslog, active: true, enabled: true }
+      - { type: service, unit: httpd, active: false, enabled: false }
+      - { type: package, name: httpd, installed: true, label: "The httpd package is still installed" }
+
+  - id: runaway
+    title: The runaway process
+    description: |
+      One program keeps a CPU core at 100 %. Terminate **every** instance of it. Leave the program file in place
+      (the developers want to debug it) and do not lock or remove its owner's account.
+    skills: [processes]
+    checks:
+      - { type: command, run: "pgrep -x logscan", expect_exit: 1, persistent: false, label: "No logscan process is running" }
+      - { type: path_exists, path: /usr/local/bin/logscan, kind: file, label: "The program file was left in place" }
+      - { type: user_exists, user: devops }
+
+  - id: report-job
+    title: Start the reporting job politely
+    description: |
+      Start `/usr/local/bin/nightly-report 86400` **as the user `devops`** with a **niceness of 12**. It must keep
+      running in the background after you log out or close the terminal.
+    skills: [processes]
+    checks:
+      - { type: command, run: "ps -o ni=,user= -C nightly-report", stdout_regex: "^\\s*12\\s+devops\\s*$", persistent: false, label: "nightly-report runs as devops with niceness 12" }
+
+  - id: tuning
+    title: Tuning profile
+    description: |
+      The host does batch reporting, so it must use the tuned profile `throughput-performance`, now and after every
+      reboot.
+    skills: [tuning]
+    checks:
+      - { type: tuned_profile, profile: throughput-performance }
+      - { type: service, unit: tuned, active: true, enabled: true }
+
+  - id: cron
+    title: Heartbeat for devops
+    description: |
+      As the user `devops`, schedule `/usr/bin/touch /home/devops/heartbeat` to run **every 20 minutes from 08:00 to
+      17:40, Monday to Friday** (first run 08:00, last run 17:40).
+    skills: [scheduling]
+    checks:
+      - { type: cron, user: devops, pattern: "^(\\*/20|0,20,40|0-59/20)\\s+8-17\\s+\\*\\s+\\*\\s+(1-5|[Mm]on-[Ff]ri)\\s+/usr/bin/touch\\s+/home/devops/heartbeat\\s*$" }
+      - { type: service, unit: crond, active: true, enabled: true }
+
+  - id: logrotate
+    title: Log rotation is back
+    description: |
+      On this release, log rotation is triggered by a systemd timer that ships with the `logrotate` package. Someone
+      switched it off. It must be active now and enabled at boot again; do not replace it with a cron job.
+    skills: [scheduling, systemd]
+    checks:
+      - { type: timer, unit: logrotate.timer, active: true, enabled: true }
+grading: { reboot: true, pass_score: 80 }
+solution: |
+  ```bash
+  systemctl set-default multi-user.target
+
+  systemctl enable --now rsyslog
+  systemctl disable --now httpd
+
+  ps -eo pid,user,%cpu,comm --sort=-%cpu | head -3     # logscan, owned by devops
+  pkill -x logscan ; pgrep -x logscan || echo gone
+
+  nohup runuser -u devops -- nice -n 12 /usr/local/bin/nightly-report 86400 >/dev/null 2>&1 &
+  # or: su - devops -c 'nohup nice -n 12 /usr/local/bin/nightly-report 86400 >/dev/null 2>&1 &'
+  ps -o pid,ni,user,args -C nightly-report
+
+  systemctl enable --now tuned
+  tuned-adm profile throughput-performance ; tuned-adm active
+
+  crontab -u devops -e       # */20 8-17 * * 1-5 /usr/bin/touch /home/devops/heartbeat
+  crontab -u devops -l
+
+  systemctl list-timers --all | grep logrotate
+  systemctl enable --now logrotate.timer
+  ```
+  - `8-17` in the hour field with `*/20` in the minute field gives 08:00, 08:20, ... 17:40 - exactly the window.
+  - The reporting job and the killed process are runtime state: the grader checks them before the reboot only. Every
+    other requirement must survive the reboot.
+  - `disable --now` both stops a service and removes it from boot; masking is not needed and would block the web
+    team from starting it by hand later.
+tags: [systemd, targets, processes, nice, tuned, cron, timers]

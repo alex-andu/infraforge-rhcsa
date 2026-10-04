@@ -8,7 +8,7 @@ summary: Create, list and extract tar archives with gzip, bzip2 and xz compressi
 objectives: [TOOLS-06]
 skills: [archives]
 commands: [tar, gzip, bzip2, xz]
-labs: [TOOL-03]
+labs: [TOOL-03, TOOL-04, TOOL-05]
 terms: [tarball, compression, extended-attributes]
 related: [files-and-links, text-processing]
 sources:
@@ -230,6 +230,12 @@ fix: "Use the exact name from tar -t (e.g. ssh/sshd_config), or --wildcards '*ss
 Create compressed backups in the requested formats and restore files from an archive.
 
 ::lab[TOOL-03]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[TOOL-04]
+
+::lab[TOOL-05]
 
 ## Quiz
 

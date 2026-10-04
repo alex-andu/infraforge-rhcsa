@@ -1,0 +1,103 @@
+id: SW-04
+title: Software for the build server
+version: 1
+mode: independent
+level: intermediate
+minutes: 30
+summary: Configure the lab mirror with signature checking, install and remove packages, side-load a package from a downloaded RPM file, and find which package provides a command that is not installed.
+story: |
+  **servera** becomes a build and diagnostics host. It has no repositories configured. The lab mirror serves BaseOS
+  at `{{lab.baseos_url}}` and AppStream at `{{lab.appstream_url}}`; release packages are signed with the key in
+  `/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release`.
+objectives: [SW-01, SW-02, DEPLOY-05]
+skills: [dnf]
+commands: [dnf, rpm]
+prerequisites: [SW-03]
+learning:
+  - Configure repositories from a written requirement
+  - Install and remove packages and check the result in the RPM database
+  - Keep a downloaded package file and install from the local file system with dependency resolution
+  - Find the package that provides a file before it is installed
+requires: [repo]
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Build and diagnostics host }
+tasks:
+  - id: repos
+    title: Repository access
+    description: |
+      Configure servera to use the BaseOS and AppStream repositories of the lab mirror. Both must be enabled, with GPG
+      signature checking on.
+    skills: [dnf]
+    checks:
+      - { type: repo, baseurl: "{{lab.baseos_url}}", enabled: true, gpgcheck: true }
+      - { type: repo, baseurl: "{{lab.appstream_url}}", enabled: true, gpgcheck: true }
+      - { type: command, run: "dnf -q makecache", label: "dnf reads the metadata of every enabled repository without errors" }
+
+  - id: install
+    title: Install the tools
+    description: Install the packages `tmux` and `strace`.
+    skills: [dnf]
+    checks:
+      - { type: package, name: tmux, installed: true }
+      - { type: package, name: strace, installed: true }
+
+  - id: remove
+    title: No web server here
+    description: This host must not serve web pages. Remove the `httpd` package.
+    skills: [dnf]
+    checks:
+      - { type: package, name: httpd, installed: false }
+
+  - id: local-rpm
+    title: Install nmap from a kept package file
+    description: |
+      The security team wants the exact package file that was installed. Download the `nmap` package file into the
+      directory `/root/packages` **without installing it**, then install nmap **from that file**.
+    skills: [dnf]
+    checks:
+      - { type: command, run: "ls /root/packages/nmap-[0-9]*.rpm", label: "The nmap RPM file is in /root/packages" }
+      - { type: package, name: nmap, installed: true }
+      - { type: command, run: "dnf -q repoquery --installed --qf '%{from_repo}\\n' nmap", stdout_regex: "commandline", label: "nmap was installed from the local file (@commandline)" }
+
+  - id: provides
+    title: Which package provides dig?
+    description: |
+      A colleague needs the `/usr/bin/dig` command, which is not installed. Write the **name** of the package that
+      provides that file (only the name, without version or architecture - for example `coreutils`) into
+      `/root/dig-package.txt`. You do not have to install it.
+    skills: [dnf]
+    checks:
+      - { type: command, run: "want=$(dnf -q repoquery --qf '%{name}\\n' --whatprovides /usr/bin/dig 2>/dev/null | sort -u | head -n1); have=$(tr -d '[:space:]' < /root/dig-package.txt); [ -n \"$want\" ] && [ \"$have\" = \"$want\" ]", label: "/root/dig-package.txt names the package that provides /usr/bin/dig" }
+grading: { reboot: false, pass_score: 80 }
+solution: |
+  ```bash
+  cat > /etc/yum.repos.d/mirror.repo <<'EOF'
+  [mirror-baseos]
+  name=Mirror BaseOS
+  baseurl={{lab.baseos_url}}
+  enabled=1
+  gpgcheck=1
+  gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+
+  [mirror-appstream]
+  name=Mirror AppStream
+  baseurl={{lab.appstream_url}}
+  enabled=1
+  gpgcheck=1
+  gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+  EOF
+  dnf repolist
+  dnf install -y tmux strace
+  dnf remove -y httpd
+  dnf download --destdir /root/packages nmap
+  dnf install -y /root/packages/nmap-*.rpm
+  dnf provides /usr/bin/dig            # bind-utils-...
+  echo bind-utils > /root/dig-package.txt
+  rpm -q tmux strace nmap httpd
+  ```
+  `dnf install ./file.rpm` (or an absolute path) installs from the local file system and still resolves
+  dependencies from the enabled repositories; `rpm -i` would not. `dnf info nmap` then shows
+  `From repo : @commandline`. `dnf provides` searches the repository metadata, so it also finds files of packages
+  that are not installed - `rpm -qf` only knows installed ones.
+tags: [dnf, rpm, repositories, local-rpm, provides]

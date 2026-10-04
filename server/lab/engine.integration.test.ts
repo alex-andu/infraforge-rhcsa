@@ -72,6 +72,7 @@ components:
     verify: test -f {{path}}
   - id: it-fault
     kind: fault
+    volatile: true
     title: create a broken marker
     description: test
     params: { path: { type: path } }
@@ -140,7 +141,8 @@ describe.runIf(RUN)('lab engine lifecycle (local sshd)', () => {
     instanceId = await engine.createLab(1, env);
     const inst = await until(() => { const i = engine.instance(instanceId)!; if (i.state === 'error') throw new Error(i.error!); return i.state === 'ready' && i; });
     expect(inst.has_snapshot).toBe(1);
-    expect(pve.calls).toEqual(expect.arrayContaining(['clone 9000->9100', 'config 9100', 'start 9100', 'snapshot 9100']));
+    // it-fault is volatile, so the Reset baseline includes memory.
+    expect(pve.calls).toEqual(expect.arrayContaining(['clone 9000->9100', 'config 9100', 'start 9100', 'snapshot 9100 vmstate']));
     const node = engine.nodes(instanceId)[0];
     expect(node.ip).toBe('127.0.0.10');
     expect(fs.readFileSync('/tmp/ifr-it/seed.txt', 'utf8')).toBe('seeded by servera\n');

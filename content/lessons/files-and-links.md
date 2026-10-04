@@ -8,7 +8,7 @@ summary: Create, copy, move and delete files and directories precisely - preserv
 objectives: [TOOLS-08, TOOLS-09, TOOLS-07]
 skills: [files]
 commands: [mkdir, touch, cp, mv, rm, ln, ls, stat, find]
-labs: [TOOL-01]
+labs: [TOOL-01, TOOL-05, TOOL-04]
 terms: [inode, hard-link, symbolic-link, dangling-link, link-count, glob]
 related: [shell-basics, permissions, text-processing]
 sources:
@@ -245,6 +245,12 @@ fix: "Use a symbolic link (ln -s /data/file /home/user/file) or place the hard l
 Organise project files, create both kinds of links and repair a dangling one.
 
 ::lab[TOOL-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[TOOL-05]
+
+::lab[TOOL-04]
 
 ## Quiz
 

@@ -1,0 +1,361 @@
+id: EXAM-01
+title: "Anatomy of an exam-style assignment"
+version: 1
+mode: guided
+level: intermediate
+minutes: 45
+summary: Work through a small five-task assignment the way the exam rewards - read everything and order it, look up syntax in the local documentation, make every change persistent, verify it with a state-reading command, check /etc/fstab before rebooting, then reboot once yourself and verify again.
+story: |
+  You have **servera** and a short task sheet. This is how it arrived, in this order:
+
+  1. SELinux must allow the web server to open outgoing network connections (it will proxy requests to an
+     application back end). The setting must survive a reboot.
+  2. The user `lucia` must record the size of `/srv/reports` every **Sunday at 03:30**, by appending the output of
+     `du -sh /srv/reports` to `/home/lucia/reports-size.log`.
+  3. Port **8089/tcp** must be open in the default firewall zone, now and after a reboot.
+  4. Create a **600 MiB** partition on `{{servera.disk1}}` with an **XFS** file system and mount it at
+     `/srv/reports` at every boot, **by UUID**. The root of that file system belongs to the group `auditors` with
+     mode **2770**, and it holds a copy of `/root/handover/q3-summary.txt`.
+  5. Create the group `auditors` (GID **2900**) and the user `lucia` (UID **2150**) with `auditors` as a
+     supplementary group.
+
+  The grader reboots servera before it checks anything. The commands are the easy part; this lab is about the
+  method around them: plan the order, find syntax without the internet, use the persistent form of every change,
+  prove each task with a command that reads the state, and reboot once yourself while there is still time to fix
+  what the reboot reveals.
+objectives: [USERS-01, USERS-03, STOR-01, STOR-05, FS-01, TOOLS-10, NET-04, SEC-01, SEC-08, DEPLOY-01, TOOLS-11, RUN-01]
+skills: [users, groups, partitions, filesystems, fstab, permissions, firewalld, selinux, scheduling, documentation, boot]
+commands: [useradd, groupadd, id, getent, lsblk, parted, mkfs, blkid, findmnt, mount, chown, chmod, firewall-cmd, getsebool, setsebool, semanage, crontab, man, systemctl]
+prerequisites: [USR-01, STG-01, FW-01, SEL-01, SCHED-01]
+learning:
+  - Read a whole task sheet first and order it by dependencies and risk
+  - Find exact syntax in man pages and files on the system instead of guessing
+  - Choose the persistent form of each change and prove it with a state-reading command
+  - Validate /etc/fstab before a reboot, reboot once yourself and re-verify every task
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Exam-style server }
+setup:
+  - component: file-content
+    with: { path: /root/handover/q3-summary.txt, content: "Q3 audit summary: 14 findings closed, 2 still open (handover from the previous auditor)" }
+tasks:
+  - id: plan-account
+    title: Plan the order, then create the account (sheet task 5)
+    description: |
+      Before typing anything, read the whole sheet and decide the order. Then do task 5: the group **`auditors`**
+      with GID **2900** and the user **`lucia`** with UID **2150**, a supplementary member of `auditors`.
+    skills: [users, groups]
+    steps:
+      - title: Read every task and mark dependencies and risk
+        explain: |
+          Go through the sheet once with a pen, before the first command:
+
+          - **Dependencies.** Task 2 (lucia's crontab) needs the user from task 5. Task 4 (group `auditors` on
+            `/srv/reports`) needs the group from task 5. Tasks 1 and 3 depend on nothing.
+          - **Risk.** Task 4 adds a line to `/etc/fstab`: a mistake there can stop the next boot in emergency mode.
+            Do it early, carefully, and verify it before you move on, so that a problem shows up while you have time.
+          - **Exact values.** GID 2900, UID 2150, 600 MiB, 2770, 8089/tcp, 03:30 on Sunday: copy them, do not retype
+            them from memory.
+
+          A good order here: **5 → 4 → 3 → 1 → 2**, then a final verification pass with one reboot.
+        command: hostname
+        expected: "{{servera.hostname}}"
+        why: Checking which machine you are on costs one second; doing a task on the wrong host costs the task. Real assignments often name several hosts.
+      - title: Look up the options instead of guessing
+        explain: |
+          `--help` is the fastest reminder of a command's options; the man page has the details. Both are on the
+          system, without network access.
+        command: useradd --help | grep -E -- '-u, |-G, '
+        expected: |
+          -G, --groups GROUPS           list of supplementary groups of the new account
+          -u, --uid UID                 user ID of the new account
+      - title: Create the group, then the user
+        explain: '`-g` fixes the GID, `-u` the UID, `-G` adds supplementary groups. The group must exist before useradd can add lucia to it.'
+        command: groupadd -g 2900 auditors && useradd -u 2150 -G auditors lucia
+      - title: Verify with a command that reads the state
+        explain: Prove the task with what the system reports, not with what you remember typing.
+        command: id lucia ; getent group auditors
+        expected: |
+          uid=2150(lucia) gid=2150(lucia) groups=2150(lucia),2900(auditors)
+          auditors:x:2900:lucia
+        why: Account changes are written to /etc/passwd and /etc/group, so they persist by nature - but a wrong UID or a missing group is still a lost task. Verify every task, even the "safe" ones.
+    checks:
+      - { type: group_exists, group: auditors, gid: 2900 }
+      - { type: user_exists, user: lucia, uid: 2150 }
+      - { type: group_member, user: lucia, group: auditors }
+
+  - id: reports-storage
+    title: A persistent file system for /srv/reports (sheet task 4)
+    description: |
+      Create a **600 MiB** partition on `{{servera.disk1}}` with an **XFS** file system, mounted at
+      **`/srv/reports`** now and at every boot, referred to **by UUID** in `/etc/fstab`. The root of the mounted
+      file system must belong to `root` and the group **`auditors`** with mode **2770**, and must contain a copy of
+      `/root/handover/q3-summary.txt`.
+    skills: [partitions, filesystems, fstab, permissions]
+    steps:
+      - title: Look at the disk before you write to it
+        explain: Confirm the disk is the empty one the task names. Writing a partition table to the wrong disk is the one storage mistake you cannot undo.
+        command: lsblk {{servera.disk1}}
+        expected: |
+          NAME MAJ:MIN RM SIZE RO TYPE MOUNTPOINTS
+          sdb    8:16   0   5G  0 disk
+        why: No partitions and no mount points - safe to use.
+      - title: Create a GPT label and the partition
+        explain: |
+          `parted -s` runs without questions. On GPT, `mkpart` takes a partition name, an optional file system type
+          hint and the start and end. Starting at 1 MiB keeps the partition aligned; 1 + 600 = 601 MiB.
+        command: parted -s {{servera.disk1}} mklabel gpt mkpart reports xfs 1MiB 601MiB && parted {{servera.disk1}} print
+        expected: |
+          Number  Start   End    Size   File system  Name     Flags
+           1      1049kB  630MB  629MB               reports
+        why: parted shows decimal units by default (629 MB = 600 MiB). `parted {{servera.disk1}} unit MiB print` shows binary units.
+      - title: Create the XFS file system
+        explain: '`udevadm settle` waits until the kernel has created the device node for the new partition.'
+        command: udevadm settle ; mkfs.xfs {{servera.disk1}}1
+      - title: Check the fstab format in the manual
+        explain: |
+          `man 5 fstab` (section 5 = file formats) describes the six fields: what to mount, where, which type,
+          options, dump and the fsck order. Section 5 is the right place whenever you edit a configuration file and
+          are unsure of its layout.
+        command: man 5 fstab
+        expected: |
+          The first field (fs_spec) ... LABEL=<label> or UUID=<uuid> may be given instead of a device name.
+          The second field (fs_file) ... The third field (fs_vfstype) ... The fourth field (fs_mntops) ...
+      - title: Copy the UUID into /etc/fstab, never retype it
+        explain: |
+          Read the UUID with `blkid` and let the shell put it into the line, so that no typo can creep in. The
+          mount point directory must exist.
+        command: |
+          mkdir -p /srv/reports
+          echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /srv/reports xfs defaults 0 0" >> /etc/fstab
+          tail -n1 /etc/fstab
+        expected: UUID=3c0d9e5a-... /srv/reports xfs defaults 0 0
+        why: A device name like {{servera.disk1}}1 can change between boots when disks are added or discovered in a different order; a UUID belongs to the file system itself.
+      - title: Validate /etc/fstab before you trust it
+        explain: |
+          `findmnt --verify` parses every line and checks that sources exist and types match. `mount -a` then
+          mounts everything listed that is not mounted yet - the same thing the boot will do. If either complains,
+          fix it now.
+        command: systemctl daemon-reload ; findmnt --verify ; mount -a ; findmnt /srv/reports
+        expected: |
+          Success, no errors or warnings detected
+          TARGET       SOURCE    FSTYPE OPTIONS
+          /srv/reports /dev/sdb1 xfs    rw,relatime,seclabel,attr2,inode64,...
+        why: This is the single most valuable habit of the exam. A broken fstab line costs nothing now and can cost every task after the grader's reboot.
+      - title: Set ownership and mode after mounting, then copy the file
+        explain: |
+          Ownership and mode set on the empty directory before mounting would be hidden by the root directory of
+          the new file system. Set them on the mounted file system. The `2` in 2770 is the setgid bit: new files
+          inherit the group `auditors`.
+        command: |
+          chown root:auditors /srv/reports ; chmod 2770 /srv/reports
+          cp /root/handover/q3-summary.txt /srv/reports/
+          ls -ld /srv/reports ; ls -l /srv/reports
+        expected: |
+          drwxrws---. 2 root auditors ... /srv/reports
+          -rw-r--r--. 1 root auditors ... q3-summary.txt
+        why: Task 4 depended on the group from task 5 - this is why the order mattered.
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 1, min_mib: 570, max_mib: 640 }
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: xfs }
+      - { type: mount, mountpoint: /srv/reports, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: fstab, mountpoint: /srv/reports, by: uuid, fstype: xfs }
+      - { type: fstab_valid }
+      - { type: owner, path: /srv/reports, user: root, group: auditors }
+      - { type: mode, path: /srv/reports, mode: "2770" }
+      - { type: file_contains, path: /srv/reports/q3-summary.txt, pattern: "Q3 audit summary: 14 findings closed", fixed: true, label: The handover file is on the mounted file system }
+
+  - id: firewall-port
+    title: Open 8089/tcp permanently (sheet task 3)
+    description: Port **8089/tcp** must be allowed in the **default** firewall zone, in the running configuration and in the permanent one. firewalld must keep running.
+    skills: [firewalld]
+    steps:
+      - title: Find the zone the task means
+        explain: '"The default zone" is a fact you can read, not assume.'
+        command: firewall-cmd --get-default-zone
+        expected: public
+      - title: Look up the option
+        explain: '`firewall-cmd --help` lists every option; grep narrows it down. `man firewall-cmd` has the full description.'
+        command: firewall-cmd --help | grep -- '--add-port'
+        expected: '  --add-port=<portid>[-<portid>]/<protocol> [--timeout=<timeval>]'
+      - title: Change the permanent configuration, then load it
+        explain: |
+          `--permanent` writes the zone file in /etc/firewalld/zones; `--reload` makes the running firewall match
+          it. Without `--permanent` the rule would work now and disappear at the next reload or reboot.
+        command: firewall-cmd --permanent --add-port=8089/tcp ; firewall-cmd --reload
+        expected: |
+          success
+          success
+      - title: Verify both configurations
+        explain: The plain command reads the running firewall, `--permanent` reads what the next boot will load. Only both together prove the task.
+        command: firewall-cmd --list-ports ; firewall-cmd --permanent --list-ports
+        expected: |
+          8089/tcp
+          8089/tcp
+        why: '`firewall-cmd --runtime-to-permanent` is the other correct route: test at runtime first, then save everything that works.'
+    checks:
+      - { type: firewall_port, port: 8089, protocol: tcp }
+      - { type: firewall_running }
+
+  - id: selinux-boolean
+    title: Let httpd connect to the network, persistently (sheet task 1)
+    description: The SELinux boolean that allows the web server to open outgoing network connections, **`httpd_can_network_connect`**, must be **on**, now and after a reboot. SELinux stays enforcing.
+    skills: [selinux, documentation]
+    steps:
+      - title: Find the boolean by name
+        explain: |
+          The task describes what httpd should be allowed to do. `getsebool -a` lists every boolean; grep for the
+          service and the idea. `semanage boolean -l` adds a one-line description of each.
+        command: getsebool -a | grep httpd_can_network
+        expected: |
+          httpd_can_network_connect --> off
+          httpd_can_network_connect_cobbler --> off
+          httpd_can_network_connect_db --> off
+          httpd_can_network_memcache --> off
+          httpd_can_network_relay --> off
+      - title: Check the persistent syntax in the manual
+        explain: |
+          `man -k boolean` finds the pages; `man semanage-boolean` ends with an EXAMPLE section, and
+          `man setsebool` explains `-P`. Both `setsebool -P` and `semanage boolean -m --on` write the value to the
+          policy, so it is loaded at every boot.
+        command: man -k boolean
+        expected: |
+          booleans (8)         - Policy booleans enable runtime customization of SELinux policy
+          getsebool (8)        - get SELinux boolean value(s)
+          semanage-boolean (8) - SELinux Policy Management boolean tool
+          setsebool (8)        - set SELinux boolean value
+        why: If `man -k` finds nothing, the index is missing - `mandb` rebuilds it.
+      - title: Set it persistently
+        explain: '`-P` makes the change persistent; it takes a few seconds because the policy is rebuilt.'
+        command: setsebool -P httpd_can_network_connect on
+      - title: Read the current and the boot-time value
+        explain: |
+          `getsebool` shows only the **current** value. `semanage boolean -l` shows `(current , default)`, where
+          default is the value loaded at boot. Both must say `on`.
+        command: getsebool httpd_can_network_connect ; semanage boolean -l | grep '^httpd_can_network_connect '
+        expected: |
+          httpd_can_network_connect --> on
+          httpd_can_network_connect      (on   ,   on)  Allow httpd to can network connect
+        why: '`(on , off)` would mean "on until the next reboot" - the classic runtime-only mistake.'
+    checks:
+      - { type: selinux_boolean, name: httpd_can_network_connect, value: true }
+
+  - id: lucia-cron
+    title: A weekly job for lucia (sheet task 2)
+    description: |
+      As the user **`lucia`**, schedule a cron job that runs every **Sunday at 03:30** and appends the output of
+      **`du -sh /srv/reports`** to **`/home/lucia/reports-size.log`**.
+    skills: [scheduling, documentation]
+    steps:
+      - title: Read the field order from a file on the system
+        explain: |
+          `/etc/crontab` carries a diagram of the five time fields in its comments - a quick reference that is
+          always there. `man 5 crontab` has the full syntax (ranges, lists, steps, names of days).
+        command: grep -A7 'Example of job definition' /etc/crontab
+        expected: |
+          # Example of job definition:
+          # .---------------- minute (0 - 59)
+          # |  .------------- hour (0 - 23)
+          # |  |  .---------- day of month (1 - 31)
+          # |  |  |  .------- month (1 - 12) OR jan,feb,mar,apr ...
+          # |  |  |  |  .---- day of week (0 - 6) (Sunday=0 or 7) OR sun,mon,tue,wed,thu,fri,sat
+          # |  |  |  |  |
+          # *  *  *  *  * user-name  command to be executed
+        why: The user-name column exists only in /etc/crontab and /etc/cron.d files. A user's own crontab has five time fields and then the command.
+      - title: Edit lucia's crontab
+        explain: |
+          `crontab -e -u lucia` opens lucia's crontab in the editor and checks the syntax when you save. Add one
+          line: minute 30, hour 3, any day of month, any month, day of week 0 (Sunday).
+        command: crontab -e -u lucia
+        expected: 30 3 * * 0 du -sh /srv/reports >> /home/lucia/reports-size.log
+      - title: Verify the job and the daemon that runs it
+        explain: A crontab is stored in /var/spool/cron, so it persists - but it only runs if crond starts at boot.
+        command: crontab -l -u lucia ; systemctl is-enabled crond ; systemctl is-active crond
+        expected: |
+          30 3 * * 0 du -sh /srv/reports >> /home/lucia/reports-size.log
+          enabled
+          active
+    checks:
+      - { type: cron, user: lucia, pattern: "^\\s*30\\s+0?3\\s+\\*\\s+\\*\\s+(0|7|[Ss]un)\\s+.*du\\s+-(sh|hs)\\s+/srv/reports/?\\s*>>\\s*/home/lucia/reports-size\\.log" }
+      - { type: service, unit: crond, active: true, enabled: true }
+
+  - id: final-pass
+    title: Final verification pass and one reboot
+    description: |
+      Nothing you did may have weakened the system: `/etc/fstab` is valid, SELinux is enforcing (now and in its
+      configuration) and firewalld is running. Reboot servera once yourself and verify every task again before you
+      ask for grading.
+    skills: [boot, fstab]
+    steps:
+      - title: Check the boot path before rebooting
+        explain: '`findmnt --verify` catches a bad fstab line; `systemctl --failed` shows units that are already broken.'
+        command: findmnt --verify ; systemctl --failed
+        expected: |
+          Success, no errors or warnings detected
+            UNIT LOAD ACTIVE SUB DESCRIPTION
+          0 loaded units listed.
+      - title: Re-run every verification command in one go
+        explain: Re-read each task on the sheet and run its state-reading command. Keep this list - you will run it again after the reboot.
+        command: |
+          id lucia ; findmnt /srv/reports ; ls -ld /srv/reports
+          firewall-cmd --permanent --list-ports ; semanage boolean -l | grep '^httpd_can_network_connect '
+          crontab -l -u lucia ; getenforce
+      - title: Reboot cleanly
+        explain: '`systemctl reboot` shuts services down in order. Reconnect to the terminal once servera is back (about a minute).'
+        command: systemctl reboot
+        why: Rebooting yourself turns the grader's reboot into a formality. Anything runtime-only shows up now, while you can still fix it.
+      - title: Verify again after the reboot
+        explain: The same list as before, plus the data file. Every line must look exactly as it did before the reboot.
+        command: |
+          findmnt /srv/reports ; cat /srv/reports/q3-summary.txt
+          firewall-cmd --list-ports ; getsebool httpd_can_network_connect ; crontab -l -u lucia ; id lucia
+        expected: |
+          /srv/reports /dev/sdb1 xfs rw,relatime,seclabel,...
+          Q3 audit summary: 14 findings closed, 2 still open (handover from the previous auditor)
+          8089/tcp
+          httpd_can_network_connect --> on
+    checks:
+      - { type: fstab_valid }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+      - { type: firewall_running }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  Order: task 5 (accounts) first because tasks 2 and 4 need them, then the risky storage task, then the
+  independent firewall and SELinux tasks, the cron job, and a final pass with a reboot.
+  ```bash
+  # 5 - accounts
+  groupadd -g 2900 auditors
+  useradd -u 2150 -G auditors lucia
+  id lucia
+
+  # 4 - storage (verify before trusting the next boot)
+  lsblk {{servera.disk1}}
+  parted -s {{servera.disk1}} mklabel gpt mkpart reports xfs 1MiB 601MiB
+  udevadm settle ; mkfs.xfs {{servera.disk1}}1
+  mkdir -p /srv/reports
+  echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /srv/reports xfs defaults 0 0" >> /etc/fstab
+  systemctl daemon-reload ; findmnt --verify ; mount -a
+  chown root:auditors /srv/reports ; chmod 2770 /srv/reports       # after mounting
+  cp /root/handover/q3-summary.txt /srv/reports/
+
+  # 3 - firewall
+  firewall-cmd --permanent --add-port=8089/tcp ; firewall-cmd --reload
+  firewall-cmd --permanent --list-ports
+
+  # 1 - SELinux boolean
+  setsebool -P httpd_can_network_connect on
+  semanage boolean -l | grep '^httpd_can_network_connect '        # (on , on)
+
+  # 2 - cron
+  crontab -e -u lucia     # 30 3 * * 0 du -sh /srv/reports >> /home/lucia/reports-size.log
+
+  # final pass
+  findmnt --verify ; systemctl --failed
+  systemctl reboot        # then run every verification again
+  ```
+  Each task has a runtime-only trap: `mount` without an fstab line, `firewall-cmd --add-port` without
+  `--permanent`, `setsebool` without `-P`. The commands that expose them are the ones that read the persistent
+  state: `findmnt --verify` and `cat /etc/fstab`, `firewall-cmd --permanent --list-ports`, and the second value
+  of `semanage boolean -l`. Setting ownership on `/srv/reports` before mounting has no visible effect, because the
+  root directory of the new file system hides the directory underneath.
+tags: [exam-style, method, persistence, documentation, reboot]

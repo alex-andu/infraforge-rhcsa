@@ -13,8 +13,8 @@ allows that.
 | List its own VMs, find orphans | `GET /cluster/resources?type=vm` | `VM.Audit` on the pool |
 | Clone the template | `POST /nodes/{node}/qemu/{template}/clone` (with `pool`) | `VM.Clone` on the template, `VM.Allocate` on the pool, `Datastore.AllocateSpace` on the storage |
 | CPU, memory, extra disks, NICs, cloud-init, tags | `POST /nodes/{node}/qemu/{vmid}/config` | `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Disk`, `VM.Config.Network`, `VM.Config.Cloudinit`, `VM.Config.Options`, `VM.Config.HWType` (serial port); `SDN.Use` on the bridge (Proxmox VE 8+) |
-| Start, stop, shutdown, reboot | `POST …/status/*` | `VM.PowerMgmt` |
-| Baseline snapshot, reset | `POST …/snapshot`, `…/rollback` | `VM.Snapshot`, `VM.Snapshot.Rollback` |
+| Start, stop, shutdown, reboot, reset (the learner's "forced restart" on the serial console) | `POST …/status/*` | `VM.PowerMgmt` |
+| Baseline snapshot, reset | `POST …/snapshot`, `…/rollback` | `VM.Snapshot`, `VM.Snapshot.Rollback` (labs whose scenario lives in memory, such as runtime-only changes, take the snapshot with RAM: plan storage for the VM's memory size per such lab) |
 | Fallback channel when SSH is broken by the learner | `POST …/agent/exec`, `GET …/agent/exec-status`, `agent/ping`, `agent/network-get-interfaces` | Proxmox VE 9: `VM.GuestAgent.Audit` and `VM.GuestAgent.Unrestricted`; Proxmox VE 8: `VM.Monitor` |
 | Destroy | `DELETE /nodes/{node}/qemu/{vmid}?purge=1` | `VM.Allocate` |
 | Task progress | `GET /nodes/{node}/tasks/{upid}/status` and `/log` | none beyond owning the task |

@@ -1,0 +1,132 @@
+id: NET-03
+title: The second interface does not come back
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 40
+summary: A replication interface stays down after maintenance, carries the wrong prefix once it is up, and its application name resolves to an old address. Find each cause in NetworkManager and the resolver and fix it persistently.
+story: |
+  servera replicates its data to serverb over a dedicated interface, **{{servera.nic2}}**, profile **`repl-net`**,
+  address **{{servera.spare_ip2}}/{{lab.prefix}}**. The replication agent on servera binds to the name
+  **`replica-link`**, which must point at that address.
+
+  Last night a colleague "tidied up" the network configuration during a maintenance window. Since then serverb cannot
+  reach {{servera.spare_ip2}} and the agent refuses to start. The colleague swears the interface "was working when I
+  left". The management interface {{servera.nic1}} is fine - and must stay untouched.
+objectives: [NET-01, NET-02, NET-03]
+skills: [networkmanager, ip-addressing, name-resolution]
+commands: [nmcli, ip, getent, ping]
+prerequisites: [NET-02]
+learning:
+  - Tell a profile that is down from one that cannot come up, and why it stays down after a reboot
+  - Compare a profile's stored settings with the addresses the kernel uses
+  - Find a stale /etc/hosts entry that overrides the correct answer
+  - Fix NetworkManager problems without touching the management interface
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-network, role: Database server with a replication NIC }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Replication peer (client) }
+setup:
+  - node: servera
+    component: nm-static-profile
+    with: { name: repl-net, device: "{{servera.nic2}}", address4: "{{servera.spare_ip2}}/{{lab.prefix}}", dns4: "{{lab.dns}}" }
+faults:
+  - { node: servera, component: nm-profile-modify, with: { name: repl-net, property: ipv4.addresses, value: "{{servera.spare_ip2}}/28" } }
+  - { node: servera, component: nm-profile-modify, with: { name: repl-net, property: connection.autoconnect, value: "no", down: true } }
+  - { node: servera, component: hosts-entry, with: { address: 192.0.2.47, names: "replica-link.{{lab.domain}} replica-link" } }
+tasks:
+  - id: comes-back
+    title: The replication interface comes up at boot
+    description: |
+      The profile **`repl-net`** must be active on **`{{servera.nic2}}`** now and come up by itself after every
+      reboot, and serverb must reach servera on **{{servera.spare_ip2}}**.
+    skills: [networkmanager]
+    hints:
+      - Start with the state of the device, not with the profile's settings. Is the profile active at all?
+      - NetworkManager only activates a profile at boot if the profile allows it. Which profile property controls that?
+      - "`nmcli device status` shows {{servera.nic2}} without a connection; `nmcli -f connection.autoconnect connection show repl-net` shows why it stays that way."
+      - "`nmcli connection modify repl-net connection.autoconnect yes`, then `nmcli connection up repl-net`."
+    checks:
+      - { type: nm_connection, name: repl-net, device: "{{servera.nic2}}", autoconnect: true }
+      - { type: command, run: "nmcli -g GENERAL.CONNECTION device show {{servera.nic2}}", stdout_equals: repl-net, label: "repl-net is the active profile on {{servera.nic2}}" }
+      - { type: tcp_reachable, host: "{{servera.spare_ip2}}", port: 22, from: serverb, label: "serverb reaches servera on {{servera.spare_ip2}}" }
+
+  - id: right-prefix
+    title: The address has the right prefix
+    description: '`repl-net` must carry exactly one IPv4 address, **{{servera.spare_ip2}}/{{lab.prefix}}**, stored and applied.'
+    skills: [ip-addressing, networkmanager]
+    hints:
+      - Once the profile is up, compare what NetworkManager stored with what the kernel uses. Look at the number after the slash.
+      - "`ip -br address show {{servera.nic2}}` shows the prefix in use; `nmcli -g ipv4.addresses connection show repl-net` shows the stored one."
+      - Setting `ipv4.addresses` replaces the list (a `+ipv4.addresses` would add a second address). A modified profile is applied only when it is activated again.
+      - "`nmcli connection modify repl-net ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}}` and `nmcli connection up repl-net`."
+    checks:
+      - { type: nm_connection, name: repl-net, method4: manual, address4: "{{servera.spare_ip2}}/{{lab.prefix}}" }
+      - { type: command, run: "nmcli -g ipv4.addresses connection show repl-net", stdout_equals: "{{servera.spare_ip2}}/{{lab.prefix}}", label: "repl-net stores exactly one IPv4 address" }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "{{servera.spare_ip2}}/{{lab.prefix}}" }
+
+  - id: app-name
+    title: The application name points to the replication address
+    description: On servera, **`replica-link`** and **`replica-link.{{lab.domain}}`** must resolve to **{{servera.spare_ip2}}**, and to nothing else.
+    skills: [name-resolution]
+    hints:
+      - Resolve the name the way the agent does, through the system resolver - not with a DNS-only tool.
+      - Which source answers first? `/etc/nsswitch.conf` decides the order, and the first source with an answer wins.
+      - "`getent hosts replica-link` returns an old address; `grep -n replica-link /etc/hosts` shows where it comes from."
+      - "Edit the line in /etc/hosts so it reads `{{servera.spare_ip2}} replica-link.{{lab.domain}} replica-link` (do not just add a second line below it)."
+    checks:
+      - { type: resolves, name: "replica-link.{{lab.domain}}", address: "{{servera.spare_ip2}}" }
+      - { type: resolves, name: replica-link, address: "{{servera.spare_ip2}}" }
+      - { type: command, run: "getent hosts replica-link | awk '{print $1}' | sort -u", stdout_equals: "{{servera.spare_ip2}}", label: "replica-link has no other (stale) address" }
+diagnosis:
+  symptom: serverb gets no answer from {{servera.spare_ip2}}; on servera, the replication agent cannot reach its own replication name.
+  causes:
+    - The profile is not active on the interface (brought down, or another profile claimed the device)
+    - The profile is not allowed to start automatically
+    - The stored address or prefix is wrong
+    - The link itself is down (cable, virtual NIC)
+    - The firewall blocks the traffic
+    - Name resolution returns the wrong address
+  inspect:
+    - { run: "nmcli device status", look_for: "{{servera.nic2}} `disconnected`, CONNECTION `--`: no profile is active on it" }
+    - { run: "nmcli -f connection.autoconnect,connection.interface-name connection show repl-net", look_for: "`connection.autoconnect: no` - it will stay down after every reboot too" }
+    - { run: "ip -br link show {{servera.nic2}}", look_for: "the link exists and is not `NO-CARRIER`: the hardware side is fine" }
+    - { run: "nmcli connection up repl-net; ip -br address show {{servera.nic2}}", look_for: "`{{servera.spare_ip2}}/28` instead of `/{{lab.prefix}}`" }
+    - { run: "getent hosts replica-link; grep -n replica-link /etc/hosts", look_for: "`192.0.2.47`, a stale line in /etc/hosts" }
+  evidence: |
+    The device is healthy but no profile is active on it, and `repl-net` has `connection.autoconnect no`, so it was
+    deactivated and nothing will ever bring it back, not even a reboot. Once activated, the kernel shows a /28 prefix:
+    the subnet is far smaller than the lab network, so most peers are no longer considered on-link through this
+    interface. `getent hosts replica-link` answers from /etc/hosts with an address from before the migration.
+  root_cause: |
+    Three edits to stored configuration: `nmcli con mod repl-net connection.autoconnect no` followed by `nmcli con
+    down repl-net`, an `ipv4.addresses` change with the wrong prefix length (stored, applied at the next activation),
+    and an old /etc/hosts line for the application name that wins over everything else because `files` comes first
+    in nsswitch.conf.
+  fix: |
+    ```bash
+    nmcli connection modify repl-net connection.autoconnect yes ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}}
+    nmcli connection up repl-net
+    sed -i 's/^192\.0\.2\.47 /{{servera.spare_ip2}} /' /etc/hosts
+    ```
+  verify: |
+    `ip -br address show {{servera.nic2}}` shows `{{servera.spare_ip2}}/{{lab.prefix}}`; from serverb
+    `ping -c 2 {{servera.spare_ip2}}` answers; `getent hosts replica-link` prints {{servera.spare_ip2}}. Then
+    **Check with reboot**: the profile must come up on its own.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  nmcli device status                                    # {{servera.nic2}} disconnected
+  nmcli -f connection.autoconnect,ipv4.addresses connection show repl-net
+  nmcli connection modify repl-net connection.autoconnect yes ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}}
+  nmcli connection up repl-net
+  ip -br address show {{servera.nic2}}                   # {{servera.spare_ip2}}/{{lab.prefix}}
+  getent hosts replica-link                              # 192.0.2.47 - stale
+  vi /etc/hosts                                          # change the address on the replica-link line
+  getent hosts replica-link                              # {{servera.spare_ip2}}
+  ```
+  `nmcli connection down` only deactivates a profile; it is `connection.autoconnect no` that keeps it down after a
+  reboot. `nmcli connection modify` changes only the stored keyfile, so the wrong prefix appeared the moment the
+  profile was activated again. Never touch the profile on {{servera.nic1}} while you work: a wrong `down` or
+  `modify` there ends your session.
+tags: [nmcli, troubleshooting, autoconnect, hosts]

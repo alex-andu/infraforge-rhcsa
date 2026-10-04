@@ -8,7 +8,7 @@ summary: Find the processes that consume CPU and memory with ps and top, end the
 objectives: [RUN-04, RUN-05]
 skills: [processes]
 commands: [ps, top, pgrep, kill, nice, uptime, free]
-labs: [PROC-01]
+labs: [PROC-01, SYS-02]
 terms: [exit-status, tty]
 related: [systemd-services, tuning, shell-basics]
 sources:
@@ -231,6 +231,10 @@ fix: "Stop and, if required, disable the unit: systemctl disable --now UNIT. Kil
 Track down a runaway program, clean up a user's leftover processes, and re-prioritise two jobs.
 
 ::lab[PROC-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[SYS-02]
 
 ## Quiz
 

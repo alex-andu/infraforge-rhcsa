@@ -1,0 +1,123 @@
+id: NFS-03
+title: The shares are gone
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 40
+summary: After a reboot neither the reports share from fstab nor the on-demand scratch share from autofs appears. Find a mistyped export path, a master map that names a missing map file and a disabled service, and fix them so they survive the next reboot.
+story: |
+  Two NFS shares from serverb are configured on servera: **`/reports`**, mounted at boot from `/etc/fstab`
+  (`serverb:/exports/reports`), and **`/shares/scratch`**, mounted on demand by autofs
+  (`serverb:/exports/scratch`). A colleague moved both configurations into place last week "exactly as in the
+  runbook". After today's reboot, `/reports` is an empty directory and `/shares/scratch` does not exist. serverb is
+  fine: other clients mount both shares without trouble.
+objectives: [FS-02, FS-03, STOR-05, RUN-09]
+skills: [nfs, autofs, fstab, systemd]
+commands: [showmount, mount, findmnt, systemctl, journalctl]
+prerequisites: [NFS-02]
+learning:
+  - Separate client-side configuration errors from server problems with showmount
+  - Read mount.nfs and autofs messages in the journal
+  - Check the master map and the map file it names, and confirm autofs is enabled
+  - Test fstab and autofs changes before the next reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: NFS client }
+    - { name: serverb, template: rhel10-rhcsa-base, role: NFS server (managed for you), terminal: false }
+setup:
+  - { node: serverb, component: nfs-export, with: { dir: /exports/reports, message: Monthly reports served by serverb } }
+  - { node: serverb, component: nfs-export, with: { dir: /exports/scratch, message: Scratch space served by serverb } }
+  - node: servera
+    component: autofs-map
+    with: { root: /shares, map: /etc/auto.shares, entries: "scratch  -rw,sync  serverb:/exports/scratch" }
+  - { node: servera, component: stopped-service, with: { unit: autofs } }
+faults:
+  - node: servera
+    component: fstab-line
+    with: { mountpoint: /reports, line: "serverb:/exports/raports  /reports  nfs  defaults,_netdev  0 0" }
+  - { node: servera, component: net-autofs-missing-map, with: { master: /etc/auto.master.d/shares.autofs, wrong_map: /etc/auto.share } }
+tasks:
+  - id: reports
+    title: /reports is mounted at boot
+    description: '`serverb:/exports/reports` must be mounted at **`/reports`** now and after every reboot, from `/etc/fstab`.'
+    skills: [nfs, fstab]
+    hints:
+      - Let the system tell you what fails. Try to mount the entry exactly as boot does, by its mount point only.
+      - "`mount /reports` uses the fstab line. Read the error: does the server refuse the path, or is it unreachable?"
+      - "`showmount -e serverb` lists what the server really exports. Compare it character by character with the first field of the fstab line."
+      - "Correct the source to `serverb:/exports/reports` in /etc/fstab, then `systemctl daemon-reload` and `mount /reports`."
+    checks:
+      - { type: fstab, mountpoint: /reports }
+      - { type: fstab_valid }
+      - { type: mount, mountpoint: /reports, fstype: nfs4 }
+      - { type: file_contains, path: /reports/README, pattern: Monthly reports served by serverb, fixed: true, label: /reports shows the reports share }
+
+  - id: scratch
+    title: /shares/scratch mounts on demand
+    description: Accessing **`/shares/scratch`** must mount `serverb:/exports/scratch` through autofs, now and after every reboot. Do not use /etc/fstab for it.
+    skills: [autofs, systemd]
+    hints:
+      - autofs has two layers of configuration and a service. Check all three before you change anything.
+      - "`systemctl status autofs` - is it running, and will it start at boot?"
+      - The master map names a map file for /shares. Does that file exist? `cat /etc/auto.master.d/*.autofs; ls -l /etc/auto.*`
+      - "`journalctl -u autofs` reports the missing map once the service runs: `file map /etc/auto.share not found`."
+      - "Change the master drop-in to `/shares  /etc/auto.shares`, then `systemctl enable --now autofs` (or restart it) and `ls /shares/scratch`."
+    checks:
+      - { type: autofs_mount, path: /shares/scratch, fstype: nfs }
+      - { type: file_contains, path: /shares/scratch/README, pattern: Scratch space served by serverb, fixed: true, label: /shares/scratch shows the scratch share }
+      - { type: service, unit: autofs, active: true, enabled: true }
+      - { type: command, run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/shares'", label: /shares is not configured in /etc/fstab }
+diagnosis:
+  symptom: After a reboot, `/reports` is an empty directory and `/shares/scratch` does not exist, while other clients use both shares.
+  causes:
+    - The NFS server or its firewall is down
+    - The fstab source names a path the server does not export
+    - The mount failed at boot because the network was not ready
+    - autofs is not running or not enabled
+    - The master map names a map file that does not exist, or the drop-in lacks the .autofs suffix
+    - The map entry points to the wrong export
+  inspect:
+    - { run: "showmount -e serverb", look_for: "`/exports/reports` and `/exports/scratch` - the server and its firewall work" }
+    - { run: "mount /reports; journalctl -b -u reports.mount --no-pager", look_for: "`mounting serverb:/exports/raports failed, reason given by server: No such file or directory`" }
+    - { run: "grep reports /etc/fstab", look_for: "`raports` - a typo in the export path" }
+    - { run: "systemctl is-active autofs; systemctl is-enabled autofs", look_for: "`inactive` and `disabled`" }
+    - { run: "cat /etc/auto.master.d/shares.autofs; ls -l /etc/auto.share /etc/auto.shares", look_for: "the master entry names `/etc/auto.share`, which does not exist; the map is `/etc/auto.shares`" }
+  evidence: |
+    serverb exports both paths, so the server side is fine. Mounting /reports by its fstab line fails with "No such file
+    or directory" from the server: the line asks for `/exports/raports`. autofs is stopped and disabled, so nothing
+    watches /shares at all; and once started it logs that the map file `/etc/auto.share` named in the master drop-in
+    does not exist - the real map is `/etc/auto.shares`.
+  root_cause: |
+    Three client-side mistakes: a typo in the export path of the fstab line, a master map entry with a misspelled map
+    file name, and the autofs service left disabled. Any one of them is enough to lose a share at boot.
+  fix: |
+    ```bash
+    sed -i 's|serverb:/exports/raports|serverb:/exports/reports|' /etc/fstab
+    systemctl daemon-reload; findmnt --verify; mount /reports
+    sed -i 's|/etc/auto.share$|/etc/auto.shares|' /etc/auto.master.d/shares.autofs
+    systemctl enable --now autofs; systemctl restart autofs
+    ls /shares/scratch
+    ```
+  verify: |
+    `findmnt /reports` shows `serverb:/exports/reports` (nfs4); `ls /shares/scratch` lists README and
+    `findmnt /shares/scratch` shows the NFS mount; `systemctl is-enabled autofs` → enabled. Then **Check with reboot**.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  showmount -e serverb                               # the server exports both shares
+  mount /reports                                     # No such file or directory
+  grep reports /etc/fstab                            # serverb:/exports/raports
+  sed -i 's|serverb:/exports/raports|serverb:/exports/reports|' /etc/fstab
+  systemctl daemon-reload; findmnt --verify; mount /reports; findmnt /reports
+  systemctl status autofs                            # inactive, disabled
+  cat /etc/auto.master.d/shares.autofs               # /shares /etc/auto.share
+  ls /etc/auto.share*                                # only /etc/auto.shares exists
+  sed -i 's|/etc/auto.share$|/etc/auto.shares|' /etc/auto.master.d/shares.autofs
+  systemctl enable --now autofs; systemctl restart autofs
+  ls /shares/scratch; findmnt /shares/scratch
+  ```
+  A network mount that fails at boot does not stop the boot (it is ordered after the network, not part of
+  local-fs.target), which is why the problem stays hidden until someone looks for the files. Renaming
+  `/etc/auto.shares` to match the master entry would also work; fixing the master entry keeps the runbook's file
+  names.
+tags: [nfs, autofs, fstab, troubleshooting]

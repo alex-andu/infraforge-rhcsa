@@ -1,0 +1,126 @@
+id: INT-03
+title: "Integrated: NFS client for the development team"
+version: 1
+mode: independent
+level: advanced
+minutes: 60
+summary: Prepare servera for a development team whose files live on an NFS server - accounts with matching UIDs, a persistent project mount, automounted remote home directories, a local group directory and a scheduled report.
+story: |
+  **serverb** is the team's file server (managed for you). It exports `/exports/projects` and
+  `/exports/devhomes`, where each developer has a private directory owned by their numeric UID. On serverb the
+  developers are `lena` (UID 3101) and `marco` (UID 3102), both in the group `devteam` (GID 3100). servera is
+  their new build server. NFS identifies owners by number, not by name, so the IDs must match. Exam conditions: no
+  hints, exact values, graded after a reboot.
+objectives: [USERS-01, USERS-03, FS-02, FS-03, TOOLS-10, DEPLOY-01]
+skills: [users, groups, nfs, autofs, permissions, scheduling]
+commands: [useradd, groupadd, id, showmount, mount, findmnt, systemctl, chmod, chown, crontab]
+prerequisites: [USR-01, NFS-01, AUTOFS-01, PERM-01, SCHED-01]
+learning:
+  - Create users and groups whose IDs match an NFS server
+  - Mount an NFS export persistently through /etc/fstab
+  - Automount per-user directories with an indirect autofs map
+  - Combine group ownership and the setgid bit for a team directory
+  - Schedule a recurring job in a user's crontab
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Build server (NFS client) }
+    - { name: serverb, template: rhel10-rhcsa-base, role: File server (managed for you), terminal: false }
+setup:
+  - { node: serverb, component: rec-team-accounts, with: { group: devteam, gid: 3100, users: "lena:3101 marco:3102" } }
+  - { node: serverb, component: nfs-export, with: { dir: /exports/projects, message: "Development projects share on serverb" } }
+  - { node: serverb, component: directory, with: { path: /exports/projects, owner: root, group: devteam, mode: "2775" } }
+  - { node: serverb, component: nfs-export, with: { dir: /exports/devhomes, subdirs: lena marco, message: "Developer homes on serverb" } }
+  - { node: serverb, component: directory, with: { path: /exports/devhomes/lena, owner: lena, group: lena, mode: "0700" } }
+  - { node: serverb, component: directory, with: { path: /exports/devhomes/marco, owner: marco, group: marco, mode: "0700" } }
+tasks:
+  - id: accounts
+    title: Developer accounts with matching IDs
+    description: |
+      On servera, create the group **`devteam`** with GID **3100** and the users **`lena`** (UID **3101**) and
+      **`marco`** (UID **3102**), both supplementary members of `devteam`. Set both passwords to `Dev-Team-2026`.
+    skills: [users, groups]
+    checks:
+      - { type: group_exists, node: servera, group: devteam, gid: 3100 }
+      - { type: user_exists, node: servera, user: lena, uid: 3101 }
+      - { type: user_exists, node: servera, user: marco, uid: 3102 }
+      - { type: group_member, node: servera, user: lena, group: devteam }
+      - { type: group_member, node: servera, user: marco, group: devteam }
+      - { type: password_matches, node: servera, user: lena, password: Dev-Team-2026 }
+      - { type: password_matches, node: servera, user: marco, password: Dev-Team-2026 }
+
+  - id: projects
+    title: The projects share, mounted at boot
+    description: |
+      Mount **`serverb:/exports/projects`** at **`/projects`** on servera, now and at every boot, through
+      `/etc/fstab`.
+    skills: [nfs]
+    checks:
+      - { type: mount, node: servera, mountpoint: /projects }
+      - { type: fstab, node: servera, mountpoint: /projects }
+      - { type: command, node: servera, run: "awk '$1 !~ /^#/ && $2==\"/projects\" {print $1}' /etc/fstab", stdout_regex: "^serverb(\\.[a-z0-9.-]+)?:/exports/projects/?$", label: "/etc/fstab mounts serverb:/exports/projects" }
+      - { type: fstab_valid, node: servera }
+      - { type: file_contains, node: servera, path: /projects/README, pattern: "Development projects share", fixed: true, label: /projects shows the server's files }
+
+  - id: homes
+    title: Remote home directories on demand
+    description: |
+      On servera, accessing **`/devhomes/<name>`** must automatically mount **`serverb:/exports/devhomes/<name>`**
+      (NFS, read-write) for any `<name>`. Do not use /etc/fstab for these mounts. Each developer must be able to read
+      their own remote directory, which is accessible only to its owner.
+    skills: [autofs, nfs]
+    checks:
+      - { type: autofs_mount, node: servera, path: /devhomes/lena, fstype: nfs }
+      - { type: autofs_mount, node: servera, path: /devhomes/marco, fstype: nfs }
+      - { type: command, node: servera, as_user: lena, run: "cat /devhomes/lena/WELCOME", stdout_regex: "Remote home of lena", label: "lena can read her remote directory (UIDs match)" }
+      - { type: command, node: servera, run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/devhomes'", label: /devhomes is not configured in /etc/fstab }
+
+  - id: shared
+    title: A local team directory
+    description: |
+      Create **`/srv/devteam`** on servera, owned by `root` and the group `devteam`, so that members of `devteam`
+      can create and edit files there, files created there belong to `devteam` automatically, and other users have
+      no access at all.
+    skills: [permissions, groups]
+    checks:
+      - { type: owner, node: servera, path: /srv/devteam, user: root, group: devteam }
+      - { type: mode, node: servera, path: /srv/devteam, mode: "2770" }
+
+  - id: report
+    title: A daily disk usage report
+    description: |
+      As the user **lena**, schedule a cron job that runs every **Monday to Friday at 07:45** and appends the output
+      of **`df -h /projects`** to **`/home/lena/projects-usage.log`**.
+    skills: [scheduling]
+    checks:
+      - { type: cron, node: servera, user: lena, pattern: "^\\s*45\\s+0?7\\s+\\*\\s+\\*\\s+(1-5|[Mm]on-[Ff]ri)\\s+.*df\\s+-h\\s+/projects\\s*>>\\s*/home/lena/projects-usage\\.log" }
+      - { type: service, node: servera, unit: crond, active: true, enabled: true }
+grading: { reboot: true, pass_score: 80 }
+solution: |
+  ```bash
+  groupadd -g 3100 devteam
+  useradd -u 3101 -G devteam lena
+  useradd -u 3102 -G devteam marco
+  echo 'Dev-Team-2026' | passwd --stdin lena
+  echo 'Dev-Team-2026' | passwd --stdin marco
+
+  showmount -e serverb
+  mkdir -p /projects
+  echo 'serverb:/exports/projects /projects nfs defaults,_netdev 0 0' >> /etc/fstab
+  findmnt --verify ; systemctl daemon-reload ; mount -a ; cat /projects/README
+
+  echo '/devhomes /etc/auto.devhomes' > /etc/auto.master.d/devhomes.autofs
+  echo '* -rw,sync serverb:/exports/devhomes/&' > /etc/auto.devhomes
+  systemctl enable --now autofs
+  su - lena -c 'cat /devhomes/lena/WELCOME'
+
+  mkdir -p /srv/devteam
+  chown root:devteam /srv/devteam
+  chmod 2770 /srv/devteam
+
+  crontab -e -u lena
+  #   45 7 * * 1-5 df -h /projects >> /home/lena/projects-usage.log
+  ```
+  The UIDs matter because NFS (with the default `sec=sys`) sends numbers: on serverb `/exports/devhomes/lena` belongs
+  to UID 3101 with mode 700, so only a servera account with UID 3101 can read it. `_netdev` (or the `nfs` type
+  itself) makes systemd wait for the network before mounting.
+tags: [integrated, nfs, autofs, uid, setgid, cron, exam-style]

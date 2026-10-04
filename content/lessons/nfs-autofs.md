@@ -8,7 +8,7 @@ summary: Discover NFS exports, mount them manually and at boot, and configure au
 objectives: [FS-02, FS-03, STOR-05]
 skills: [nfs, autofs, fstab]
 commands: [showmount, mount, umount, findmnt, systemctl]
-labs: [NFS-01, AUTOFS-01]
+labs: [NFS-01, AUTOFS-01, NFS-02, NFS-03]
 terms: [nfs, export, autofs, master-map, indirect-map, direct-map, fstab, mount-point]
 related: [persistent-mounts-swap, firewalld]
 sources:
@@ -245,6 +245,12 @@ Mount a share manually and at boot, then configure on-demand home directories wi
 ::lab[NFS-01]
 
 ::lab[AUTOFS-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[NFS-02]
+
+::lab[NFS-03]
 
 ## Quiz
 

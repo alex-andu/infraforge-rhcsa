@@ -1,0 +1,151 @@
+# Exam-preparation scenario components: changes that work now but would not survive a reboot, the way a hurried
+# practice run leaves them. Scripts run as root on the target node with `set -euo pipefail`; every {{param}} is
+# replaced by a validated, shell-quoted value.
+#
+# Every component here is volatile: labs that use them take a Reset snapshot with memory, so Reset returns to the
+# half-done running state instead of booting it.
+components:
+  - id: exam-boolean-runtime
+    kind: fault
+    volatile: true
+    title: SELinux boolean set without -P
+    description: >
+      Makes sure the boolean's persistent (boot-time) value is the opposite of the requested one, then sets the
+      requested value at runtime only, as `setsebool NAME on` without `-P` does. `getsebool` shows the requested
+      value; `semanage boolean -l` shows (current, default) with the default still the old value, so the next boot
+      reverts it.
+    params:
+      name: { type: name, description: "Boolean, e.g. httpd_use_nfs" }
+      value: { type: bool, default: true, description: Runtime value to set }
+    script: |
+      b={{name}}
+      command -v semanage >/dev/null || { echo "semanage is missing (policycoreutils-python-utils, docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      getsebool "$b" >/dev/null 2>&1 || { echo "unknown SELinux boolean $b (or SELinux is disabled)" >&2; exit 1; }
+      if [ {{value}} = true ]; then v=on; nv=off; else v=off; nv=on; fi
+      if ! semanage boolean -l | awk -v b="$b" '$1 == b' | grep -Eq "\(\s*$nv\s*,\s*$nv\s*\)"; then
+        setsebool -P "$b" "$nv"
+      fi
+      setsebool "$b" "$v"
+    verify: |
+      b={{name}}
+      if [ {{value}} = true ]; then v=on; nv=off; else v=off; nv=on; fi
+      getsebool "$b" | grep -Eq -- "-->\s*$v\s*$" && semanage boolean -l | awk -v b="$b" '$1 == b' | grep -Eq "\(\s*$v\s*,\s*$nv\s*\)"
+
+  - id: exam-mount-no-fstab
+    kind: fault
+    volatile: true
+    title: File system mounted by hand, no /etc/fstab entry
+    description: >
+      Writes a GPT label on a blank disk, creates one partition with a file system and a label, mounts it on the
+      mount point with a plain `mount DEVICE DIR` and stores a data file (IMPORTANT.txt). No /etc/fstab line is
+      written (any existing line for the mount point is removed), so the file system is not mounted after the next
+      boot and the data seems to have vanished.
+    params:
+      disk: { type: device }
+      size_mib: { type: int, default: 1024 }
+      fstype: { type: name, default: xfs }
+      fs_label: { type: name, default: archive }
+      mountpoint: { type: path }
+      seed: { type: string, default: "Archived records: do not delete" }
+    script: |
+      disk={{disk}}; size={{size_mib}}; fstype={{fstype}}; lbl={{fs_label}}; mp={{mountpoint}}; seed={{seed}}
+      [ -b "$disk" ] || { echo "$disk is not a block device" >&2; exit 1; }
+      if lsblk -nro TYPE "$disk" | grep -q part; then echo "$disk already has partitions" >&2; exit 1; fi
+      parted -s "$disk" mklabel gpt mkpart "$lbl" 1MiB "$((size + 1))MiB"
+      udevadm settle
+      part=$(lsblk -lnpo NAME,TYPE "$disk" | awk '$2 == "part" {print $1; exit}')
+      [ -n "$part" ] || { echo "the new partition did not appear on $disk" >&2; exit 1; }
+      case "$fstype" in
+        xfs) mkfs.xfs -q -f -L "$lbl" "$part" ;;
+        ext4) mkfs.ext4 -q -F -L "$lbl" "$part" ;;
+        *) echo "unsupported fstype $fstype" >&2; exit 1 ;;
+      esac
+      awk -v m="$mp" '$1 ~ /^#/ || ($2 != m && $2 != m "/") {print}' /etc/fstab > /etc/fstab.ifr
+      cat /etc/fstab.ifr > /etc/fstab
+      rm -f /etc/fstab.ifr
+      systemctl daemon-reload
+      mkdir -p "$mp"
+      mount "$part" "$mp"
+      printf '%s\n' "$seed" > "$mp/IMPORTANT.txt"
+      sync
+    verify: |
+      mp={{mountpoint}}
+      findmnt -n --mountpoint "$mp" >/dev/null || exit 1
+      grep -q . "$mp/IMPORTANT.txt" || exit 1
+      ! awk -v m="$mp" '$1 !~ /^#/ && ($2 == m || $2 == m "/")' /etc/fstab | grep -q .
+
+  - id: exam-swap-no-fstab
+    kind: fault
+    volatile: true
+    title: Swap partition activated by hand, no /etc/fstab entry
+    description: >
+      Adds a partition after the last existing one on a disk (writing a GPT label first if the disk has none),
+      formats it as swap and activates it with `swapon`, without an /etc/fstab line. `swapon --show` and `free`
+      show the extra swap until the next boot.
+    params:
+      disk: { type: device }
+      size_mib: { type: int, default: 512 }
+    script: |
+      disk={{disk}}; size={{size_mib}}
+      [ -b "$disk" ] || { echo "$disk is not a block device" >&2; exit 1; }
+      parted -s "$disk" print >/dev/null 2>&1 || parted -s "$disk" mklabel gpt
+      end=$(parted -ms "$disk" unit MiB print | awk -F: '$1 ~ /^[0-9]+$/ {e = $3} END {sub(/MiB$/, "", e); print e}')
+      if [ -z "$end" ]; then start=1; else start=$(awk -v e="$end" 'BEGIN {s = int(e); if (s < e) s++; print s}'); fi
+      parted -s "$disk" mkpart swap linux-swap "${start}MiB" "$((start + size))MiB"
+      udevadm settle
+      num=$(parted -ms "$disk" print | awk -F: '$1 ~ /^[0-9]+$/ {n = $1} END {print n}')
+      part=""
+      for p in $(lsblk -lnpo NAME,TYPE "$disk" | awk '$2 == "part" {print $1}'); do
+        if [ "$(cat "/sys/class/block/$(basename "$p")/partition")" = "$num" ]; then part=$p; fi
+      done
+      [ -n "$part" ] || { echo "the new partition did not appear on $disk" >&2; exit 1; }
+      mkswap "$part" >/dev/null
+      udevadm settle
+      swapon "$part"
+    verify: |
+      disk=$(realpath -e {{disk}})
+      found=1
+      while read -r n; do
+        rp=$(realpath -e "$n" 2>/dev/null) || continue
+        case "$rp" in "$disk"[0-9]*|"$disk"p[0-9]*) ;; *) continue ;; esac
+        uuid=$(blkid -s UUID -o value "$rp" 2>/dev/null || true)
+        if ! awk '$1 !~ /^#/ && $3 == "swap" {print $1}' /etc/fstab | grep -qxF -e "UUID=${uuid:-none}" -e "$rp" -e "$n"; then found=0; fi
+      done < <(swapon --show=NAME --noheadings --raw)
+      exit "$found"
+
+  - id: exam-service-not-enabled
+    kind: fault
+    volatile: true
+    title: Service started but not enabled
+    description: >
+      Disables a unit and starts it, as `systemctl start` without `enable` leaves it: active now, not started at
+      the next boot.
+    params:
+      unit: { type: unit, description: "Unit, e.g. httpd.service" }
+    script: |
+      u={{unit}}
+      systemctl cat "$u" >/dev/null 2>&1 || { echo "unit $u is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      systemctl disable -q "$u" 2>/dev/null || true
+      systemctl start "$u"
+    verify: |
+      systemctl is-active -q {{unit}} && [ "$(systemctl is-enabled {{unit}} 2>/dev/null || true)" = disabled ]
+
+  - id: exam-hostname-transient
+    kind: fault
+    volatile: true
+    title: Host name set at runtime only
+    description: >
+      Sets the kernel (transient) host name with `hostname NAME`, as an administrator who does not know hostnamectl
+      would. The prompt of new shells and `hostname` show the new name; /etc/hostname (the static name loaded at
+      boot) keeps the old one, which comes back after the next reboot.
+    params:
+      name: { type: name, description: "New host name, e.g. web01.lab.example.com" }
+    script: |
+      n={{name}}
+      static=$(hostnamectl hostname --static 2>/dev/null || cat /etc/hostname 2>/dev/null || true)
+      [ "$static" != "$n" ] || { echo "the static host name is already $n, the fault would not take effect" >&2; exit 1; }
+      if command -v hostname >/dev/null; then hostname "$n"; else printf '%s\n' "$n" > /proc/sys/kernel/hostname; fi
+    verify: |
+      n={{name}}
+      static=$(hostnamectl hostname --static 2>/dev/null || cat /etc/hostname 2>/dev/null || true)
+      [ "$(cat /proc/sys/kernel/hostname)" = "$n" ] && [ "$static" != "$n" ]

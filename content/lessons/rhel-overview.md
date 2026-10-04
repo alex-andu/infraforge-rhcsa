@@ -8,7 +8,7 @@ summary: Where RHEL sits in the enterprise Linux ecosystem, how a RHEL 10 system
 objectives: [TOOLS-01, TOOLS-08]
 skills: [shell-basics, files]
 commands: [ls, cd, pwd, tree, stat, df]
-labs: [TOOL-01]
+labs: [TOOL-01, FUND-01]
 terms: [rhel, fhs, absolute-path, relative-path, kernel, distribution, subscription, appstream-repo, baseos-repo]
 related: [shell-basics, files-and-links, documentation]
 sources:
@@ -221,6 +221,10 @@ fix: "Unmount, move the files aside, mount the file system, then copy the files 
 Navigate the hierarchy, create and organise files and links, and edit a configuration file.
 
 ::lab[TOOL-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[FUND-01]
 
 ## Quiz
 

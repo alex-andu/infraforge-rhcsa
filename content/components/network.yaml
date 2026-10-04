@@ -1,0 +1,243 @@
+# NetworkManager, name resolution, firewalld, fstab and autofs scenario components (networking, firewall and
+# network-storage labs). Scripts run as root on the target node with `set -euo pipefail`; every {{param}} is
+# replaced by a validated, shell-quoted value.
+#
+# Safety rule for every NetworkManager component here: NIC 1 carries the platform's management link. The scripts
+# refuse to touch the interface that holds the default route, or any profile bound to it.
+components:
+  - id: nm-static-profile
+    kind: setup
+    title: Static NetworkManager profile on a secondary interface
+    description: >
+      Creates (or recreates) a NetworkManager connection profile bound to one secondary interface with a static IPv4
+      address, optionally a static IPv6 address and DNS server, and activates it. Other profiles bound to the same
+      interface (an automatic "Wired connection" or a cloud-init profile) are deleted so that only this profile can
+      claim it. Refuses to run against the interface that holds the default route (the management NIC).
+    params:
+      name: { type: name, description: Connection profile name }
+      device: { type: name, description: "Interface name, normally {{servera.nic2}}" }
+      address4: { type: cidr4, description: "IPv4 address with prefix, e.g. 10.20.0.101/24" }
+      address6: { type: string, default: "", description: "Optional IPv6 address with prefix, e.g. fd00:2a::10/64" }
+      dns4: { type: string, default: "", description: Optional IPv4 DNS server }
+      autoconnect: { type: bool, default: true }
+    script: |
+      name={{name}}; dev={{device}}; a4={{address4}}; a6={{address6}}; dns={{dns4}}; auto={{autoconnect}}
+      command -v nmcli >/dev/null || { echo "nmcli is missing (NetworkManager is part of every RHEL 10 template)" >&2; exit 1; }
+      ip link show dev "$dev" >/dev/null 2>&1 || { echo "no interface named $dev" >&2; exit 1; }
+      mgmt=$(ip -o -4 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") print $(i + 1)}' | sort -u)
+      if printf '%s\n' "$mgmt" | grep -qxF -- "$dev"; then echo "$dev holds the default route (management link); refusing to touch it" >&2; exit 1; fi
+      if [ -n "$a6" ] && ! [[ $a6 =~ ^[0-9A-Fa-f:]+/[0-9]{1,3}$ ]]; then echo "invalid IPv6 address $a6" >&2; exit 1; fi
+      if [ -n "$dns" ] && ! [[ $dns =~ ^[0-9.]+$ ]]; then echo "invalid DNS server $dns" >&2; exit 1; fi
+      mac=$(cat "/sys/class/net/$dev/address" | tr a-f A-F)
+      active=$(nmcli -g GENERAL.CONNECTION device show "$dev" 2>/dev/null || true)
+      # Delete every other profile bound to this interface by name or MAC address, plus the one active on it.
+      while IFS= read -r uuid; do
+        [ -n "$uuid" ] || continue
+        cid=$(nmcli -g connection.id connection show "$uuid")
+        ifn=$(nmcli -g connection.interface-name connection show "$uuid" 2>/dev/null || true)
+        cmac=$(nmcli -g 802-3-ethernet.mac-address connection show "$uuid" 2>/dev/null | tr -d '\\' | tr a-f A-F || true)
+        if printf '%s\n' "$mgmt" | grep -qxF -- "${ifn:-__none__}"; then continue; fi
+        if [ "$ifn" = "$dev" ] || [ "$cmac" = "$mac" ] || { [ -n "$active" ] && [ "$cid" = "$active" ]; } || [ "$cid" = "$name" ]; then
+          nmcli connection delete "$uuid" >/dev/null
+        fi
+      done < <(nmcli -g UUID,TYPE connection show | awk -F: '$2 == "802-3-ethernet" {print $1}')
+      set -- type ethernet ifname "$dev" con-name "$name" connection.autoconnect "$([ "$auto" = true ] && echo yes || echo no)" \
+        ipv4.method manual ipv4.addresses "$a4"
+      if [ -n "$dns" ]; then set -- "$@" ipv4.dns "$dns"; fi
+      if [ -n "$a6" ]; then set -- "$@" ipv6.method manual ipv6.addresses "$a6"; else set -- "$@" ipv6.method disabled; fi
+      nmcli connection add "$@" >/dev/null
+      nmcli connection up "$name" >/dev/null
+    verify: |
+      ip -o addr show dev {{device}} | grep -qF -- " "{{address4}}" " && nmcli -g GENERAL.STATE connection show {{name}} | grep -q activated
+
+  - id: hosts-entry
+    kind: fault
+    title: Wrong /etc/hosts entry
+    description: >
+      Replaces every /etc/hosts line that maps one of the given names with a single line mapping them to the given
+      (wrong) address, as a stale entry left over from a migration would. The platform's own block of lab host names
+      is never touched.
+    params:
+      address: { type: ipv4, description: Address the names will resolve to }
+      names: { type: string, description: "Space-separated names; the first one is the canonical name" }
+    script: |
+      addr={{address}}
+      read -r -a list <<< {{names}}
+      [ "${#list[@]}" -gt 0 ] || { echo "no names given" >&2; exit 1; }
+      for n in "${list[@]}"; do
+        [[ $n =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || { echo "invalid host name $n" >&2; exit 1; }
+      done
+      tmp=$(mktemp)
+      awk -v names="${list[*]}" '
+        BEGIN { n = split(names, w, " "); for (i = 1; i <= n; i++) want[tolower(w[i])] = 1 }
+        /# infraforge-lab-hosts/ { block = 1 }
+        /# end infraforge-lab-hosts/ { block = 0; print; next }
+        block || /^[[:space:]]*#/ || NF < 2 { print; next }
+        { hit = 0; for (i = 2; i <= NF; i++) if (tolower($i) in want) hit = 1; if (!hit) print }
+      ' /etc/hosts > "$tmp"
+      printf '%s %s\n' "$addr" "${list[*]}" >> "$tmp"
+      cat "$tmp" > /etc/hosts
+      rm -f "$tmp"
+    verify: |
+      read -r -a list <<< {{names}}
+      [ "$(getent hosts "${list[0]}" | awk '{print $1; exit}')" = {{address}} ]
+
+  - id: nm-profile-modify
+    kind: fault
+    title: NetworkManager profile property changed
+    description: >
+      Runs `nmcli connection modify NAME PROPERTY VALUE` on an existing profile, optionally followed by
+      `nmcli connection down NAME`. The change is stored in the keyfile; it reaches the interface only when the profile
+      is activated again. VALUE must be written the way `nmcli -g PROPERTY` prints it (for example `no`, or
+      `10.20.0.101/28`). Refuses to modify a profile bound to, or active on, the interface that holds the default
+      route (the management NIC).
+    params:
+      name: { type: name, description: Connection profile name }
+      property: { type: string, description: "Property, e.g. connection.autoconnect or ipv4.addresses" }
+      value: { type: string }
+      down: { type: bool, default: false, description: Deactivate the profile afterwards }
+    script: |
+      name={{name}}; prop={{property}}; val={{value}}
+      [[ $prop =~ ^[a-z0-9-]+\.[a-z0-9-]+$ ]] || { echo "invalid property name $prop" >&2; exit 1; }
+      nmcli -g connection.id connection show "$name" >/dev/null 2>&1 || { echo "no profile named $name" >&2; exit 1; }
+      mgmt=$(ip -o -4 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") print $(i + 1)}' | sort -u)
+      ifn=$(nmcli -g connection.interface-name connection show "$name")
+      dev=$(nmcli -g GENERAL.DEVICES connection show "$name" 2>/dev/null || true)
+      for d in $ifn $dev; do
+        if printf '%s\n' "$mgmt" | grep -qxF -- "$d"; then echo "profile $name is bound to the management interface $d; refusing" >&2; exit 1; fi
+      done
+      nmcli connection modify "$name" "$prop" "$val"
+      if [ {{down}} = true ] && nmcli -g GENERAL.STATE connection show "$name" | grep -q .; then
+        nmcli connection down "$name" >/dev/null
+      fi
+    verify: |
+      name={{name}}
+      [ "$(nmcli -g {{property}} connection show "$name" | tr -d '\\')" = {{value}} ] || exit 1
+      if [ {{down}} = true ]; then ! nmcli -g GENERAL.STATE connection show "$name" | grep -q activated; fi
+
+  - id: firewall-runtime-only
+    kind: fault
+    volatile: true
+    title: Firewall service allowed at runtime only
+    description: >
+      Removes a service from the permanent configuration of a zone (default: the default zone) and allows it in the
+      runtime configuration only, as when someone opened it without --permanent. Everything works until the next
+      `firewall-cmd --reload` or reboot.
+    params:
+      service: { type: name, default: http }
+      zone: { type: string, default: "", description: Zone; empty means the default zone }
+    script: |
+      svc={{service}}; zone={{zone}}
+      systemctl is-active -q firewalld || { echo "firewalld is not running" >&2; exit 1; }
+      [ -n "$zone" ] || zone=$(firewall-cmd --get-default-zone)
+      [[ $zone =~ ^[A-Za-z0-9_-]+$ ]] || { echo "invalid zone $zone" >&2; exit 1; }
+      firewall-cmd -q --permanent --zone="$zone" --remove-service="$svc" 2>/dev/null || true
+      firewall-cmd -q --reload
+      firewall-cmd -q --zone="$zone" --add-service="$svc"
+    verify: |
+      zone={{zone}}; [ -n "$zone" ] || zone=$(firewall-cmd --get-default-zone)
+      firewall-cmd -q --zone="$zone" --query-service={{service}} && ! firewall-cmd -q --permanent --zone="$zone" --query-service={{service}}
+
+  - id: firewall-port-wrong-zone
+    kind: fault
+    title: Port opened in the wrong firewall zone
+    description: >
+      Removes a port from the default zone (runtime and permanent) and opens it, runtime and permanent, in another
+      zone that has no interfaces or sources (default `work`), so the rule exists but never matches any traffic.
+    params:
+      port: { type: port }
+      protocol: { type: name, default: tcp }
+      zone: { type: name, default: work, description: The inactive zone that receives the port }
+    script: |
+      p={{port}}/{{protocol}}; wz={{zone}}
+      systemctl is-active -q firewalld || { echo "firewalld is not running" >&2; exit 1; }
+      case {{protocol}} in tcp|udp) ;; *) echo "protocol must be tcp or udp" >&2; exit 1 ;; esac
+      def=$(firewall-cmd --get-default-zone)
+      [ "$def" != "$wz" ] || { echo "$wz is the default zone" >&2; exit 1; }
+      [ -z "$(firewall-cmd --zone="$wz" --list-interfaces)$(firewall-cmd --zone="$wz" --list-sources)" ] || { echo "zone $wz is active" >&2; exit 1; }
+      firewall-cmd -q --permanent --zone="$def" --remove-port="$p" 2>/dev/null || true
+      firewall-cmd -q --permanent --zone="$wz" --add-port="$p"
+      firewall-cmd -q --reload
+    verify: |
+      p={{port}}/{{protocol}}; wz={{zone}}
+      firewall-cmd -q --permanent --zone="$wz" --query-port="$p" && ! firewall-cmd -q --query-port="$p" && ! firewall-cmd -q --permanent --query-port="$p" \
+        && [ -z "$(firewall-cmd --zone="$wz" --list-interfaces)$(firewall-cmd --zone="$wz" --list-sources)" ]
+
+  - id: fstab-line
+    kind: fault
+    volatile: true
+    title: Verbatim /etc/fstab line for a mount point
+    description: >
+      Unmounts a mount point, removes every active /etc/fstab line for it and appends the given line verbatim (for
+      example an NFS entry with a typo in the export path). The mount point directory is created. The verify probe
+      proves the entry is broken: `findmnt --verify` reports an error, or mounting it fails.
+    params:
+      mountpoint: { type: path }
+      line: { type: string, description: "Complete fstab line; its second field must be the mount point" }
+    script: |
+      mp={{mountpoint}}; line={{line}}
+      [ "$(printf '%s\n' "$line" | awk '{print $2}')" = "$mp" ] || { echo "the line's mount point field is not $mp" >&2; exit 1; }
+      [ "$(printf '%s\n' "$line" | awk '{print NF}')" -ge 4 ] || { echo "an fstab line needs at least four fields" >&2; exit 1; }
+      if findmnt -n --mountpoint "$mp" >/dev/null; then umount "$mp" 2>/dev/null || umount -l "$mp"; fi
+      awk -v m="$mp" '$1 ~ /^#/ || ($2 != m && $2 != m "/") {print}' /etc/fstab > /etc/fstab.ifr
+      printf '%s\n' "$line" >> /etc/fstab.ifr
+      cat /etc/fstab.ifr > /etc/fstab
+      rm -f /etc/fstab.ifr
+      mkdir -p "$mp"
+      systemctl daemon-reload
+    verify: |
+      mp={{mountpoint}}
+      findmnt --verify >/dev/null 2>&1 || exit 0
+      findmnt -n --mountpoint "$mp" >/dev/null && exit 1
+      if timeout 40 mount "$mp" >/dev/null 2>&1; then umount "$mp" 2>/dev/null || true; exit 1; fi
+      exit 0
+
+  - id: autofs-map
+    kind: setup
+    title: autofs master entry and map
+    description: >
+      Writes an autofs master map drop-in (/etc/auto.master.d/NAME.autofs) that hands a directory to a map file, and
+      the map file with the given entries (one `key [-options] location` line each), then enables and restarts autofs
+      (unless enable=false).
+    params:
+      root: { type: path, description: "Directory autofs manages, e.g. /shares" }
+      map: { type: path, description: "Map file, e.g. /etc/auto.shares" }
+      entries: { type: text, description: Map lines }
+      master: { type: path, default: "", description: "Master drop-in; default /etc/auto.master.d/<basename of root>.autofs" }
+      options: { type: string, default: "", description: "Options on the master line, e.g. --timeout=120" }
+      enable: { type: bool, default: true }
+    script: |
+      rpm -q autofs >/dev/null || { echo "autofs is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      root={{root}}; map={{map}}; master={{master}}; opts={{options}}
+      [ -n "$master" ] || master="/etc/auto.master.d/$(basename "$root").autofs"
+      case "$master" in /etc/auto.master.d/*.autofs) ;; *) echo "master drop-in must be /etc/auto.master.d/*.autofs" >&2; exit 1 ;; esac
+      [[ $opts =~ ^[A-Za-z0-9=,_-]*$ ]] || { echo "invalid master options" >&2; exit 1; }
+      mkdir -p /etc/auto.master.d
+      printf '%s\n' {{entries}} > "$map"
+      chmod 0644 "$map"
+      printf '%s %s%s\n' "$root" "$map" "${opts:+ $opts}" > "$master"
+      restorecon -F "$map" "$master" 2>/dev/null || true
+      if [ {{enable}} = true ]; then systemctl enable -q autofs; systemctl restart autofs; fi
+    verify: |
+      [ -s {{map}} ] && { [ {{enable}} = false ] || systemctl is-active -q autofs; }
+
+  - id: net-autofs-missing-map
+    kind: fault
+    title: autofs master entry points to a missing map
+    description: >
+      Rewrites an autofs master map drop-in so that its first entry names a map file that does not exist (a typo in
+      the map name), and reloads autofs if it is running. The intended map file stays in place.
+    params:
+      master: { type: path, description: "Master drop-in, e.g. /etc/auto.master.d/shares.autofs" }
+      wrong_map: { type: path, description: "Map path written into the master entry, e.g. /etc/auto.share" }
+    script: |
+      master={{master}}; wrong={{wrong_map}}
+      [ -f "$master" ] || { echo "no master drop-in $master" >&2; exit 1; }
+      [ ! -e "$wrong" ] || { echo "$wrong exists, the fault would not take effect" >&2; exit 1; }
+      awk -v w="$wrong" '!done && $1 !~ /^#/ && NF >= 2 { $2 = w; done = 1 } { print }' "$master" > "$master.ifr"
+      cat "$master.ifr" > "$master"
+      rm -f "$master.ifr"
+      if systemctl is-active -q autofs; then systemctl reload autofs; fi
+    verify: |
+      m=$(awk '$1 !~ /^#/ && NF >= 2 { print $2; exit }' {{master}})
+      [ -n "$m" ] && [ ! -e "$m" ]

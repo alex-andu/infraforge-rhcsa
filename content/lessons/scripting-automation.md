@@ -8,7 +8,7 @@ summary: Turn everyday administration into reliable scripts - process command ou
 objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
 skills: [shell-scripting]
 commands: [bash, test, date, crontab]
-labs: [SCRIPT-02]
+labs: [SCRIPT-02, SCRIPT-03]
 terms: [exit-status, command-substitution, stderr, pipe]
 related: [scripting-basics, text-processing, archives, scheduling]
 sources:
@@ -252,6 +252,10 @@ Build an account loader, a disk-usage reporter and a dated backup script, then s
 specification to work from.
 
 ::lab[SCRIPT-02]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[SCRIPT-03]
 
 ## Quiz
 

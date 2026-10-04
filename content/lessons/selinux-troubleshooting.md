@@ -8,7 +8,7 @@ summary: A repeatable method to prove that SELinux causes a failure, read AVC de
 objectives: [SEC-05, SEC-06, SEC-07, SEC-08, SEC-04, RUN-07]
 skills: [selinux, logs, systemd]
 commands: [ausearch, sealert, semanage, restorecon, journalctl, systemctl, curl, ss]
-labs: [SEL-TRB-01, SEL-01]
+labs: [SEL-TRB-01, SEL-01, SEL-03]
 terms: [avc, audit-log, port-label, selinux-boolean, permissive-mode, dac, fcontext-rule, domain]
 related: [selinux-fundamentals, systemd-services, firewalld]
 sources:
@@ -251,6 +251,10 @@ fix: "setsebool -P httpd_can_network_connect_db on"
 A portal on a custom port and directory only works with SELinux off. Find both denials and fix them properly.
 
 ::lab[SEL-TRB-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[SEL-03]
 
 ## Quiz
 

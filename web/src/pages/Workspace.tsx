@@ -127,8 +127,9 @@ export function Workspace() {
   useEffect(() => {
     if (!d) return;
     if (!tab) {
-      const first = d.nodes.find((n) => n.terminal);
-      setTab(d.instance.state === 'destroyed' && d.report ? 'results' : first ? `ssh:${first.name}` : 'results');
+      const first = d.nodes.find((n) => n.terminal && n.ssh);
+      const firstConsole = d.console ? d.nodes.find((n) => n.terminal) : undefined;
+      setTab(d.instance.state === 'destroyed' && d.report ? 'results' : first ? `ssh:${first.name}` : firstConsole ? `con:${firstConsole.name}` : 'results');
     }
     if (Object.keys(openTasks).length === 0 && d.definition.tasks.length) setOpenTasks({ [d.definition.tasks[0].id]: true });
   }, [d, tab, openTasks]);
@@ -146,6 +147,8 @@ export function Workspace() {
   const provisioning = ['pending', 'provisioning', 'preparing'].includes(inst.state);
   const taskScore = new Map((d.report?.final ?? []).map((t) => [t.id, t.score]));
   const termNodes = d.nodes.filter((n) => n.terminal);
+  const sshNodes = termNodes.filter((n) => n.ssh);
+  const consoleNode = tab.startsWith('con:') ? tab.slice(4) : null;
   const remainingMs = inst.deadline ? inst.deadline - now : null;
   const expiresMs = inst.expiresAt ? inst.expiresAt - now : null;
 
@@ -156,6 +159,10 @@ export function Workspace() {
   const check = (reboot: boolean) => act(() => post(`/api/instances/${inst.id}/check`, { reboot }));
   const hint = (taskId: string) => act(() => post(`/api/instances/${inst.id}/hint`, { taskId }));
   const mark = (taskId: string, value: string) => act(() => post(`/api/instances/${inst.id}/marks`, { taskId, mark: value }));
+  const powerReset = (node: string) => {
+    if (!window.confirm(`Repornești forțat ${node}? Este echivalentul butonului de reset: procesele nu se opresc curat.`)) return;
+    void act(() => post(`/api/instances/${inst.id}/nodes/${node}/power-reset`, {}));
+  };
   const showSolution = async () => { try { setSolution(await api(`/api/labs/${inst.refId}/solution`)); } catch (e) { setActionError((e as Error).message); } };
   const marksDone = exam ? exam.tasks.filter((t) => d.marks[t.id] === 'completed').length : 0;
 
@@ -227,10 +234,11 @@ export function Workspace() {
 
         <section className="ws-center">
           <div className="ws-tabs">
-            {!provisioning && termNodes.map((n) => <button key={n.name} className={tab === `ssh:${n.name}` ? 'active' : ''} onClick={() => setTab(`ssh:${n.name}`)}><Icon name="terminal" width={13} />{n.name}</button>)}
+            {!provisioning && sshNodes.map((n) => <button key={n.name} className={tab === `ssh:${n.name}` ? 'active' : ''} onClick={() => setTab(`ssh:${n.name}`)}><Icon name="terminal" width={13} />{n.name}</button>)}
             {!provisioning && d.console && termNodes.map((n) => <button key={`c${n.name}`} className={tab === `con:${n.name}` ? 'active' : ''} onClick={() => setTab(`con:${n.name}`)} title="Consola serială Proxmox: funcționează fără rețea sau SSH (pornire, modul de urgență)"><Icon name="console" width={13} />consolă {n.name}</button>)}
             {d.report && <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}><Icon name="check" width={13} />rezultate {Math.round(d.report.score)}%</button>}
             <button className={tab === 'events' ? 'active' : ''} onClick={() => setTab('events')}><Icon name="history" width={13} />evenimente</button>
+            {consoleNode && !isExam && terminalOk && <button className="btn sm ghost" style={{ marginLeft: 'auto' }} disabled={acting || busy} onClick={() => powerReset(consoleNode)} title="Repornire forțată din Proxmox, ca să ajungi la meniul de pornire (GRUB)"><Icon name="refresh" width={13} />repornire forțată {consoleNode}</button>}
           </div>
           <div className="ws-pane">
             {provisioning || (inst.state === 'error' && !d.nodes.some((n) => n.ip)) ? (
@@ -243,7 +251,7 @@ export function Workspace() {
               </div>
             ) : (
               <>
-                {termNodes.map((n) => terminalOk || inst.state === 'grading' || inst.state === 'resetting' ? (
+                {sshNodes.map((n) => terminalOk || inst.state === 'grading' || inst.state === 'resetting' ? (
                   <div key={n.name} className={`pane${tab === `ssh:${n.name}` ? ' show' : ''}`}>
                     <Terminal instanceId={inst.id} node={n.name} mode="ssh" active={tab === `ssh:${n.name}`} reconnectKey={reconnect} />
                   </div>

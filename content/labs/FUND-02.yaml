@@ -1,0 +1,146 @@
+id: FUND-02
+title: The shell that lost its way
+version: 1
+mode: troubleshooting
+level: foundation
+minutes: 30
+summary: A developer's login shell cannot find basic commands, a familiar command fails with a strange error, and another user cannot log in at all. Trace each problem to the shell startup files and the account database, and fix it without breaking anything the users rely on.
+story: |
+  Two help-desk tickets arrived for **servera** this morning.
+
+  **devon** writes: "Since I copied my settings over from my laptop yesterday, nothing works after I log in. `ls`
+  says *command not found*, and even `cat notes.txt` complains about something called bat. Funny thing: when an
+  admin runs `su devon` (without the dash) for me, `ls` works. Our team tools in `/opt/devtools/bin`, like
+  `devstat`, must keep working."
+
+  **kim** writes: "I cannot log in at all, and `su - kim` fails too. Yesterday someone 'tidied up' my account."
+
+  Both passwords are `Lab-Password-2026`. Fix the cause, not the symptoms: do not delete or recreate the
+  accounts.
+objectives: [TOOLS-01, TOOLS-05, USERS-01]
+skills: [shell-basics, users]
+commands: [su, getent, usermod, vim, cat, bash]
+prerequisites: [FUND-01]
+learning:
+  - Explain which startup files a login shell reads and why su and su - behave differently
+  - Diagnose a broken PATH and repair it so that it extends the default search path instead of replacing it
+  - Recognise an alias that shadows a command with type and alias
+  - Read the login shell field of an account and correct it with usermod
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Development server }
+setup:
+  - component: local-users
+    with: { users: "devon kim" }
+  - component: file-content
+    with:
+      path: /opt/devtools/bin/devstat
+      mode: "0755"
+      content: |-
+        #!/bin/bash
+        # devstat - team helper: confirms the development tools are on the PATH
+        echo "devtools OK"
+faults:
+  - component: shell-startup-line
+    with: { user: devon, file: .bash_profile, line: "export PATH=$HOME/bin:/opt/devtools/bin" }
+  - component: shell-startup-line
+    with: { user: devon, file: .bashrc, line: "alias cat='bat --paging=never'" }
+  - component: user-shell
+    with: { user: kim, shell: /bin/bsh }
+tasks:
+  - id: devon-path
+    title: devon's login shell finds commands again
+    description: |
+      In a **login shell** for devon (`su - devon`, an SSH login or the console), standard commands such as `ls`
+      must be found again, and the team tool `devstat` from `/opt/devtools/bin` must still be found by name.
+    skills: [shell-basics]
+    hints:
+      - "\"Command not found\" means the shell searched every directory in PATH and found nothing. Compare devon's PATH in a login shell with the one you get with plain `su devon`."
+      - "`su -` starts a login shell, which reads `/etc/profile` and then `~/.bash_profile` (which sources `~/.bashrc`). Plain `su` does not read the profile files. So the difference must come from a profile file."
+      - "Run `su - devon -c 'echo $PATH'` and read the end of `/home/devon/.bash_profile`. Is there a line that assigns PATH without including the old value?"
+      - "Change the line to `export PATH=$PATH:$HOME/bin:/opt/devtools/bin`, then test with `su - devon -c 'command -v ls devstat'`."
+    checks:
+      - { type: command, as_user: devon, run: "command -v ls", stdout_regex: "^/(usr/)?bin/ls$", label: "devon's login shell finds ls in a system directory" }
+      - { type: command, as_user: devon, run: "command -v devstat", stdout_regex: "^/opt/devtools/bin/devstat$", label: "devon's login shell still finds devstat in /opt/devtools/bin" }
+
+  - id: devon-alias
+    title: cat is cat again
+    description: In devon's interactive shells, `cat` must run the real `cat` program again. Do not remove or rename the program itself.
+    skills: [shell-basics]
+    hints:
+      - "The error mentions a program devon never typed. Before running a command, Bash checks whether the name is an alias, a function or a builtin, and only then searches PATH."
+      - "`type cat` (as devon, in a login shell) tells you what the name `cat` resolves to."
+      - "Aliases are defined in the startup files. `grep -n alias ~devon/.bashrc ~devon/.bash_profile`."
+      - "Delete the line `alias cat='bat --paging=never'` from `/home/devon/.bashrc`, then `su - devon` and `type cat` should say `cat is /usr/bin/cat`."
+    checks:
+      - { type: command, as_user: devon, run: "shopt -s expand_aliases; PATH=/usr/bin:$PATH; type -t cat", stdout_regex: "^file$", label: "For devon, cat resolves to the program, not an alias" }
+      - { type: path_exists, path: /usr/bin/cat, kind: file, label: "/usr/bin/cat is still in place" }
+
+  - id: kim-login
+    title: kim can log in again
+    description: kim must be able to log in again with a normal Bash login shell (`/bin/bash`), keeping the same account.
+    skills: [users]
+    hints:
+      - "Read the exact error from `su - kim`. Which file does it say it cannot execute?"
+      - "The program started at login is the seventh field of the account's entry in the user database."
+      - "`getent passwd kim` shows the field; `cat /etc/shells` lists valid shells - is the value a real file?"
+      - "`usermod -s /bin/bash kim`, then `su - kim -c 'echo ok'`."
+    checks:
+      - { type: user_exists, user: kim, shell: /bin/bash }
+      - { type: command, as_user: kim, run: "echo login-ok", stdout_regex: "login-ok", label: "A login shell for kim starts" }
+      - { type: password_matches, user: kim, password: Lab-Password-2026, label: "kim keeps her password (the account was not recreated)" }
+diagnosis:
+  symptom: "After login, devon gets `command not found` for `ls` and `bat: command not found` for `cat`; with `su devon` (no dash) ls works. `su - kim` fails immediately."
+  causes:
+    - PATH replaced instead of extended in a startup file that only login shells read
+    - An alias that shadows a command name with a program that is not installed
+    - The account's login shell points to a file that does not exist
+    - Programs deleted or their permissions changed
+    - The account locked or expired
+  inspect:
+    - { run: "su - devon -c 'echo $PATH'; su devon -c 'echo $PATH'", look_for: "`/home/devon/bin:/opt/devtools/bin` in the login shell - no /usr/bin - but a normal PATH without the dash" }
+    - { run: "tail -n 3 /home/devon/.bash_profile", look_for: "`export PATH=$HOME/bin:/opt/devtools/bin`, which throws away the old value" }
+    - { run: "ls -l /usr/bin/ls /usr/bin/cat", look_for: "both programs present and executable - the files are fine" }
+    - { run: "su - devon -c 'shopt -s expand_aliases; type cat'; grep -n alias /home/devon/.bashrc", look_for: "`cat is aliased to 'bat --paging=never'`, defined at the end of .bashrc" }
+    - { run: "su - kim; getent passwd kim; cat /etc/shells", look_for: "`su: failed to execute /bin/bsh: No such file or directory`, and the seventh field `/bin/bsh`, which is not in /etc/shells" }
+    - { run: "chage -l kim", look_for: "no account expiry - the account itself is valid" }
+  evidence: |
+    A login shell for devon has a PATH of only `/home/devon/bin:/opt/devtools/bin`, while `su devon` keeps the caller's
+    PATH; the last line of `.bash_profile` sets PATH without `$PATH`. `type cat` reports an alias to `bat`, which is
+    not installed. kim's passwd entry names `/bin/bsh` as the shell, and that file does not exist.
+  root_cause: |
+    devon pasted two lines from laptop dotfiles: a PATH assignment that replaces the search path instead of extending
+    it (only login shells read `.bash_profile`, which explains the su/su - difference) and an alias for a tool that
+    exists only on the laptop. kim's shell was changed with a typo (`/bin/bsh`), so login exits before a shell starts.
+  fix: |
+    ```bash
+    sed -i 's|^export PATH=$HOME/bin:/opt/devtools/bin$|export PATH=$PATH:$HOME/bin:/opt/devtools/bin|' /home/devon/.bash_profile
+    sed -i "/^alias cat='bat --paging=never'$/d" /home/devon/.bashrc
+    usermod -s /bin/bash kim
+    ```
+    Editing the files with vim is just as good; the point is that PATH must include `$PATH`.
+  verify: |
+    `su - devon -c 'command -v ls devstat'` prints `/usr/bin/ls` and `/opt/devtools/bin/devstat`; as devon,
+    `type cat` says `cat is /usr/bin/cat`; `su - kim -c 'echo ok'` prints ok.
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  su - devon -c 'echo $PATH'                     # /home/devon/bin:/opt/devtools/bin - the system dirs are gone
+  tail -n 3 /home/devon/.bash_profile            # export PATH=$HOME/bin:/opt/devtools/bin
+  vim /home/devon/.bash_profile                  # make it: export PATH=$PATH:$HOME/bin:/opt/devtools/bin
+  su - devon -c 'shopt -s expand_aliases; type cat'   # cat is aliased to `bat --paging=never'
+  vim /home/devon/.bashrc                        # delete the alias line
+  su - devon -c 'command -v ls devstat'
+
+  su - kim                                       # su: failed to execute /bin/bsh: No such file or directory
+  getent passwd kim                              # ...:/home/kim:/bin/bsh
+  usermod -s /bin/bash kim
+  su - kim -c 'echo ok'
+  ```
+
+  `PATH=...` replaces the variable; `PATH=$PATH:...` extends it. Because only login shells read `.bash_profile`,
+  plain `su devon` (which keeps the caller's environment) hid the problem. Aliases are checked before PATH, so an
+  alias can make a perfectly good program look broken: `type NAME` shows what the shell will really run. The login
+  shell is the last field of `/etc/passwd`; a non-existent path there blocks every interactive login for that
+  user, while their password and files stay intact.
+tags: [shell, path, alias, bash-profile, login-shell, usermod]

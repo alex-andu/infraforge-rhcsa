@@ -8,7 +8,7 @@ summary: Schedule one-off jobs with at, recurring jobs with user and system cron
 objectives: [DEPLOY-01]
 skills: [scheduling]
 commands: [crontab, systemctl, systemd-analyze, logger]
-labs: [SCHED-01]
+labs: [SCHED-01, SYS-03]
 terms: [unit, enabled-unit, systemd, journal]
 related: [systemd-services, scripting-automation, logs-journal]
 sources:
@@ -257,6 +257,10 @@ fix: "Write a systemd calendar expression (OnCalendar=*-*-* 02:30:00), test it w
 Schedule a recurring job for a user, queue a one-time job, and build a timer unit for a nightly cleanup.
 
 ::lab[SCHED-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[SYS-03]
 
 ## Quiz
 

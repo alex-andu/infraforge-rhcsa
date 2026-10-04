@@ -8,7 +8,7 @@ summary: Configure RPM repositories in /etc/yum.repos.d, install, update and rem
 objectives: [SW-01, SW-02, DEPLOY-05]
 skills: [dnf]
 commands: [dnf, rpm]
-labs: [SW-01]
+labs: [SW-01, SW-03, SW-04, SW-05]
 terms: [baseos-repo, appstream-repo, subscription, rhel]
 related: [rhel-overview, flatpak, documentation]
 sources:
@@ -241,6 +241,14 @@ fix: "Add gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release to the secti
 Configure the lab's BaseOS and AppStream mirrors, then install, remove and side-load packages.
 
 ::lab[SW-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[SW-03]
+
+::lab[SW-04]
+
+::lab[SW-05]
 
 ## Quiz
 

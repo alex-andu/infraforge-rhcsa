@@ -8,7 +8,7 @@ summary: A repeatable way to diagnose a broken service - define the symptom, col
 objectives: [RUN-07, RUN-09, FS-05]
 skills: [logs, systemd, permissions]
 commands: [systemctl, journalctl, ss, curl, firewall-cmd, ls, ausearch]
-labs: [TRB-02]
+labs: [TRB-02, TRB-03]
 terms: [journal, unit, permission-bits, avc, firewalld]
 related: [logs-journal, systemd-services, permissions, selinux-troubleshooting, boot-troubleshooting]
 sources:
@@ -207,6 +207,10 @@ A web server that "worked yesterday" fails in three different ways. Find each fa
 properly.
 
 ::lab[TRB-02]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[TRB-03]
 
 ## Quiz
 

@@ -8,7 +8,7 @@ summary: Configure persistent static IPv4 and IPv6 addressing, gateways, DNS and
 objectives: [NET-01, NET-02, NET-03]
 skills: [networkmanager, ip-addressing, name-resolution]
 commands: [nmcli, ip, ping, getent, hostnamectl]
-labs: [NET-01]
+labs: [NET-01, NET-02, NET-03]
 terms: [networkmanager, connection-profile, keyfile, autoconnect, cidr, link-local, default-gateway, nsswitch, hosts-file, fqdn]
 related: [ssh-keys, firewalld]
 sources:
@@ -250,6 +250,12 @@ fix: "Add '10.20.0.50 files.lab.example files' to /etc/hosts, or set the right i
 Configure a second interface with static IPv4 and IPv6 and add a local name - without touching the management link.
 
 ::lab[NET-01]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[NET-02]
+
+::lab[NET-03]
 
 ## Quiz
 

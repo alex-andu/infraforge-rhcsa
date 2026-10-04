@@ -1,0 +1,145 @@
+id: FUND-01
+title: First hour on a new server
+version: 1
+mode: independent
+level: foundation
+minutes: 35
+summary: Record the facts of a new server from the system itself and its documentation, edit a contact file, and prove that switching users with su - and running a command through sudo both work.
+story: |
+  You have just been handed **servera**, a freshly installed RHEL 10 machine, and the team wants a short handover
+  record in `/root/facts`. Two accounts already exist: `lena`, a junior administrator, and `opsadmin`, who has sudo
+  rights. Both have the password `Lab-Password-2026`. There is no internet access, so every answer must come from
+  the system and its installed documentation.
+objectives: [TOOLS-01, TOOLS-05, TOOLS-07, TOOLS-11]
+skills: [shell-basics, documentation, sudo]
+commands: [uname, cat, man, whatis, rpm, ls, vim, su, sudo, whoami, pwd]
+learning:
+  - Read the kernel and OS release from the running system and save exact command output to a file
+  - Find which manual sections document a name and where a package keeps its documentation
+  - Edit an existing text file so that it holds exactly the requested lines
+  - Switch to another user with a login shell and work in that user's environment
+  - Use sudo as a delegated administrator and understand which user performs a redirection
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Newly installed server }
+setup:
+  - component: local-users
+    with: { users: "lena opsadmin" }
+  - component: sudoers-dropin
+    with: { name: opsadmin, content: "opsadmin ALL=(ALL) ALL" }
+  - component: directory
+    with: { path: /root/facts, mode: "0700" }
+  - component: file-content
+    with:
+      path: /root/contacts.txt
+      content: |-
+        # Escalation contacts for servera
+        Primary: ops-team@lab.example.com
+        On-call: TBD
+  - component: file-content
+    with: { path: /root/handover/access-code.txt, content: "HANDOVER-7Q4-RT9", mode: "0600", dir_mode: "0700" }
+tasks:
+  - id: release
+    title: Kernel and release
+    description: |
+      - Save the release of the **running kernel** (for example `6.12.0-55.9.1.el10_0.x86_64`), and nothing else,
+        into `/root/facts/kernel.txt`.
+      - Save the one-line operating system release description, exactly as the system stores it in
+        `/etc/redhat-release`, into `/root/facts/release.txt`.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/facts/kernel.txt, reference: "uname -r", sort: false, label: "kernel.txt holds the running kernel release" }
+      - { type: output_file, path: /root/facts/release.txt, reference: "cat /etc/redhat-release", sort: false, label: "release.txt holds the OS release line" }
+
+  - id: documentation
+    title: Where the documentation is
+    description: |
+      - The name `crontab` is documented in more than one section of the manual. Save the **section numbers** in
+        which a manual page called exactly `crontab` exists into `/root/facts/crontab-sections.txt`, one number
+        per line (for example `8`), nothing else.
+      - Save the names of the entries in the package documentation directory of **chrony**
+        (`/usr/share/doc/chrony`) into `/root/facts/chrony-docs.txt`, one name per line, without the directory
+        part.
+    skills: [documentation]
+    checks:
+      - { type: output_file, path: /root/facts/crontab-sections.txt, reference: "man -f crontab 2>/dev/null | awk '$1 == \"crontab\" { gsub(/[()]/, \"\", $2); print $2 }' | sort -u", label: "crontab-sections.txt lists every manual section that has a crontab page" }
+      - { type: output_file, path: /root/facts/chrony-docs.txt, reference: "ls -1 /usr/share/doc/chrony", label: "chrony-docs.txt lists the chrony documentation entries" }
+
+  - id: contacts
+    title: Update the contact file
+    description: |
+      Edit `/root/contacts.txt` (with vim or any editor you like) so that the on-call contact is `lena` and a
+      backup contact is added as the last line. The file must contain exactly these lines, in this order:
+
+      ```
+      # Escalation contacts for servera
+      Primary: ops-team@lab.example.com
+      On-call: lena
+      Backup: opsadmin
+      ```
+    skills: [shell-basics]
+    checks:
+      - type: output_file
+        path: /root/contacts.txt
+        reference: "printf '%s\\n' '# Escalation contacts for servera' 'Primary: ops-team@lab.example.com' 'On-call: lena' 'Backup: opsadmin'"
+        sort: false
+        label: "/root/contacts.txt holds exactly the four requested lines, in order"
+
+  - id: switch-user
+    title: Work as lena
+    description: |
+      Switch to the user `lena` **with a login shell**, so that you get her environment and start in her home
+      directory. Without changing directory, save the output of `whoami` followed by the output of `pwd` into
+      `~/login-check.txt` (two lines). The file must belong to `lena`.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /home/lena/login-check.txt, reference: "printf '%s\\n' lena /home/lena", sort: false, label: "login-check.txt shows lena working in /home/lena" }
+      - { type: owner, path: /home/lena/login-check.txt, user: lena }
+
+  - id: sudo
+    title: A delegated administrator at work
+    description: |
+      The file `/root/handover/access-code.txt` can be read only by root. Log in as `opsadmin` (for example with
+      `su - opsadmin`) and, **as opsadmin**, use sudo to read the file and save its content into
+      `/home/opsadmin/access-code.txt`. That copy must belong to `opsadmin`. Leave the original where it is.
+    skills: [sudo]
+    checks:
+      - { type: file_contains, path: /home/opsadmin/access-code.txt, pattern: "HANDOVER-7Q4-RT9", fixed: true }
+      - { type: owner, path: /home/opsadmin/access-code.txt, user: opsadmin }
+      - { type: command, run: "journalctl -q --no-pager _COMM=sudo | grep -Eq 'opsadmin : .*USER=root'", persistent: false, label: "The system log shows opsadmin running a command as root through sudo" }
+      - { type: file_contains, path: /root/handover/access-code.txt, pattern: "HANDOVER-7Q4-RT9", fixed: true, label: "The original access code is still in /root/handover" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  uname -r > /root/facts/kernel.txt
+  cat /etc/redhat-release > /root/facts/release.txt
+
+  man -f crontab                     # crontab (1) ... and crontab (5) ...
+  printf '%s\n' 1 5 > /root/facts/crontab-sections.txt
+  ls /usr/share/doc/chrony > /root/facts/chrony-docs.txt    # ls prints one name per line into a file
+
+  vim /root/contacts.txt             # change TBD to lena, then "o" on the last line: Backup: opsadmin, :wq
+  cat -A /root/contacts.txt          # every line ends in $, no stray spaces
+
+  su - lena
+  whoami > ~/login-check.txt         # lena
+  pwd >> ~/login-check.txt           # /home/lena (the dash started a login shell in her home)
+  exit
+
+  su - opsadmin
+  sudo cat /root/handover/access-code.txt > ~/access-code.txt    # password: Lab-Password-2026
+  ls -l ~/access-code.txt            # owned by opsadmin
+  exit
+  ```
+
+  `uname -r` reports the kernel that is running; `/etc/redhat-release` describes the installed release. `man -f`
+  (the same as `whatis`) lists every section that has a page of exactly that name: section 1 for the command,
+  section 5 for the file format. If it prints "nothing appropriate", the index needs `mandb`.
+
+  `su -` starts a login shell: lena's environment, her home as the working directory. Without the dash, `pwd`
+  would still show the directory you came from.
+
+  In `sudo cat FILE > ~/copy` only `cat` runs as root. The redirection is done by opsadmin's own shell before sudo
+  starts, which is why the copy belongs to opsadmin and why `sudo echo x > /root/file` fails with "Permission
+  denied". sudo asks for the **caller's** password and records every command in the journal.
+tags: [shell, uname, man, documentation, vim, su, sudo]

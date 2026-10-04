@@ -8,7 +8,7 @@ summary: How to approach a performance-based RHCSA exam - read and order the tas
 objectives: [RUN-01, RUN-02]
 skills: [boot, documentation, systemd]
 commands: [systemctl, man, findmnt, grubby, firewall-cmd]
-labs: [INT-01]
+labs: [EXAM-01, INT-01, INT-02, INT-03, INT-04, INT-05, EXAM-02]
 terms: [default-target, fstab, runtime-config, persistent-journal]
 related: [documentation, troubleshooting-method, boot-troubleshooting, persistent-mounts-swap]
 sources:
@@ -220,10 +220,28 @@ fix: "In emergency mode: mount -o remount,rw /, correct /etc/fstab, systemctl da
 
 ## Lab
 
-An integrated drill: several small tasks across modules, graded after a reboot, so that persistence and verification
+Start with a guided walk-through of the method on a small assignment:
+
+::lab[EXAM-01]
+
+Then an integrated drill: several small tasks across modules, graded after a reboot, so that persistence and verification
 become a habit.
 
 ::lab[INT-01]
+
+Four more integrated labs, each a realistic assignment that crosses several chapters:
+
+::lab[INT-02]
+
+::lab[INT-03]
+
+::lab[INT-04]
+
+::lab[INT-05]
+
+Finally, find what a colleague's practice run would lose at the grading reboot:
+
+::lab[EXAM-02]
 
 ## Quiz
 

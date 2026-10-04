@@ -11,7 +11,7 @@ reboot where the task demands persistence, never on the commands typed.
 |---|---|
 | Curriculum | 15 modules mapped to the official RHEL 10 EX200 objectives; 35 full lessons (2 of them Beyond RHCSA) (theory, diagrams, annotated output, verification, common mistakes, "Why did this fail?", exam focus, cheat sheet) |
 | Practice | 230 quiz questions, 126 commands with examples and drills, 131 glossary terms with hover definitions |
-| Labs | 33 labs on real VMs, at least one per lesson, in guided, assisted, independent and troubleshooting modes, plus the integrated persistence drill INT-01 |
+| Labs | 66 labs on real VMs: every chapter has a guided, an independent and a troubleshooting lab (plus assisted ones), and the exam-preparation chapter has a guided exam walk-through, five integrated assignments and a lost-on-reboot troubleshooting lab |
 | Mock exam | Practice exam 1: 17 tasks on two VMs, 150 minutes, no hints, graded after a reboot |
 | Grading | 67 state check types (users, permissions, services, SELinux, firewalld, networking, storage, LVM, NFS, autofs, scripts…) with live and post-reboot passes |
 | Analytics | six-dimension skill mastery, objective readiness, capped exam readiness, deterministic recommendations ([MASTERY](docs/MASTERY.md)) |

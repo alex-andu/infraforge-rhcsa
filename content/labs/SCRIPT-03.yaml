@@ -1,0 +1,333 @@
+id: SCRIPT-03
+title: Build a log-size checker step by step
+version: 1
+mode: guided
+level: foundation
+minutes: 40
+summary: Write one administration script from an empty file - shebang and executable bit, argument checks with $# and $1, a for loop over the remaining arguments, command substitution, if/else decisions and meaningful exit codes - testing each stage with the same cases the grader uses.
+story: |
+  The operations team on **servera** wants a small command, `logsize`, that tells them which log files have grown
+  past a limit. A monitoring job will call it and act on its **exit code**, so the behaviour must be exact. The
+  sample logs in `/srv/logs` (one of them with a space in its name) have a known number of lines, so every test
+  gives the same answer on any machine.
+objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
+skills: [shell-scripting]
+commands: [bash, test, wc, vim]
+learning:
+  - Create an executable script with a shebang in a directory on PATH
+  - Validate the number and format of arguments with $#, $1 and [[ =~ ]], and use shift
+  - Loop over "$@" safely, including file names with spaces
+  - Capture command output with $( ) and compare numbers with test
+  - Return exit codes that another program can act on
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Operations server }
+setup:
+  - component: file-content
+    with:
+      path: /srv/logs/app.log
+      content: |-
+        08:00 INFO start
+        08:01 INFO request served
+        08:02 WARN slow query
+        08:03 INFO request served
+        08:04 ERROR timeout
+        08:05 INFO request served
+        08:06 INFO cache refreshed
+        08:07 INFO request served
+        08:08 WARN slow query
+        08:09 INFO request served
+        08:10 INFO request served
+        08:11 INFO stop
+  - component: file-content
+    with:
+      path: /srv/logs/db.log
+      content: |-
+        08:00 db started
+        08:05 checkpoint
+        08:10 db stopped
+  - component: file-content
+    with:
+      path: "/srv/logs/web access.log"
+      content: |-
+        10.20.1.15 GET /
+        10.20.1.15 GET /login
+        10.20.3.7 GET /
+        10.20.3.7 GET /api/orders
+        10.20.2.99 GET /static/app.js
+tasks:
+  - id: skeleton
+    title: An executable script on the PATH
+    description: |
+      Create `/usr/local/bin/logsize`, a Bash script (first line `#!/bin/bash`) with mode **755**, so that every
+      user can run it by name.
+    skills: [shell-scripting]
+    steps:
+      - title: Look at the test data
+        explain: '`wc -l` counts lines. These are the numbers the finished script must report.'
+        command: wc -l /srv/logs/*
+        expected: |
+          12 /srv/logs/app.log
+           3 /srv/logs/db.log
+           5 /srv/logs/web access.log
+          20 total
+        why: Knowing the expected answer before you write code is how you notice when the script is wrong.
+      - title: Write the first version
+        explain: |
+          The **shebang** `#!/bin/bash` tells the kernel which interpreter runs the file. The comment documents the
+          usage for the next administrator. The quoted `'EOF'` stops the shell from expanding `$` inside the
+          here-document, so the text lands in the file exactly as typed (vim works just as well).
+        command: |
+          cat > /usr/local/bin/logsize <<'EOF'
+          #!/bin/bash
+          # logsize THRESHOLD FILE... - report the line count of each log file
+          echo "logsize: not finished yet"
+          EOF
+      - title: Make it executable and run it by name
+        explain: '`chmod 755` gives everyone read and execute, and only root write. `/usr/local/bin` is in every user''s PATH, so the name alone is enough.'
+        command: chmod 755 /usr/local/bin/logsize && logsize; echo "exit=$?"
+        expected: |
+          logsize: not finished yet
+          exit=0
+        why: Without the execute bit, running it by name fails with "Permission denied" - and so does the grader.
+    checks:
+      - { type: mode, path: /usr/local/bin/logsize, mode: "755" }
+      - { type: command, run: "head -n 1 /usr/local/bin/logsize | grep -Eq '^#! ?(/usr)?/bin/bash'", label: "The first line is a Bash shebang" }
+
+  - id: arguments
+    title: Validate the arguments
+    description: |
+      `logsize THRESHOLD FILE...` needs a whole-number threshold followed by at least one file. With fewer than two
+      arguments, or a threshold that is not a whole number, it prints a usage message to **standard error** and exits
+      with status **2**, printing nothing on standard output.
+    skills: [shell-scripting]
+    steps:
+      - title: Check the argument count, then the threshold
+        explain: |
+          `$#` is the number of arguments. `[ "$#" -lt 2 ]` is the `test` command comparing integers (the spaces
+          inside the brackets are required). `>&2` sends the message to standard error, and `exit 2` ends the script
+          with that status. `$1` is the first argument; after `threshold=$1`, `shift` drops it, so `"$@"` holds only
+          the file names. `[[ $threshold =~ ^[0-9]+$ ]]` is true when the value is one or more digits.
+        command: |
+          cat > /usr/local/bin/logsize <<'EOF'
+          #!/bin/bash
+          # logsize THRESHOLD FILE... - report the line count of each log file
+          if [ "$#" -lt 2 ]; then
+              echo "Usage: logsize THRESHOLD FILE..." >&2
+              exit 2
+          fi
+          threshold=$1
+          shift
+          if ! [[ $threshold =~ ^[0-9]+$ ]]; then
+              echo "logsize: THRESHOLD must be a whole number, not '$threshold'" >&2
+              exit 2
+          fi
+          echo "threshold $threshold, $# file(s)"
+          EOF
+        why: Checking input first keeps the rest of the script simple - everything after these lines can trust $threshold.
+      - title: Test the error cases
+        explain: '`$?` holds the exit status of the last command. `2>/dev/null` hides the usage text so you see only what goes to standard output.'
+        command: |
+          logsize 2>/dev/null; echo "exit=$?"
+          logsize 10 2>/dev/null; echo "exit=$?"
+          logsize ten /srv/logs/db.log; echo "exit=$?"
+          logsize 10 /srv/logs/db.log; echo "exit=$?"
+        expected: |
+          exit=2
+          exit=2
+          logsize: THRESHOLD must be a whole number, not 'ten'
+          exit=2
+          threshold 10, 1 file(s)
+          exit=0
+        why: A monitoring job cannot read your message; it reads the exit code. 2 conventionally means "called wrongly".
+    checks:
+      - type: script
+        path: /usr/local/bin/logsize
+        label: "logsize rejects missing arguments and a non-numeric threshold with exit 2"
+        runs:
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+          - { args: ["10"], expect_exit: 2, stdout_equals: "" }
+          - { args: ["ten", "/srv/logs/db.log"], expect_exit: 2, stdout_equals: "" }
+          - { args: ["-1", "/srv/logs/db.log"], expect_exit: 2, stdout_equals: "" }
+
+  - id: loop
+    title: Count the lines of each file
+    description: "For each file argument, in order, `logsize` prints one line `FILE: N lines`, where N is the number of lines in the file. File names with spaces must work."
+    skills: [shell-scripting]
+    steps:
+      - title: Loop over the files and capture wc's output
+        explain: |
+          `for f in "$@"` runs the body once per argument; the double quotes keep `web access.log` as **one** word.
+          `$(...)` is **command substitution**: the command's output replaces it, so `lines` holds the number.
+          `wc -l < "$f"` reads the file from standard input, so wc prints only the number, not the file name.
+        command: |
+          cat > /usr/local/bin/logsize <<'EOF'
+          #!/bin/bash
+          # logsize THRESHOLD FILE... - report the line count of each log file
+          if [ "$#" -lt 2 ]; then
+              echo "Usage: logsize THRESHOLD FILE..." >&2
+              exit 2
+          fi
+          threshold=$1
+          shift
+          if ! [[ $threshold =~ ^[0-9]+$ ]]; then
+              echo "logsize: THRESHOLD must be a whole number, not '$threshold'" >&2
+              exit 2
+          fi
+          for f in "$@"; do
+              lines=$(wc -l < "$f")
+              echo "$f: $lines lines"
+          done
+          EOF
+      - title: Test with a file name that contains a space
+        command: logsize 100 /srv/logs/app.log "/srv/logs/web access.log"
+        expected: |
+          /srv/logs/app.log: 12 lines
+          /srv/logs/web access.log: 5 lines
+        why: With `for f in $@` (no quotes) the loop would see `/srv/logs/web` and `access.log` as two files and fail on both.
+      - title: Trace the loop when something looks wrong
+        explain: '`bash -x` prints each command after expansion, prefixed with `+`, which shows exactly what each variable held.'
+        command: bash -x /usr/local/bin/logsize 100 /srv/logs/db.log
+        expected: |
+          + '[' 2 -lt 2 ']'
+          + threshold=100
+          + shift
+          + [[ 100 =~ ^[0-9]+$ ]]
+          + for f in "$@"
+          ++ wc -l
+          + lines=3
+          + echo '/srv/logs/db.log: 3 lines'
+          /srv/logs/db.log: 3 lines
+    checks:
+      - type: script
+        path: /usr/local/bin/logsize
+        label: "logsize prints the line count of every file, including names with spaces"
+        runs:
+          - { args: ["100", "/srv/logs/db.log"], expect_exit: 0, stdout_equals: "/srv/logs/db.log: 3 lines" }
+          - { args: ["100", "/srv/logs/app.log", "/srv/logs/web access.log"], expect_exit: 0, stdout_equals: "/srv/logs/app.log: 12 lines\n/srv/logs/web access.log: 5 lines" }
+
+  - id: decisions
+    title: Flag large and missing files, set the exit code
+    description: |
+      - A file with **more** lines than THRESHOLD is printed as `FILE: N lines (over)`; a file with exactly THRESHOLD
+        lines or fewer keeps the normal format.
+      - A path that is not a regular file is printed as `FILE: missing`, and the script continues with the next one.
+      - The script exits with **1** if any file was over the threshold or missing, otherwise with **0**.
+    skills: [shell-scripting]
+    steps:
+      - title: Add the decisions and remember the result
+        explain: |
+          `[ ! -f "$f" ]` is true when the path is not a regular file; `continue` skips to the next file. `-gt` compares
+          integers ("greater than"), so 3 lines with threshold 3 is **not** over. The variable `rc` starts at 0 and is
+          set to 1 whenever something needs attention; `exit "$rc"` returns it at the end, after every file was
+          reported.
+        command: |
+          cat > /usr/local/bin/logsize <<'EOF'
+          #!/bin/bash
+          # logsize THRESHOLD FILE... - report the line count of each log file
+          # exit 0: all files within the limit, 1: a file is over or missing, 2: usage error
+          if [ "$#" -lt 2 ]; then
+              echo "Usage: logsize THRESHOLD FILE..." >&2
+              exit 2
+          fi
+          threshold=$1
+          shift
+          if ! [[ $threshold =~ ^[0-9]+$ ]]; then
+              echo "logsize: THRESHOLD must be a whole number, not '$threshold'" >&2
+              exit 2
+          fi
+          rc=0
+          for f in "$@"; do
+              if [ ! -f "$f" ]; then
+                  echo "$f: missing"
+                  rc=1
+                  continue
+              fi
+              lines=$(wc -l < "$f")
+              if [ "$lines" -gt "$threshold" ]; then
+                  echo "$f: $lines lines (over)"
+                  rc=1
+              else
+                  echo "$f: $lines lines"
+              fi
+          done
+          exit "$rc"
+          EOF
+        why: Exiting at the first problem would hide the state of the remaining files; reporting everything and exiting once is what a monitoring job needs.
+      - title: Test every branch
+        command: |
+          logsize 5 /srv/logs/app.log /srv/logs/db.log; echo "exit=$?"
+          logsize 3 /srv/logs/db.log; echo "exit=$?"
+          logsize 5 /srv/logs/none.log /srv/logs/db.log; echo "exit=$?"
+        expected: |
+          /srv/logs/app.log: 12 lines (over)
+          /srv/logs/db.log: 3 lines
+          exit=1
+          /srv/logs/db.log: 3 lines
+          exit=0
+          /srv/logs/none.log: missing
+          /srv/logs/db.log: 3 lines
+          exit=1
+      - title: Check the syntax and run it as an ordinary user
+        explain: '`bash -n` parses the script without running it. `runuser -u nobody` runs it as an unprivileged user, as the monitoring job will.'
+        command: bash -n /usr/local/bin/logsize && runuser -u nobody -- logsize 20 /srv/logs/app.log; echo "exit=$?"
+        expected: |
+          /srv/logs/app.log: 12 lines
+          exit=0
+    checks:
+      - type: script
+        path: /usr/local/bin/logsize
+        label: "logsize flags files over the threshold and missing files, and sets the exit code"
+        runs:
+          - { args: ["5", "/srv/logs/app.log", "/srv/logs/db.log"], expect_exit: 1, stdout_equals: "/srv/logs/app.log: 12 lines (over)\n/srv/logs/db.log: 3 lines" }
+          - { args: ["3", "/srv/logs/db.log"], expect_exit: 0, stdout_equals: "/srv/logs/db.log: 3 lines" }
+          - { args: ["5", "/srv/logs/none.log", "/srv/logs/db.log"], expect_exit: 1, stdout_equals: "/srv/logs/none.log: missing\n/srv/logs/db.log: 3 lines" }
+          - { args: ["4", "/srv/logs/web access.log"], expect_exit: 1, stdout_equals: "/srv/logs/web access.log: 5 lines (over)" }
+      - type: script
+        path: /usr/local/bin/logsize
+        as_user: nobody
+        label: "An unprivileged user can run logsize"
+        runs:
+          - { args: ["20", "/srv/logs/app.log"], expect_exit: 0, stdout_equals: "/srv/logs/app.log: 12 lines" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  cat > /usr/local/bin/logsize <<'EOF'
+  #!/bin/bash
+  # logsize THRESHOLD FILE... - report the line count of each log file
+  # exit 0: all files within the limit, 1: a file is over or missing, 2: usage error
+  if [ "$#" -lt 2 ]; then
+      echo "Usage: logsize THRESHOLD FILE..." >&2
+      exit 2
+  fi
+  threshold=$1
+  shift
+  if ! [[ $threshold =~ ^[0-9]+$ ]]; then
+      echo "logsize: THRESHOLD must be a whole number, not '$threshold'" >&2
+      exit 2
+  fi
+  rc=0
+  for f in "$@"; do
+      if [ ! -f "$f" ]; then
+          echo "$f: missing"
+          rc=1
+          continue
+      fi
+      lines=$(wc -l < "$f")
+      if [ "$lines" -gt "$threshold" ]; then
+          echo "$f: $lines lines (over)"
+          rc=1
+      else
+          echo "$f: $lines lines"
+      fi
+  done
+  exit "$rc"
+  EOF
+  chmod 755 /usr/local/bin/logsize
+  logsize 5 /srv/logs/app.log /srv/logs/db.log "/srv/logs/web access.log"; echo $?
+  ```
+
+  The argument count is checked before `$1` is used, the threshold is validated before it reaches `-gt` (which
+  would otherwise fail with "integer expression expected"), every expansion is quoted so names with spaces stay
+  whole, and the exit status is decided once, after all files were reported.
+tags: [bash, scripting, arguments, loops, test, command-substitution, exit-codes]

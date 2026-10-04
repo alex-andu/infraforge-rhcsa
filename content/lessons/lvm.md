@@ -8,7 +8,7 @@ summary: Build physical volumes, volume groups and logical volumes, size them in
 objectives: [STOR-02, STOR-03, STOR-04, STOR-06, FS-04]
 skills: [lvm, filesystems, swap]
 commands: [pvcreate, pvs, vgcreate, vgs, vgdisplay, vgextend, lvcreate, lvs, lvextend, lvremove, xfs-growfs, df, mkfs, mkswap, swapon]
-labs: [LVM-01, LVM-02]
+labs: [LVM-01, LVM-02, LVM-04]
 terms: [lvm, physical-volume, volume-group, logical-volume, physical-extent, xfs, ext4, swap]
 related: [partitions-filesystems, persistent-mounts-swap]
 sources:
@@ -244,6 +244,10 @@ Build LVM storage from two disks with custom extents, then grow a full volume gr
 ::lab[LVM-01]
 
 ::lab[LVM-02]
+
+More practice for this chapter, from step-by-step to troubleshooting:
+
+::lab[LVM-04]
 
 ## Quiz
 

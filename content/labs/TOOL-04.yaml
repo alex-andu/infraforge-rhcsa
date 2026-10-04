@@ -1,0 +1,140 @@
+id: TOOL-04
+title: Audit bundle
+version: 1
+mode: independent
+level: foundation
+minutes: 40
+summary: Assemble an audit bundle with only a requirement list - collect a user's files with find, save grep and pipeline results, separate output from errors, create a hard and a relative symbolic link, and pack the reports into a bzip2 archive.
+story: |
+  An internal audit of **servera** starts tomorrow. The auditors asked for a bundle under `/root/audit`: everything
+  that belongs to the departing user `rbrown`, a few facts about the local accounts, and an archive of the quarterly
+  reports. The reports directory also needs two links that the reporting tool expects.
+objectives: [TOOLS-02, TOOLS-03, TOOLS-06, TOOLS-08, TOOLS-09]
+skills: [files, redirection, grep-regex, archives]
+commands: [find, cp, mkdir, grep, cut, sort, uniq, wc, cat, ln, tar, bzip2]
+prerequisites: [TOOL-02, TOOL-03]
+learning:
+  - Find every file of one owner across the file system and copy it with its attributes
+  - Turn grep, cut, sort and wc pipelines into exact result files
+  - Send standard output and standard error of one command to different files
+  - Create a hard link and a symbolic link with a relative target
+  - Create a bzip2-compressed tar archive of a directory
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server under audit }
+setup:
+  - component: user-files
+    with: { user: rbrown, paths: "/srv/finance/rbrown-ledger.csv /var/tmp/rbrown-export.dat /opt/tools/rbrown-sync.sh /home/rbrown/todo.txt", decoy: /srv/finance/q3-ledger.csv }
+  - component: file-content
+    with:
+      path: /srv/reports/2026/q3/summary.txt
+      content: |-
+        Q3 2026 summary
+        Incidents: 4
+        Changes: 31
+  - component: file-content
+    with:
+      path: /srv/reports/2026/q2/summary.txt
+      content: |-
+        Q2 2026 summary
+        Incidents: 6
+        Changes: 27
+  - component: file-content
+    with:
+      path: /srv/inventory/hosts.txt
+      content: |-
+        servera 10.20.0.10 web
+        serverb 10.20.0.11 db
+        serverc 10.20.0.12 backup
+tasks:
+  - id: rbrown-files
+    title: Collect rbrown's files
+    description: |
+      Copy **every regular file owned by `rbrown`**, wherever it is on the system (his home directory included,
+      hidden files too), into the directory `/root/audit/rbrown`, keeping each file's name, owner and timestamps.
+      Files of other users must not be copied, and the originals stay where they are.
+    skills: [files]
+    checks:
+      - { type: path_exists, path: /root/audit/rbrown/rbrown-ledger.csv, kind: file }
+      - { type: path_exists, path: /root/audit/rbrown/rbrown-export.dat, kind: file }
+      - { type: path_exists, path: /root/audit/rbrown/rbrown-sync.sh, kind: file }
+      - { type: path_exists, path: /root/audit/rbrown/todo.txt, kind: file }
+      - { type: path_exists, path: /root/audit/rbrown/.bash_profile, kind: file, label: "Hidden files from the home directory were collected too" }
+      - { type: owner, path: /root/audit/rbrown/rbrown-export.dat, user: rbrown, label: "The copies keep rbrown as owner" }
+      - { type: path_absent, path: /root/audit/rbrown/q3-ledger.csv, label: "root's ledger was not collected" }
+      - { type: path_exists, path: /srv/finance/rbrown-ledger.csv, kind: file, label: "The originals were copied, not moved" }
+
+  - id: account-facts
+    title: Account facts
+    description: |
+      Create these files from `/etc/passwd`:
+
+      - `/root/audit/bash-accounts.txt`: the complete lines of every account whose login shell is exactly
+        `/bin/bash`, in their original order.
+      - `/root/audit/shells.txt`: every login shell that appears in `/etc/passwd`, **once each**, sorted.
+      - `/root/audit/nologin-count.txt`: only the **number** of accounts whose login shell ends in `nologin`.
+    skills: [grep-regex, redirection]
+    checks:
+      - { type: output_file, path: /root/audit/bash-accounts.txt, reference: "grep ':/bin/bash$' /etc/passwd", sort: false }
+      - { type: output_file, path: /root/audit/shells.txt, reference: "cut -d: -f7 /etc/passwd | sort -u", label: "shells.txt lists each shell exactly once" }
+      - { type: output_file, path: /root/audit/nologin-count.txt, reference: "grep -c 'nologin$' /etc/passwd", sort: false, label: "nologin-count.txt holds the correct number" }
+
+  - id: streams
+    title: Output and errors apart
+    description: |
+      The command `cat /srv/inventory/hosts.txt /srv/inventory/retired.txt` prints the inventory and fails for the
+      second file. Run it so that the inventory ends up in `/root/audit/inventory.txt` and **only** the error
+      message ends up in `/root/audit/errors.log`.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/audit/inventory.txt, reference: "cat /srv/inventory/hosts.txt", sort: false }
+      - { type: file_contains, path: /root/audit/errors.log, pattern: "retired.txt", fixed: true, label: "errors.log holds the error about retired.txt" }
+      - { type: file_contains, path: /root/audit/errors.log, pattern: "10.20.0.1", fixed: true, negate: true, label: "errors.log holds no inventory lines" }
+
+  - id: links
+    title: Links for the reporting tool
+    description: |
+      - `/srv/reports/q3-summary.txt` must be a **hard link** to `/srv/reports/2026/q3/summary.txt`.
+      - `/srv/reports/latest` must be a **symbolic link** whose stored target is the **relative** path `2026/q3`,
+        so that `/srv/reports/latest/summary.txt` opens the Q3 summary.
+    skills: [files]
+    checks:
+      - { type: hardlink, path: /srv/reports/q3-summary.txt, other: /srv/reports/2026/q3/summary.txt }
+      - { type: symlink, path: /srv/reports/latest, target: 2026/q3 }
+      - { type: file_contains, path: /srv/reports/latest/summary.txt, pattern: "Q3 2026 summary", fixed: true, label: "The link resolves to the Q3 summary" }
+
+  - id: archive
+    title: Archive the reports
+    description: Create `/root/audit/reports.tar.bz2`, a **bzip2**-compressed tar archive of the whole `/srv/reports` directory.
+    skills: [archives]
+    checks:
+      - { type: archive, path: /root/audit/reports.tar.bz2, compression: bzip2, contains: [reports/2026/q3/summary.txt, reports/2026/q2/summary.txt] }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  mkdir -p /root/audit/rbrown
+  find / -type f -user rbrown -not -path '/root/audit/*' -not -path '/proc/*' \
+       -exec cp -p {} /root/audit/rbrown/ \; 2>/dev/null
+  ls -la /root/audit/rbrown
+
+  grep ':/bin/bash$' /etc/passwd > /root/audit/bash-accounts.txt
+  cut -d: -f7 /etc/passwd | sort -u > /root/audit/shells.txt
+  grep -c 'nologin$' /etc/passwd > /root/audit/nologin-count.txt
+
+  cat /srv/inventory/hosts.txt /srv/inventory/retired.txt > /root/audit/inventory.txt 2> /root/audit/errors.log
+
+  ln /srv/reports/2026/q3/summary.txt /srv/reports/q3-summary.txt
+  ln -s 2026/q3 /srv/reports/latest
+  readlink /srv/reports/latest; cat /srv/reports/latest/summary.txt
+
+  tar -cjf /root/audit/reports.tar.bz2 /srv/reports      # or: tar -cjf ... -C /srv reports
+  file /root/audit/reports.tar.bz2; tar -tjf /root/audit/reports.tar.bz2
+  ```
+
+  `find -user` matches by owner anywhere, including dot files that `ls` and globs skip; `cp -p` (run as root) keeps
+  owner, mode and timestamps. The `$` anchor makes `:/bin/bash$` match only the last field, and `sort -u` removes
+  duplicates after sorting (`uniq` alone only removes adjacent duplicates). `grep -c` counts matching lines; `wc -l`
+  after a grep gives the same number. `2>` redirects only file descriptor 2, so the listing and the error never
+  mix. A symbolic link stores its target as text and resolves it relative to the link's own directory, which is
+  why `2026/q3` works from `/srv/reports` wherever the tree is mounted or copied.
+tags: [find, grep, pipes, redirection, links, tar, bzip2]
