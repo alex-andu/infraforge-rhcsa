@@ -1,0 +1,133 @@
+# Components for the exam-style task catalog (packages, systemd, networking, firewall). Scripts run as root on the
+# target node with `set -euo pipefail`; every {{param}} is replaced by a validated, shell-quoted value.
+components:
+  - id: xtb-simple-service
+    kind: setup
+    title: Small long-running systemd service
+    description: >
+      Installs a copy of an existing program under the service name in /usr/local/bin (default: a copy of sleep that
+      waits forever) and a unit /usr/lib/systemd/system/NAME.service that runs it as a given user, the way a vendor
+      package ships a service (so `systemctl mask` and `systemctl edit` work on it), then sets the unit's boot
+      (enabled) and runtime (started) state. Used for exercises on starting, enabling, masking and tuning services
+      without touching the services of the operating system.
+    params:
+      name: { type: unit, description: "Service name without .service, e.g. ledger-sync" }
+      title: { type: string, default: "Line-of-business agent", description: Value of Description= }
+      source: { type: path, default: /usr/bin/sleep, description: Program copied to /usr/local/bin/NAME }
+      arg: { type: string, default: infinity, description: Single argument passed to the program }
+      user: { type: name, default: root, description: "Account the service runs as (created if missing)" }
+      enabled: { type: bool, default: true }
+      started: { type: bool, default: true }
+    script: |
+      n={{name}}; title={{title}}; src={{source}}; arg={{arg}}; u={{user}}
+      [[ $n =~ ^[a-z][a-z0-9-]*$ ]] || { echo "service name must be lowercase letters, digits and dashes" >&2; exit 1; }
+      [[ $arg =~ ^[A-Za-z0-9/._-]+$ ]] || { echo "arg must be a single word or path" >&2; exit 1; }
+      [[ $title =~ ^[A-Za-z0-9\ .,:()_-]+$ ]] || { echo "title may only contain letters, digits and simple punctuation" >&2; exit 1; }
+      [ -x "$src" ] || { echo "$src is not an executable program" >&2; exit 1; }
+      install -m 0755 "$src" "/usr/local/bin/$n"
+      restorecon -F "/usr/local/bin/$n" 2>/dev/null || true
+      id "$u" >/dev/null 2>&1 || useradd -m "$u"
+      cat > "/usr/lib/systemd/system/$n.service" <<EOF
+      [Unit]
+      Description=$title
+      After=network.target
+
+      [Service]
+      ExecStart=/usr/local/bin/$n $arg
+      User=$u
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      restorecon -F "/usr/lib/systemd/system/$n.service" 2>/dev/null || true
+      systemctl daemon-reload
+      if [ {{enabled}} = true ]; then systemctl enable -q "$n.service"; else systemctl disable -q "$n.service" 2>/dev/null || true; fi
+      if [ {{started}} = true ]; then systemctl restart "$n.service"; else systemctl stop "$n.service" 2>/dev/null || true; fi
+    verify: |
+      n={{name}}
+      [ -f "/usr/lib/systemd/system/$n.service" ] || exit 1
+      if [ {{started}} = true ]; then systemctl is-active -q "$n.service"; else ! systemctl is-active -q "$n.service"; fi
+
+  - id: xtb-timer-broken
+    kind: fault
+    title: systemd timer with a faulty line
+    description: >
+      Writes a oneshot service NAME.service and a timer NAME.timer whose [Timer] section contains one given line
+      verbatim (for example a misspelled `OnCalender=` key), reloads systemd and tries to enable and start the timer.
+      With a misspelled key systemd ignores the line, finds no trigger and refuses to load the timer ("Timer unit
+      lacks value setting"), so the job never runs. Realistic: a timer typed by hand and never checked.
+    params:
+      name: { type: unit, description: "Timer and service name without suffix, e.g. stock-audit" }
+      command: { type: string, description: "ExecStart= of the service (absolute path and arguments)" }
+      timer_line: { type: string, description: "The [Timer] line, written verbatim, e.g. OnCalender=*-*-* 02:30:00" }
+      user: { type: name, default: root, description: "Account the service runs as (created if missing)" }
+    script: |
+      n={{name}}; cmd={{command}}; line={{timer_line}}; u={{user}}
+      [[ $n =~ ^[a-z][a-z0-9-]*$ ]] || { echo "unit name must be lowercase letters, digits and dashes" >&2; exit 1; }
+      [[ $cmd =~ ^/[A-Za-z0-9/._\ -]+$ ]] || { echo "command must be an absolute path with simple arguments" >&2; exit 1; }
+      [[ $line =~ ^[A-Za-z]+=[A-Za-z0-9*:\ ./-]+$ ]] || { echo "timer_line must look like Key=value" >&2; exit 1; }
+      id "$u" >/dev/null 2>&1 || useradd -m "$u"
+      cat > "/etc/systemd/system/$n.service" <<EOF
+      [Unit]
+      Description=Scheduled job $n
+
+      [Service]
+      Type=oneshot
+      User=$u
+      ExecStart=$cmd
+      EOF
+      cat > "/etc/systemd/system/$n.timer" <<EOF
+      [Unit]
+      Description=Schedule for $n
+
+      [Timer]
+      $line
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+      EOF
+      restorecon -F "/etc/systemd/system/$n.service" "/etc/systemd/system/$n.timer" 2>/dev/null || true
+      systemctl daemon-reload
+      systemctl enable -q --now "$n.timer" >/dev/null 2>&1 || true
+    verify: |
+      [ -f /etc/systemd/system/{{name}}.timer ] && ! systemctl is-active -q {{name}}.timer
+
+  - id: xtb-flatpak-remote
+    kind: setup
+    title: System-wide Flatpak remote
+    description: >
+      Adds a Flatpak remote with the given name and URL to the system installation without contacting it (no
+      signature verification, no metadata download), then enables or disables it. Used as an existing remote that a
+      task asks to change or remove; works without internet access.
+    params:
+      name: { type: name, description: Remote name }
+      url: { type: url, description: Repository URL }
+      enabled: { type: bool, default: true }
+    script: |
+      rpm -q flatpak >/dev/null || { echo "flatpak is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      name={{name}}; url={{url}}
+      if ! flatpak remotes --system --show-disabled --columns=name | grep -qxF -- "$name"; then
+        # remote-add writes the configuration first; an unreachable URL only makes the optional metadata update fail.
+        timeout 90 flatpak remote-add --system --no-gpg-verify "$name" "$url" >/dev/null 2>&1 || true
+      fi
+      flatpak remote-modify --system --url="$url" "$name"
+      if [ {{enabled}} = true ]; then flatpak remote-modify --system --enable "$name"; else flatpak remote-modify --system --disable "$name"; fi
+    verify: |
+      flatpak remotes --system --show-disabled --columns=name | grep -qxF -- {{name}}
+
+  - id: xtb-package-installed
+    kind: setup
+    title: Package installed from the configured repositories
+    description: >
+      Installs one package with dnf from the repositories already configured on the node (labs with
+      `requires: [repo]`, after a repo-file component). Used for tasks that start from software someone installed
+      by mistake.
+    params:
+      package: { type: name, description: "Package name, e.g. vsftpd" }
+    script: |
+      p={{package}}
+      rpm -q "$p" >/dev/null 2>&1 || dnf -y -q install "$p" >/dev/null
+    verify: |
+      rpm -q {{package}} >/dev/null

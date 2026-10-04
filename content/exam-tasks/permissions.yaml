@@ -1,0 +1,295 @@
+tasks:
+  - id: XT-PERM-01
+    category: permissions
+    level: foundation
+    title: The amber report
+    summary: Set the owner, group and standard permissions of a report file and of its directory.
+    points: 10
+    minutes: 6
+    objectives: [TOOLS-10]
+    skills: [permissions]
+    commands: [chown, chgrp, chmod, ls]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: amos, group: amberteam, password: Exam-Pass-2026 } }
+      - component: file-content
+        with:
+          path: /srv/amber/report.csv
+          content: |-
+            month,orders,returns
+            2026-07,412,9
+            2026-08,388,14
+          mode: "0666"
+    description: |
+      - **`/srv/amber/report.csv`** belongs to the user **`amos`** and the group **`amberteam`**. amos can read and
+        write it, members of `amberteam` can only read it, and other users have no access.
+      - The directory **`/srv/amber`** stays owned by `root` but belongs to the group `amberteam`. root has full
+        access, group members can list and enter it but not create or delete files, and other users have no access.
+    checks:
+      - { type: owner, path: /srv/amber/report.csv, user: amos, group: amberteam }
+      - { type: mode, path: /srv/amber/report.csv, mode: "0640" }
+      - { type: owner, path: /srv/amber, user: root, group: amberteam }
+      - { type: mode, path: /srv/amber, mode: "0750" }
+      - { type: file_contains, path: /srv/amber/report.csv, pattern: "2026-08,388,14", fixed: true, label: The report content is unchanged }
+    solution: |
+      ```bash
+      chown amos:amberteam /srv/amber/report.csv
+      chmod 640 /srv/amber/report.csv          # or: chmod u=rw,g=r,o= /srv/amber/report.csv
+      chgrp amberteam /srv/amber
+      chmod 750 /srv/amber
+      ls -ld /srv/amber /srv/amber/report.csv
+      ```
+
+      Listing a directory needs `r`, entering it needs `x`, creating or deleting files in it needs `w` (with `x`).
+    tags: [chmod, chown, ugo]
+
+  - id: XT-PERM-02
+    category: permissions
+    level: foundation
+    title: A drop box for the clerks
+    summary: Create a directory where everybody can drop files, only one group can list it, and nobody can delete other people's files.
+    points: 10
+    minutes: 6
+    objectives: [TOOLS-10, FS-05]
+    skills: [permissions, groups]
+    commands: [groupadd, mkdir, chgrp, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    description: |
+      Create the group **`cedarclerks`** and the directory **`/srv/cedar-inbox`**, owned by `root` with full access
+      for root and group-owned by `cedarclerks`:
+
+      - **every** user on the system can create files in it,
+      - members of `cedarclerks` can also list its contents; other users cannot list it,
+      - nobody except root can delete or rename a file that belongs to another user.
+    checks:
+      - { type: group_exists, group: cedarclerks }
+      - { type: path_exists, path: /srv/cedar-inbox, kind: dir }
+      - { type: owner, path: /srv/cedar-inbox, user: root, group: cedarclerks }
+      - { type: mode, path: /srv/cedar-inbox, mode: "1773" }
+    solution: |
+      ```bash
+      groupadd cedarclerks
+      mkdir /srv/cedar-inbox
+      chgrp cedarclerks /srv/cedar-inbox
+      chmod 1773 /srv/cedar-inbox          # or: chmod u=rwx,g=rwx,o=wx,+t
+      ls -ld /srv/cedar-inbox              # drwxrwx-wt.
+      ```
+
+      Group members are judged by the group bits only, never by the "other" bits, so the group needs `w` as well to
+      create files. The sticky bit (`t`) limits deletion and renaming to the file's owner, the directory's owner and
+      root.
+    tags: [sticky-bit, chmod, drop-box]
+
+  - id: XT-PERM-03
+    category: permissions
+    level: intermediate
+    title: Shared directories for the dye works
+    summary: Create a group with members and two setgid directories, one private to the group and one that everyone can read.
+    points: 15
+    minutes: 10
+    objectives: [TOOLS-10, USERS-03, FS-05]
+    skills: [permissions, groups]
+    commands: [groupadd, usermod, mkdir, chgrp, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: "dalia doru", password: Exam-Pass-2026 } }
+    description: |
+      - Create the group **`dyeworks`** with GID **5520** and make the existing users **`dalia`** and **`doru`**
+        members of it.
+      - **`/srv/dyeworks`**: owned by `root`, group `dyeworks`. Members of `dyeworks` have full access, other users
+        none. Files and directories created inside automatically belong to the group `dyeworks`.
+      - **`/srv/dyeworks-public`**: owned by `root`, group `dyeworks`. Members have full access, every other user
+        can list and enter it but not create or delete anything. New files in it also belong to `dyeworks`
+        automatically.
+    checks:
+      - { type: group_exists, group: dyeworks, gid: 5520 }
+      - { type: group_member, user: dalia, group: dyeworks }
+      - { type: group_member, user: doru, group: dyeworks }
+      - { type: owner, path: /srv/dyeworks, user: root, group: dyeworks }
+      - { type: mode, path: /srv/dyeworks, mode: "2770" }
+      - { type: owner, path: /srv/dyeworks-public, user: root, group: dyeworks }
+      - { type: mode, path: /srv/dyeworks-public, mode: "2775" }
+    solution: |
+      ```bash
+      groupadd -g 5520 dyeworks
+      usermod -aG dyeworks dalia; usermod -aG dyeworks doru
+      mkdir /srv/dyeworks /srv/dyeworks-public
+      chgrp dyeworks /srv/dyeworks /srv/dyeworks-public
+      chmod 2770 /srv/dyeworks                 # or: chmod u=rwx,g=rwxs,o= /srv/dyeworks
+      chmod 2775 /srv/dyeworks-public
+      ls -ld /srv/dyeworks /srv/dyeworks-public
+      ```
+
+      The setgid bit on a directory makes new entries inherit the directory's group instead of the creator's
+      primary group. `r-x` for others lets everybody list and enter the public directory without changing it.
+    tags: [setgid, collaborative-directory, groups]
+
+  - id: XT-PERM-04
+    category: permissions
+    level: intermediate
+    title: Private defaults for two users
+    summary: Give two users their own default umask for every login shell, without changing the system-wide default.
+    points: 15
+    minutes: 8
+    objectives: [SEC-02]
+    skills: [umask]
+    commands: [umask, su]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: "elmar edda", password: Exam-Pass-2026 } }
+    description: |
+      Change the default permissions for new files of two users only; the system-wide defaults stay as they are.
+
+      - Files created by **`elmar`** must not be writable by his group and must not be accessible at all by other
+        users (umask **0027**).
+      - Files created by **`edda`** must be accessible only by edda herself (umask **0077**).
+
+      The settings apply to every login shell of these users.
+    checks:
+      - { type: umask, user: elmar, value: "0027" }
+      - { type: umask, user: edda, value: "0077" }
+    solution: |
+      ```bash
+      echo 'umask 0027' >> /home/elmar/.bashrc
+      echo 'umask 0077' >> /home/edda/.bashrc
+      su - elmar -c umask; su - edda -c umask
+      ```
+
+      A login shell reads `/etc/profile` and then `~/.bash_profile`, which sources `~/.bashrc`; a line at the end of
+      the user's own file wins over the system defaults and affects nobody else. A umask typed at the prompt is lost
+      when the shell exits.
+    tags: [umask, bashrc]
+
+  - id: XT-PERM-05
+    category: permissions
+    level: advanced
+    title: The ferrum project tree
+    summary: Build a project tree with a private parent, a setgid shared area, a setgid sticky inbox and an owner-writable README.
+    points: 20
+    minutes: 15
+    objectives: [TOOLS-10, FS-05, USERS-03]
+    skills: [permissions, groups]
+    commands: [groupadd, usermod, mkdir, touch, chown, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: "fabian flora", password: Exam-Pass-2026 } }
+    description: |
+      Create the group **`ferrum`** with the existing users **`fabian`** and **`flora`** as members, then this tree.
+      Other users (not root, not in `ferrum`) have **no access** to any of it.
+
+      | Path | Type | Owner | Group | Requirement |
+      |---|---|---|---|---|
+      | `/srv/ferrum` | directory | root | ferrum | members can list and enter it but not create files |
+      | `/srv/ferrum/shared` | directory | root | ferrum | members have full access; new files automatically belong to `ferrum` |
+      | `/srv/ferrum/inbox` | directory | flora | ferrum | members can create files, new files automatically belong to `ferrum`, a member cannot delete or rename another member's files |
+      | `/srv/ferrum/README` | file | flora | ferrum | members can read it, only flora can change it |
+    checks:
+      - { type: group_member, user: fabian, group: ferrum }
+      - { type: group_member, user: flora, group: ferrum }
+      - { type: owner, path: /srv/ferrum, user: root, group: ferrum }
+      - { type: mode, path: /srv/ferrum, mode: "0750" }
+      - { type: owner, path: /srv/ferrum/shared, user: root, group: ferrum }
+      - { type: mode, path: /srv/ferrum/shared, mode: "2770" }
+      - { type: owner, path: /srv/ferrum/inbox, user: flora, group: ferrum }
+      - { type: mode, path: /srv/ferrum/inbox, mode: "3770" }
+      - { type: path_exists, path: /srv/ferrum/README, kind: file }
+      - { type: owner, path: /srv/ferrum/README, user: flora, group: ferrum }
+      - { type: mode, path: /srv/ferrum/README, mode: "0640" }
+    solution: |
+      ```bash
+      groupadd ferrum
+      usermod -aG ferrum fabian; usermod -aG ferrum flora
+      mkdir -p /srv/ferrum/shared /srv/ferrum/inbox
+      touch /srv/ferrum/README
+      chgrp ferrum /srv/ferrum /srv/ferrum/shared
+      chown flora:ferrum /srv/ferrum/inbox /srv/ferrum/README
+      chmod 0750 /srv/ferrum
+      chmod 2770 /srv/ferrum/shared
+      chmod 3770 /srv/ferrum/inbox           # setgid (2) + sticky (1)
+      chmod 0640 /srv/ferrum/README
+      ls -lR /srv/ferrum
+      ```
+
+      Special bits add up in the first octal digit: setuid 4, setgid 2, sticky 1. The inbox needs both setgid (group
+      inheritance) and sticky (only owners delete).
+    tags: [setgid, sticky-bit, chmod, chown]
+
+  - id: XT-PERM-06
+    category: permissions
+    level: advanced
+    title: The cobalt team cannot work
+    summary: Find and correct the wrong modes and owner that stop a team from entering its directory, reading its data and running its tool.
+    points: 20
+    minutes: 15
+    objectives: [FS-05, TOOLS-10]
+    skills: [permissions]
+    commands: [ls, stat, chmod, chown, id]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: "cora cyril", group: cobalt, password: Exam-Pass-2026 } }
+      - { component: directory, with: { path: /srv/cobalt, owner: root, group: cobalt, mode: "2770" } }
+      - { component: directory, with: { path: /srv/cobalt/data, owner: root, group: cobalt, mode: "2770" } }
+      - { component: directory, with: { path: /srv/cobalt/bin, owner: root, group: cobalt, mode: "2750" } }
+      - component: file-content
+        with:
+          path: /srv/cobalt/data/q3.csv
+          owner: cora
+          group: cobalt
+          mode: "0660"
+          content: |-
+            region,units,revenue
+            north,120,48000
+            south,95,37100
+            east,143,55770
+            west,88,35200
+      - component: file-content
+        with:
+          path: /srv/cobalt/bin/summarize
+          owner: root
+          group: cobalt
+          mode: "0750"
+          content: |-
+            #!/bin/bash
+            # Prints the number of data rows in the quarterly file of the cobalt team.
+            f=/srv/cobalt/data/q3.csv
+            echo "rows: $(tail -n +2 "$f" | wc -l)"
+    faults:
+      - { component: file-mode, with: { path: /srv/cobalt, mode: "2700", owner: root } }
+      - { component: file-mode, with: { path: /srv/cobalt/data/q3.csv, mode: "0600", owner: root } }
+      - { component: file-mode, with: { path: /srv/cobalt/bin/summarize, mode: "0640", owner: root } }
+    description: |
+      The members of the group **`cobalt`** (**`cora`** and **`cyril`**) can no longer use their project files.
+      Restore this policy without changing any file content:
+
+      - **`/srv/cobalt`** (owner root, group cobalt): members have full access, other users none, and new files
+        inside belong to the group `cobalt` automatically.
+      - **`/srv/cobalt/data/q3.csv`** belongs to **cora** and the group `cobalt`; cora and the group can read and
+        write it, other users have no access.
+      - **`/srv/cobalt/bin/summarize`** (owner root, group cobalt): members can read and run it, only root can change
+        it, other users have no access.
+
+      When you are done, both members can run `/srv/cobalt/bin/summarize` and read the data file.
+    checks:
+      - { type: owner, path: /srv/cobalt, user: root, group: cobalt }
+      - { type: mode, path: /srv/cobalt, mode: "2770" }
+      - { type: owner, path: /srv/cobalt/data/q3.csv, user: cora, group: cobalt }
+      - { type: mode, path: /srv/cobalt/data/q3.csv, mode: "0660" }
+      - { type: owner, path: /srv/cobalt/bin/summarize, user: root, group: cobalt }
+      - { type: mode, path: /srv/cobalt/bin/summarize, mode: "0750" }
+      - { type: command, as_user: cyril, run: /srv/cobalt/bin/summarize, stdout_regex: '^rows: 4$', label: cyril can run the summary tool }
+      - { type: command, as_user: cora, run: "head -n 1 /srv/cobalt/data/q3.csv", stdout_regex: '^region,units,revenue$', label: cora can read the data file }
+      - { type: file_contains, path: /srv/cobalt/data/q3.csv, pattern: "west,88,35200", fixed: true, label: The data is unchanged }
+    solution: |
+      ```bash
+      ls -ld /srv/cobalt /srv/cobalt/data /srv/cobalt/bin
+      ls -l /srv/cobalt/data/q3.csv /srv/cobalt/bin/summarize
+      chmod 2770 /srv/cobalt                          # was 2700: the group could not even enter it
+      chown cora:cobalt /srv/cobalt/data/q3.csv
+      chmod 660 /srv/cobalt/data/q3.csv               # was 0600 and owned by root
+      chmod 750 /srv/cobalt/bin/summarize             # was 0640: not executable
+      su - cyril -c /srv/cobalt/bin/summarize         # rows: 4
+      ```
+
+      Every directory on the way needs `x` for the user (traversal) before the file's own mode matters. Avoid
+      `chmod -R`: it would give the data file execute and setgid bits it must not have.
+    tags: [repair, traversal, chmod, chown]

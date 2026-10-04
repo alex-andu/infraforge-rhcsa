@@ -1,0 +1,263 @@
+# Exam-style tasks: software (XT-PKG-01..06). Each task is self-contained and can be drawn with any other task that
+# does not change the same shared resource. XT-PKG-01, -03 and -06 work without the local mirror.
+tasks:
+  - id: XT-PKG-01
+    category: packages
+    level: foundation
+    title: Who owns the at daemon
+    summary: Find the package that owns a program and list that package's configuration files.
+    points: 10
+    minutes: 6
+    objectives: [SW-02, TOOLS-02]
+    skills: [dnf, redirection]
+    commands: [rpm]
+    needs: { disks: 0, nic2: false, serverb: false }
+    description: |
+      Use the RPM database of servera to answer two questions about the program **`/usr/sbin/atd`**:
+
+      - **`/root/pkg-check/atd-package.txt`** contains only the **name** of the installed package that owns
+        `/usr/sbin/atd` (no version, release or architecture).
+      - **`/root/pkg-check/atd-config.txt`** lists the **configuration files** of that package, one path per line.
+    checks:
+      - { type: output_file, path: /root/pkg-check/atd-package.txt, reference: "rpm -qf --qf '%{NAME}\\n' /usr/sbin/atd" }
+      - { type: output_file, path: /root/pkg-check/atd-config.txt, reference: "rpm -qcf /usr/sbin/atd" }
+    solution: |
+      ```bash
+      mkdir -p /root/pkg-check
+      rpm -qf --qf '%{NAME}\n' /usr/sbin/atd > /root/pkg-check/atd-package.txt    # at
+      rpm -qcf /usr/sbin/atd > /root/pkg-check/atd-config.txt                     # same as rpm -qc at
+      cat /root/pkg-check/*.txt
+      ```
+      `rpm -qf FILE` finds the owning package; `-c` (configuration files), `-d` (documentation) and `-l` (all files)
+      can be combined with `-f`. Plain `rpm -qf` prints the full name-version-release.arch, so the query format
+      `%{NAME}` (or `cut`/`sed`) is needed for the name alone.
+    tags: [rpm, query]
+
+  - id: XT-PKG-02
+    category: packages
+    level: foundation
+    title: Connect servera to the mirror
+    summary: Define the BaseOS and AppStream repositories of the local mirror with signature checking.
+    points: 10
+    minutes: 8
+    objectives: [SW-01]
+    skills: [dnf]
+    commands: [dnf]
+    needs: { disks: 0, nic2: false, serverb: false }
+    requires: [repo]
+    uses: [repos]
+    description: |
+      servera has no software repositories. Configure two repositories so that `dnf` can install software from the
+      lab mirror:
+
+      | Content | URL |
+      |---|---|
+      | BaseOS | `{{lab.baseos_url}}` |
+      | AppStream | `{{lab.appstream_url}}` |
+
+      Both repositories are enabled and verify package signatures with the key
+      `/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release`.
+    checks:
+      - { type: repo, baseurl: "{{lab.baseos_url}}", enabled: true, gpgcheck: true }
+      - { type: repo, baseurl: "{{lab.appstream_url}}", enabled: true, gpgcheck: true }
+      - { type: command, run: "dnf -q makecache", label: "dnf reads the metadata of every enabled repository without errors" }
+    solution: |
+      ```bash
+      cat > /etc/yum.repos.d/mirror.repo <<'REPO'
+      [mirror-baseos]
+      name=Mirror BaseOS
+      baseurl={{lab.baseos_url}}
+      enabled=1
+      gpgcheck=1
+      gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+
+      [mirror-appstream]
+      name=Mirror AppStream
+      baseurl={{lab.appstream_url}}
+      enabled=1
+      gpgcheck=1
+      gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+      REPO
+      dnf clean all && dnf repolist
+      ```
+      `dnf config-manager --add-repo URL` also creates a definition, but without `gpgcheck`/`gpgkey`; add those
+      lines afterwards. The repository ids are free; the URLs and the two settings are what matter.
+    tags: [dnf, repositories]
+
+  - id: XT-PKG-03
+    category: packages
+    level: intermediate
+    title: Internal Flatpak remotes
+    summary: Add a system-wide Flatpak remote from a .flatpakrepo file and remove a retired remote.
+    points: 15
+    minutes: 8
+    objectives: [SW-03]
+    skills: [flatpak]
+    commands: [flatpak]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: file-content
+        with:
+          path: /root/flatpak/harbor-apps.flatpakrepo
+          content: |
+            [Flatpak Repo]
+            Title=Harbor internal applications
+            Url=https://flatpak.{{lab.domain}}/harbor/
+            Homepage=https://flatpak.{{lab.domain}}/
+            Comment=Applications packaged by the Harbor team
+    description: |
+      The application team publishes its Flatpak repository description in
+      **`/root/flatpak/harbor-apps.flatpakrepo`**.
+
+      - Add it to the **system-wide** Flatpak installation as a remote named **`harbor-apps`**. Its URL must be
+        the one in that file.
+      - The remote **`legacy-mirror`** has been retired: it must no longer exist in the system installation.
+
+      You do not need to install any application, and the repository server does not have to be reachable.
+    checks:
+      - { type: flatpak_remote, name: harbor-apps, url: "https://flatpak.{{lab.domain}}/harbor/" }
+      - { type: command, run: "flatpak remotes --system --show-disabled --columns=name | grep -qx legacy-mirror", expect_exit: 1, label: "The remote legacy-mirror no longer exists" }
+      - { type: command, run: "flatpak remotes --user --columns=name 2>/dev/null | grep -qx harbor-apps", expect_exit: 1, label: "harbor-apps is not a per-user remote of root" }
+    solution: |
+      ```bash
+      flatpak remotes --show-disabled -d
+      flatpak remote-add --if-not-exists harbor-apps /root/flatpak/harbor-apps.flatpakrepo
+      flatpak remote-delete legacy-mirror
+      flatpak remotes -d
+      ```
+      As root, `flatpak remote-add` writes to the system installation (`--system` is the default). A path ending in
+      `.flatpakrepo` is read as a repository description (`--from`), which carries the real repository URL. Without
+      network access flatpak only warns that it could not update the remote's extra metadata; the remote is still
+      configured.
+    tags: [flatpak, remotes]
+
+  - id: XT-PKG-04
+    category: packages
+    level: intermediate
+    title: Toolbox for the network team
+    summary: Install two packages from the mirror and remove a package installed by mistake.
+    points: 15
+    minutes: 6
+    objectives: [SW-02, DEPLOY-05]
+    skills: [dnf]
+    commands: [dnf, rpm]
+    needs: { disks: 0, nic2: false, serverb: false }
+    requires: [repo]
+    uses: [repos]
+    setup:
+      - component: repo-file
+        with: { id: lab-baseos, name: Lab BaseOS, baseurl: "{{lab.baseos_url}}", file: /etc/yum.repos.d/lab-mirror.repo }
+      - component: repo-file
+        with: { id: lab-appstream, name: Lab AppStream, baseurl: "{{lab.appstream_url}}", file: /etc/yum.repos.d/lab-mirror.repo }
+      - component: xtb-package-installed
+        with: { package: vsftpd }
+    description: |
+      servera is already connected to the lab mirror.
+
+      - Install the packages **`tmux`** and **`tcpdump`**.
+      - The FTP server package **`vsftpd`** was installed by mistake. Remove it.
+    checks:
+      - { type: package, name: tmux, installed: true }
+      - { type: package, name: tcpdump, installed: true }
+      - { type: package, name: vsftpd, installed: false }
+    solution: |
+      ```bash
+      dnf repolist
+      dnf install -y tmux tcpdump
+      dnf remove -y vsftpd
+      rpm -q tmux tcpdump vsftpd        # vsftpd: package vsftpd is not installed
+      ```
+      `dnf remove` also removes packages that depend on vsftpd and, with the default `clean_requirements_on_remove`,
+      dependencies nothing else needs.
+    tags: [dnf, install, remove]
+
+  - id: XT-PKG-05
+    category: packages
+    level: advanced
+    title: Repair the corporate mirror configuration
+    summary: Fix a disabled repository and a mistyped baseurl, then install a package hidden by an exclude filter.
+    points: 25
+    minutes: 15
+    objectives: [SW-01, SW-02, DEPLOY-05]
+    skills: [dnf]
+    commands: [dnf, rpm]
+    needs: { disks: 0, nic2: false, serverb: false }
+    requires: [repo]
+    uses: [repos]
+    faults:
+      - component: repo-file
+        with: { id: corp-baseos, name: Corporate BaseOS mirror, baseurl: "{{lab.baseos_url}}", enabled: false, file: /etc/yum.repos.d/corp-mirror.repo }
+      - component: repo-file
+        with: { id: corp-appstream, name: Corporate AppStream mirror, baseurl: "{{lab.repo_url}}/AppStrem", file: /etc/yum.repos.d/corp-mirror.repo }
+      - component: dnf-exclude
+        with: { packages: "telnet* sysstat*" }
+    description: |
+      `dnf` on servera cannot install anything. The repository definitions in
+      **`/etc/yum.repos.d/corp-mirror.repo`** should give access to the lab mirror:
+
+      - BaseOS at `{{lab.baseos_url}}`
+      - AppStream at `{{lab.appstream_url}}`
+
+      Both must be enabled and keep GPG signature checking on. Then install the package **`sysstat`**.
+
+      The security baseline in the DNF configuration must keep blocking **`telnet`** packages.
+    checks:
+      - { type: repo, baseurl: "{{lab.baseos_url}}", enabled: true, gpgcheck: true }
+      - { type: repo, baseurl: "{{lab.appstream_url}}", enabled: true, gpgcheck: true }
+      - { type: command, run: "dnf -q makecache", label: "dnf reads the metadata of every enabled repository without errors" }
+      - { type: package, name: sysstat, installed: true }
+      - { type: command, run: "grep -Eq '^[[:space:]]*exclude(pkgs)?[[:space:]]*=.*telnet' /etc/dnf/dnf.conf", label: "dnf.conf still excludes telnet packages" }
+    solution: |
+      ```bash
+      dnf repolist --all                    # corp-baseos disabled, corp-appstream fails to download metadata
+      grep -n . /etc/yum.repos.d/corp-mirror.repo
+      sed -i -e 's|AppStrem$|AppStream|' /etc/yum.repos.d/corp-mirror.repo
+      dnf config-manager --set-enabled corp-baseos     # or enabled=1 in the file
+      dnf install -y sysstat                # "All matches were filtered out by exclude filtering"
+      grep -n exclude /etc/dnf/dnf.conf     # excludepkgs=telnet* sysstat*
+      sed -i 's/^excludepkgs=.*/excludepkgs=telnet*/' /etc/dnf/dnf.conf
+      dnf install -y sysstat
+      dnf -q makecache && rpm -q sysstat
+      ```
+      Three independent causes: a repository left disabled, a typo in a `baseurl` (dnf stops on a repository whose
+      metadata it cannot download), and an `excludepkgs` filter in `[main]` of `/etc/dnf/dnf.conf`, which hides the
+      package from every repository. `dnf install --disableexcludes=main sysstat` would also install it once, but
+      the requirement is that only telnet stays blocked, so edit the filter.
+    tags: [dnf, repositories, excludepkgs, troubleshooting]
+
+  - id: XT-PKG-06
+    category: packages
+    level: advanced
+    title: Software inventory report
+    summary: Produce three package reports with RPM queries and query formats.
+    points: 20
+    minutes: 12
+    objectives: [SW-02, TOOLS-02]
+    skills: [dnf, redirection]
+    commands: [rpm, sort]
+    needs: { disks: 0, nic2: false, serverb: false }
+    description: |
+      Create the following files in **`/root/rpm-report`**, one item per line, from the RPM database of servera:
+
+      - **`python3-names.txt`**: the **names only** (no version, release or architecture) of every installed
+        package whose name starts with `python3-`.
+      - **`cron-docs.txt`**: the **documentation files** of the package that provides the command
+        `/usr/bin/crontab`.
+      - **`kernel-builds.txt`**: the **version-release** of every installed `kernel` package, written like
+        `6.12.0-55.el10` (no package name, no architecture).
+    checks:
+      - { type: output_file, path: /root/rpm-report/python3-names.txt, reference: "rpm -qa --qf '%{NAME}\\n' 'python3-*'" }
+      - { type: output_file, path: /root/rpm-report/cron-docs.txt, reference: "rpm -qdf /usr/bin/crontab" }
+      - { type: output_file, path: /root/rpm-report/kernel-builds.txt, reference: "rpm -q --qf '%{VERSION}-%{RELEASE}\\n' kernel" }
+    solution: |
+      ```bash
+      mkdir -p /root/rpm-report
+      rpm -qa --qf '%{NAME}\n' 'python3-*' | sort > /root/rpm-report/python3-names.txt
+      rpm -qdf /usr/bin/crontab > /root/rpm-report/cron-docs.txt          # cronie's documentation
+      rpm -q --qf '%{VERSION}-%{RELEASE}\n' kernel > /root/rpm-report/kernel-builds.txt
+      head /root/rpm-report/*.txt
+      ```
+      `rpm -qa` accepts a glob; `--qf` (`--queryformat`) prints any header tag, so no text surgery on
+      name-version-release strings is needed (`rpm --querytags` lists the tags). `-d` with `-f` lists the
+      documentation of the package that owns a file.
+    tags: [rpm, query, queryformat]

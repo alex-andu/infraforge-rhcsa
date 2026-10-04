@@ -1,0 +1,276 @@
+# Exam-style tasks: partitions, file systems, persistent mounts and swap (XT-STG-01..06).
+# Disk plan (shared with lvm.yaml): STG-01/04 disk1, STG-02/05 disk2, STG-03/06 disk3.
+tasks:
+  - id: XT-STG-01
+    category: storage
+    level: foundation
+    title: An XFS partition mounted by UUID
+    summary: Create a GPT partition with a labeled XFS file system and mount it persistently by UUID.
+    points: 10
+    minutes: 8
+    objectives: [STOR-01, STOR-05, FS-01]
+    skills: [partitions, filesystems, fstab]
+    commands: [lsblk, parted, mkfs, blkid, mount, findmnt]
+    needs: { disks: 1, nic2: false, serverb: false }
+    description: |
+      On **{{servera.disk1}}**, create a **GPT** partition table and one partition of **900 MiB**. Put an **XFS** file
+      system labeled **`orchard`** on it and mount it on **`/srv/orchard`**, now and at every boot, referring to the
+      file system **by its UUID** in `/etc/fstab`.
+    checks:
+      - { type: partition_table, disk: "{{servera.disk1}}", table: gpt }
+      - { type: partition, disk: "{{servera.disk1}}", number: 1, min_mib: 860, max_mib: 940 }
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: xfs, fs_label: orchard }
+      - { type: mount, mountpoint: /srv/orchard, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: fstab, mountpoint: /srv/orchard, by: uuid, fstype: xfs }
+      - { type: fstab_valid }
+    solution: |
+      ```bash
+      parted -s {{servera.disk1}} mklabel gpt mkpart orchard xfs 1MiB 901MiB
+      udevadm settle
+      mkfs.xfs -L orchard {{servera.disk1}}1
+      mkdir -p /srv/orchard
+      echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /srv/orchard xfs defaults 0 0" >> /etc/fstab
+      findmnt --verify && systemctl daemon-reload && mount /srv/orchard
+      findmnt /srv/orchard
+      ```
+      `blkid` prints the file system UUID; `lsblk -f` shows it together with the label. Always run
+      `findmnt --verify` before a reboot: a broken fstab line can stop the boot.
+    tags: [parted, gpt, xfs, fstab, uuid]
+
+  - id: XT-STG-02
+    category: storage
+    level: foundation
+    title: Extra swap on a partition
+    summary: Add a swap partition on a GPT disk and activate it at every boot.
+    points: 10
+    minutes: 7
+    objectives: [STOR-06, STOR-01]
+    skills: [swap, partitions, fstab]
+    commands: [parted, mkswap, swapon, free, blkid]
+    needs: { disks: 2, nic2: false, serverb: false }
+    description: |
+      Add **600 MiB** of swap space to servera as partition **1** of **{{servera.disk2}}** (use a **GPT** partition
+      table). The new swap must be active now and at every boot, in addition to the swap space servera already uses.
+    checks:
+      - { type: partition_table, disk: "{{servera.disk2}}", table: gpt }
+      - { type: partition, disk: "{{servera.disk2}}", number: 1, min_mib: 570, max_mib: 640 }
+      - { type: swap, device: "{{servera.disk2}}1", min_mib: 560, active: true, in_fstab: true }
+      - { type: fstab_valid }
+    solution: |
+      ```bash
+      parted -s {{servera.disk2}} mklabel gpt mkpart swap1 linux-swap 1MiB 601MiB
+      udevadm settle
+      mkswap {{servera.disk2}}1
+      echo "UUID=$(blkid -s UUID -o value {{servera.disk2}}1) none swap defaults 0 0" >> /etc/fstab
+      findmnt --verify && systemctl daemon-reload && swapon -a
+      swapon --show; free -m
+      ```
+      `swapon -a` activates every swap line in fstab, which proves the new line works before the reboot.
+    tags: [swap, parted, gpt, fstab]
+
+  - id: XT-STG-03
+    category: storage
+    level: intermediate
+    title: Log and exchange partitions
+    summary: Create an ext4 partition mounted by label and a VFAT partition mounted by UUID on one GPT disk.
+    points: 20
+    minutes: 14
+    objectives: [STOR-01, STOR-05, FS-01]
+    skills: [partitions, filesystems, fstab]
+    commands: [parted, mkfs, blkid, mount, findmnt, lsblk]
+    needs: { disks: 3, nic2: false, serverb: false }
+    description: |
+      On **{{servera.disk3}}**, using a **GPT** partition table:
+
+      - Partition **1**, **1.5 GiB**: an **ext4** file system labeled **`willowlogs`**, mounted on
+        **`/srv/willow-logs`** at every boot, referred to **by its label** in `/etc/fstab`.
+      - Partition **2**, **400 MiB**: a **VFAT** file system, mounted on **`/srv/willow-xchg`** at every boot,
+        referred to **by its UUID** in `/etc/fstab`.
+
+      Both file systems must also be mounted now.
+    checks:
+      - { type: partition_table, disk: "{{servera.disk3}}", table: gpt }
+      - { type: partition, disk: "{{servera.disk3}}", number: 1, min_mib: 1480, max_mib: 1600 }
+      - { type: partition, disk: "{{servera.disk3}}", number: 2, min_mib: 380, max_mib: 420 }
+      - { type: filesystem, device: "{{servera.disk3}}1", fstype: ext4, fs_label: willowlogs }
+      - { type: filesystem, device: "{{servera.disk3}}2", fstype: vfat }
+      - { type: mount, mountpoint: /srv/willow-logs, fstype: ext4, source: "{{servera.disk3}}1" }
+      - { type: mount, mountpoint: /srv/willow-xchg, fstype: vfat, source: "{{servera.disk3}}2" }
+      - { type: fstab, mountpoint: /srv/willow-logs, by: label, fstype: ext4 }
+      - { type: fstab, mountpoint: /srv/willow-xchg, by: uuid, fstype: vfat }
+      - { type: fstab_valid }
+    solution: |
+      ```bash
+      parted -s {{servera.disk3}} mklabel gpt
+      parted -s {{servera.disk3}} mkpart willowlogs ext4 1MiB 1537MiB
+      parted -s {{servera.disk3}} mkpart xchg fat32 1537MiB 1937MiB
+      udevadm settle
+      mkfs.ext4 -L willowlogs {{servera.disk3}}1
+      mkfs.vfat {{servera.disk3}}2
+      mkdir -p /srv/willow-logs /srv/willow-xchg
+      echo 'LABEL=willowlogs /srv/willow-logs ext4 defaults 0 0' >> /etc/fstab
+      echo "UUID=$(blkid -s UUID -o value {{servera.disk3}}2) /srv/willow-xchg vfat defaults 0 0" >> /etc/fstab
+      findmnt --verify && systemctl daemon-reload && mount -a
+      findmnt /srv/willow-logs; findmnt /srv/willow-xchg
+      ```
+      A VFAT UUID is a short serial such as `3F2A-91C4`; it works in fstab like any other UUID. The type given to
+      `mkpart` only sets the partition type; `mkfs` creates the file system.
+    tags: [parted, gpt, ext4, vfat, fstab, label, uuid]
+
+  - id: XT-STG-04
+    category: storage
+    level: intermediate
+    title: A scratch area beside the survey data
+    summary: Add a partition next to existing data and mount it by UUID with restrictive options, without touching the data.
+    points: 15
+    minutes: 12
+    objectives: [STOR-06, STOR-05, FS-01]
+    skills: [partitions, filesystems, fstab]
+    commands: [lsblk, parted, mkfs, blkid, mount, findmnt]
+    needs: { disks: 1, nic2: false, serverb: false }
+    setup:
+      - component: data-partition
+        with: { disk: "{{servera.disk1}}", size_mib: 1024, fstype: xfs, fs_label: kestrel, mountpoint: /srv/kestrel, seed: "Kestrel survey records 2019-2026: keep" }
+    description: |
+      **{{servera.disk1}}** already holds the survey data: partition 1, mounted on `/srv/kestrel`. It must stay
+      exactly as it is, with its data.
+
+      Add partition **2** of **1.25 GiB** on the same disk with an **XFS** file system. Mount it on
+      **`/srv/kestrel-tmp`** now and at every boot, by **UUID**, with the mount options **`noexec`** and **`nosuid`**.
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 2, min_mib: 1220, max_mib: 1340 }
+      - { type: filesystem, device: "{{servera.disk1}}2", fstype: xfs }
+      - { type: mount, mountpoint: /srv/kestrel-tmp, fstype: xfs, source: "{{servera.disk1}}2", options: [noexec, nosuid] }
+      - { type: fstab, mountpoint: /srv/kestrel-tmp, by: uuid, fstype: xfs, options: [noexec, nosuid] }
+      - { type: fstab_valid }
+      - { type: partition_count, disk: "{{servera.disk1}}", count: 2 }
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: xfs, fs_label: kestrel }
+      - { type: mount, mountpoint: /srv/kestrel, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: file_contains, path: /srv/kestrel/IMPORTANT.txt, pattern: "Kestrel survey records 2019-2026", fixed: true, label: The survey data is intact }
+    solution: |
+      ```bash
+      parted {{servera.disk1}} unit MiB print free     # partition 1 ends at 1025 MiB
+      parted -s {{servera.disk1}} mkpart scratch xfs 1025MiB 2305MiB
+      udevadm settle
+      mkfs.xfs {{servera.disk1}}2
+      mkdir -p /srv/kestrel-tmp
+      echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}2) /srv/kestrel-tmp xfs defaults,noexec,nosuid 0 0" >> /etc/fstab
+      findmnt --verify && systemctl daemon-reload && mount /srv/kestrel-tmp
+      findmnt -o TARGET,SOURCE,OPTIONS /srv/kestrel-tmp
+      cat /srv/kestrel/IMPORTANT.txt
+      ```
+      `mkpart` only adds an entry to the partition table; partition 1 and its file system are not touched. Never
+      run `mklabel` on a disk that holds data: it starts a new, empty partition table.
+    tags: [parted, xfs, fstab, mount-options, non-destructive]
+
+  - id: XT-STG-05
+    category: storage
+    level: advanced
+    title: The heron archive will not survive a reboot
+    summary: Repair a broken fstab entry and make a hand-activated swap partition persistent, keeping the data.
+    points: 20
+    minutes: 15
+    objectives: [STOR-05, STOR-06, FS-01]
+    skills: [fstab, swap, filesystems]
+    commands: [findmnt, blkid, lsblk, mount, swapon]
+    needs: { disks: 2, nic2: false, serverb: false }
+    setup:
+      - component: data-partition
+        with: { disk: "{{servera.disk2}}", size_mib: 800, fstype: xfs, fs_label: heron, mountpoint: /srv/heron, seed: "Heron colony counts: irreplaceable" }
+    faults:
+      - component: fstab-broken-entry
+        with: { mountpoint: /srv/heron }
+      - component: exam-swap-no-fstab
+        with: { disk: "{{servera.disk2}}", size_mib: 384 }
+    description: |
+      A colleague edited `/etc/fstab` on servera and also added swap space on **{{servera.disk2}}**. Nobody has
+      rebooted since.
+
+      - The XFS file system on partition **1** of `{{servera.disk2}}` must be mounted on **`/srv/heron`** now and at
+        every boot, with its data intact.
+      - The swap space on partition **2** of `{{servera.disk2}}` must be active now and at every boot.
+      - `/etc/fstab` must be free of errors, so that servera boots cleanly.
+    checks:
+      - { type: fstab_valid }
+      - { type: mount, mountpoint: /srv/heron, fstype: xfs, source: "{{servera.disk2}}1" }
+      - { type: fstab, mountpoint: /srv/heron, fstype: xfs }
+      - { type: file_contains, path: /srv/heron/IMPORTANT.txt, pattern: "Heron colony counts", fixed: true, label: The heron data is intact }
+      - { type: swap, device: "{{servera.disk2}}2", active: true, in_fstab: true }
+      - { type: partition_count, disk: "{{servera.disk2}}", count: 2 }
+    solution: |
+      ```bash
+      findmnt --verify --verbose      # /srv/heron: unreachable source UUID=..., wrong type ext4
+      blkid {{servera.disk2}}1        # the real UUID; TYPE="xfs"
+      vim /etc/fstab                  # UUID=<real uuid>  /srv/heron  xfs  defaults  0 0
+      mkdir -p /srv/heron             # the mount point was removed too
+      swapon --show                   # {{servera.disk2}}2 is active, but fstab has no line for it
+      echo "UUID=$(blkid -s UUID -o value {{servera.disk2}}2) none swap defaults 0 0" >> /etc/fstab
+      findmnt --verify && systemctl daemon-reload && mount -a && swapon -a
+      cat /srv/heron/IMPORTANT.txt
+      ```
+      The fstab line had a mistyped UUID and the wrong file system type, and the mount point directory was gone: the
+      next boot would have stopped in emergency mode. The swap was switched on with `swapon` only, which lasts until
+      the next reboot.
+    tags: [fstab, swap, troubleshooting, persistence]
+
+  - id: XT-STG-06
+    category: storage
+    level: advanced
+    title: Relabel the archive and finish the disk
+    summary: Rename a file system label and mount it by label, then add a VFAT partition by UUID and a swap partition beside the data.
+    points: 25
+    minutes: 20
+    objectives: [STOR-01, STOR-05, STOR-06, FS-01]
+    skills: [partitions, filesystems, fstab, swap]
+    commands: [lsblk, blkid, parted, mkfs, mount, umount, findmnt, mkswap, swapon]
+    needs: { disks: 3, nic2: false, serverb: false }
+    faults:
+      - component: exam-mount-no-fstab
+        with: { disk: "{{servera.disk3}}", size_mib: 1536, fstype: xfs, fs_label: ibisold, mountpoint: /srv/ibis, seed: "Ibis migration archive: do not delete" }
+    description: |
+      Partition **1** of **{{servera.disk3}}** holds the migration archive, currently mounted on `/srv/ibis` by hand.
+      Keep its data and finish the disk:
+
+      - The archive file system must carry the label **`ibisarchive`** and be mounted on **`/srv/ibis`** at every
+        boot, referred to **by its label** in `/etc/fstab`.
+      - Partition **2**, **300 MiB**, with a **VFAT** file system, mounted on **`/srv/ibis-export`** at every boot,
+        referred to **by UUID**.
+      - Partition **3**, **512 MiB**, used as additional **swap** space, active at every boot.
+
+      Everything must also be active now.
+    checks:
+      - { type: filesystem, device: "{{servera.disk3}}1", fstype: xfs, fs_label: ibisarchive }
+      - { type: mount, mountpoint: /srv/ibis, fstype: xfs, source: "{{servera.disk3}}1" }
+      - { type: fstab, mountpoint: /srv/ibis, by: label, fstype: xfs }
+      - { type: file_contains, path: /srv/ibis/IMPORTANT.txt, pattern: "Ibis migration archive", fixed: true, label: The archive data is intact }
+      - { type: partition, disk: "{{servera.disk3}}", number: 2, min_mib: 285, max_mib: 320 }
+      - { type: filesystem, device: "{{servera.disk3}}2", fstype: vfat }
+      - { type: mount, mountpoint: /srv/ibis-export, fstype: vfat, source: "{{servera.disk3}}2" }
+      - { type: fstab, mountpoint: /srv/ibis-export, by: uuid, fstype: vfat }
+      - { type: partition, disk: "{{servera.disk3}}", number: 3, min_mib: 490, max_mib: 540 }
+      - { type: swap, device: "{{servera.disk3}}3", active: true, in_fstab: true }
+      - { type: partition_count, disk: "{{servera.disk3}}", count: 3 }
+      - { type: fstab_valid }
+    solution: |
+      ```bash
+      lsblk -f {{servera.disk3}}; grep ibis /etc/fstab     # mounted, label ibisold, no fstab line
+      umount /srv/ibis
+      xfs_admin -L ibisarchive {{servera.disk3}}1           # XFS labels change only while unmounted
+      echo 'LABEL=ibisarchive /srv/ibis xfs defaults 0 0' >> /etc/fstab
+
+      parted {{servera.disk3}} unit MiB print free          # partition 1 ends at 1537 MiB
+      parted -s {{servera.disk3}} mkpart export fat32 1537MiB 1837MiB
+      parted -s {{servera.disk3}} mkpart swap3 linux-swap 1837MiB 2349MiB
+      udevadm settle
+      mkfs.vfat {{servera.disk3}}2
+      mkswap {{servera.disk3}}3
+      mkdir -p /srv/ibis-export
+      echo "UUID=$(blkid -s UUID -o value {{servera.disk3}}2) /srv/ibis-export vfat defaults 0 0" >> /etc/fstab
+      echo "UUID=$(blkid -s UUID -o value {{servera.disk3}}3) none swap defaults 0 0" >> /etc/fstab
+
+      findmnt --verify && systemctl daemon-reload && mount -a && swapon -a
+      cat /srv/ibis/IMPORTANT.txt; swapon --show
+      ```
+      `xfs_admin -L` refuses to work on a mounted file system (for ext4, `e2label` works online). Changing the label
+      does not change the UUID or the data.
+    tags: [xfs, label, vfat, swap, fstab, non-destructive]

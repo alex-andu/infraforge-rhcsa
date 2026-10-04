@@ -1,0 +1,268 @@
+# Exam-style tasks: NFS client mounts and autofs (XT-NFS-01..06). serverb is the NFS server (no terminal).
+# Every export has a unique basename (nfs-export writes /etc/exports.d/infraforge-<basename>.exports) and every
+# autofs drop-in and map file has a unique name, so any of these tasks can share an exam.
+tasks:
+  - id: XT-NFS-01
+    category: nfs
+    level: foundation
+    title: The quayside share
+    summary: Mount an NFS export persistently, ordered after the network.
+    points: 10
+    minutes: 6
+    objectives: [FS-02, STOR-05]
+    skills: [nfs, fstab]
+    commands: [showmount, mount, findmnt]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - { node: serverb, component: nfs-export, with: { dir: /exports/quayside, message: "Quayside ledgers served by serverb" } }
+    description: |
+      Mount the NFS export **`serverb:/exports/quayside`** on **`/mnt/quayside`**, now and at every boot. The boot
+      configuration must mark it as a **network** file system with the mount option **`_netdev`**.
+    checks:
+      - { type: mount, mountpoint: /mnt/quayside, fstype: nfs4 }
+      - { type: fstab, mountpoint: /mnt/quayside, options: [_netdev] }
+      - { type: fstab_valid }
+      - { type: file_contains, path: /mnt/quayside/README, pattern: "Quayside ledgers served by serverb", fixed: true, label: /mnt/quayside shows the quayside export }
+    solution: |
+      ```bash
+      showmount -e serverb
+      mkdir -p /mnt/quayside
+      echo 'serverb:/exports/quayside /mnt/quayside nfs defaults,_netdev 0 0' >> /etc/fstab
+      systemctl daemon-reload; mount /mnt/quayside
+      findmnt /mnt/quayside; cat /mnt/quayside/README
+      ```
+      `_netdev` makes systemd order the mount after the network is online. Mounting by mount point alone uses the
+      fstab line, which proves it before the reboot.
+    tags: [nfs, fstab, netdev]
+
+  - id: XT-NFS-02
+    category: nfs
+    level: foundation
+    title: Survey data on demand
+    summary: Configure an autofs indirect map through a master map drop-in.
+    points: 15
+    minutes: 8
+    objectives: [FS-03]
+    skills: [autofs]
+    commands: [systemctl, mount, findmnt]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - { node: serverb, component: nfs-export, with: { dir: /exports/survey-data, message: "Field survey data served by serverb" } }
+    description: |
+      Accessing **`/fieldwork/survey`** on servera must automatically mount **`serverb:/exports/survey-data`**
+      (NFS, read-write), now and after every reboot.
+
+      - Configure it with the master map drop-in **`/etc/auto.master.d/fieldwork.autofs`** and the map file
+        **`/etc/auto.fieldwork`**. Do not edit `/etc/auto.master`.
+      - Do not use `/etc/fstab` for this mount.
+    checks:
+      - { type: autofs_mount, path: /fieldwork/survey, fstype: nfs }
+      - { type: file_contains, path: /fieldwork/survey/README, pattern: "Field survey data served by serverb", fixed: true, label: /fieldwork/survey shows the survey export }
+      - { type: file_contains, path: /etc/auto.master.d/fieldwork.autofs, pattern: '^[[:space:]]*/fieldwork/?[[:space:]]+(file:)?/etc/auto\.fieldwork([[:space:]]|$)', label: The fieldwork drop-in hands /fieldwork to /etc/auto.fieldwork }
+      - type: command
+        label: /fieldwork is not configured in /etc/fstab
+        run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/fieldwork'"
+    solution: |
+      ```bash
+      echo '/fieldwork  /etc/auto.fieldwork' > /etc/auto.master.d/fieldwork.autofs
+      echo 'survey  -rw,sync  serverb:/exports/survey-data' > /etc/auto.fieldwork
+      systemctl enable --now autofs; systemctl restart autofs
+      ls /fieldwork/survey; findmnt /fieldwork/survey
+      ```
+      autofs reads only drop-ins whose names end in `.autofs`. `/fieldwork` itself is created and managed by autofs;
+      the key `survey` appears when it is accessed.
+    tags: [autofs, nfs, indirect-map]
+
+  - id: XT-NFS-03
+    category: nfs
+    level: intermediate
+    title: Read-only tidal archive
+    summary: List a server's exports into a file and mount one export persistently, read-only and without execute rights.
+    points: 15
+    minutes: 10
+    objectives: [FS-02, STOR-05]
+    skills: [nfs, fstab, redirection]
+    commands: [showmount, mount, findmnt]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - { node: serverb, component: nfs-export, with: { dir: /exports/tidal-archive, message: "Tidal gauge archive served by serverb" } }
+    description: |
+      - Write the list of directories that **serverb** exports into **`/root/serverb-exports.txt`**, one path per
+        line and nothing else.
+      - Mount **`serverb:/exports/tidal-archive`** on **`/srv/tidal`**, now and at every boot, **read-only** and with
+        the option **`noexec`**. The boot configuration must mark it as a network file system (`_netdev`).
+    checks:
+      - { type: output_file, path: /root/serverb-exports.txt, reference: "showmount -e --no-headers serverb | awk '{print $1}'" }
+      - { type: mount, mountpoint: /srv/tidal, fstype: nfs4, options: [ro, noexec] }
+      - { type: fstab, mountpoint: /srv/tidal, options: [ro, noexec, _netdev] }
+      - { type: fstab_valid }
+      - { type: file_contains, path: /srv/tidal/README, pattern: "Tidal gauge archive served by serverb", fixed: true, label: /srv/tidal shows the tidal archive }
+    solution: |
+      ```bash
+      showmount -e --no-headers serverb | awk '{print $1}' > /root/serverb-exports.txt
+      mkdir -p /srv/tidal
+      echo 'serverb:/exports/tidal-archive /srv/tidal nfs ro,noexec,_netdev 0 0' >> /etc/fstab
+      systemctl daemon-reload; mount /srv/tidal
+      findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS /srv/tidal
+      ```
+      The export itself is read-write; `ro` on the client makes this mount read-only. `showmount` asks the server's
+      mount daemon, so it lists every export, not only the ones you use.
+    tags: [nfs, fstab, mount-options, showmount]
+
+  - id: XT-NFS-04
+    category: nfs
+    level: advanced
+    title: Remote home directories with matching UIDs
+    summary: Create users whose UIDs match the NFS server and give them automounted home directories through a wildcard map.
+    points: 25
+    minutes: 15
+    objectives: [FS-03, USERS-01]
+    skills: [autofs, users]
+    commands: [useradd, passwd, id, systemctl, findmnt]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - { node: serverb, component: nfs-export, with: { dir: /exports/xhomes, subdirs: "ronja soren", message: "Remote home directories served by serverb" } }
+      - { node: serverb, component: xtc-export-owners, with: { dir: /exports/xhomes, owners: "ronja:6251 soren:6252" } }
+    description: |
+      serverb exports the home directories of two users under **`serverb:/exports/xhomes/<name>`**. On servera:
+
+      - Create the users **`ronja`** with UID **6251** and **`soren`** with UID **6252**, both with the password
+        **`Exam-Pass-2026`**. Their home directories are **`/xhomes/ronja`** and **`/xhomes/soren`**.
+      - Accessing **`/xhomes/<name>`** must automatically mount `serverb:/exports/xhomes/<name>` (NFS, read-write)
+        for **any** name, so that both users get their remote home directory when they log in.
+      - Use the master map drop-in **`/etc/auto.master.d/xhomes.autofs`** and the map file **`/etc/auto.xhomes`**.
+        Do not use `/etc/fstab` for these mounts.
+    checks:
+      - { type: user_exists, user: ronja, uid: 6251, home: /xhomes/ronja }
+      - { type: user_exists, user: soren, uid: 6252, home: /xhomes/soren }
+      - { type: password_matches, user: ronja, password: Exam-Pass-2026 }
+      - { type: password_matches, user: soren, password: Exam-Pass-2026 }
+      - { type: autofs_mount, path: /xhomes/ronja, fstype: nfs }
+      - { type: autofs_mount, path: /xhomes/soren, fstype: nfs }
+      - { type: owner, path: /xhomes/ronja, user: ronja, label: "/xhomes/ronja belongs to ronja (matching UID)" }
+      - { type: file_contains, path: /xhomes/soren/WELCOME, pattern: "Remote home of soren", fixed: true, label: /xhomes/soren shows soren's remote home }
+      - { type: command, as_user: soren, run: pwd, stdout_equals: /xhomes/soren, label: soren logs in to the remote home directory }
+      - type: command
+        label: /xhomes is not configured in /etc/fstab
+        run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/xhomes'"
+    solution: |
+      ```bash
+      useradd -u 6251 -M -d /xhomes/ronja ronja
+      useradd -u 6252 -M -d /xhomes/soren soren
+      echo 'Exam-Pass-2026' | passwd --stdin ronja
+      echo 'Exam-Pass-2026' | passwd --stdin soren
+      echo '/xhomes  /etc/auto.xhomes' > /etc/auto.master.d/xhomes.autofs
+      echo '*  -rw,sync  serverb:/exports/xhomes/&' > /etc/auto.xhomes
+      systemctl enable --now autofs; systemctl restart autofs
+      ls -ld /xhomes/ronja /xhomes/soren          # owned by ronja and soren
+      su - soren -c pwd                           # /xhomes/soren
+      ```
+      `-M` skips creating the home directory locally: it comes from the server. The `*` key and `&` in the location
+      make one line serve every user. The files on serverb belong to UIDs 6251 and 6252; with the same UIDs on
+      servera they show up as owned by ronja and soren, and the users can write to their homes.
+    tags: [autofs, nfs, users, uid, wildcard-map]
+
+  - id: XT-NFS-05
+    category: nfs
+    level: advanced
+    title: Saltmarsh notes and vellum scans are missing
+    summary: Repair an fstab NFS entry with a wrong export path and an autofs drop-in that names a missing map.
+    points: 20
+    minutes: 15
+    objectives: [FS-02, FS-03, STOR-05]
+    skills: [nfs, autofs, fstab]
+    commands: [showmount, mount, findmnt, systemctl, journalctl]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - { node: serverb, component: nfs-export, with: { dir: /exports/saltmarsh, message: "Saltmarsh field notes served by serverb" } }
+      - { node: serverb, component: nfs-export, with: { dir: /exports/vellum, message: "Vellum scans served by serverb" } }
+      - node: servera
+        component: autofs-map
+        with: { root: /scans, map: /etc/auto.scans, entries: "vellum  -rw,sync  serverb:/exports/vellum" }
+    faults:
+      - node: servera
+        component: fstab-line
+        with: { mountpoint: /srv/saltmarsh, line: "serverb:/export/saltmarsh  /srv/saltmarsh  nfs  defaults,_netdev  0 0" }
+      - { node: servera, component: net-autofs-missing-map, with: { master: /etc/auto.master.d/scans.autofs, wrong_map: /etc/auto-scans } }
+    description: |
+      Two NFS shares from serverb were configured on servera, but neither one works:
+
+      - **`/srv/saltmarsh`** must show **`serverb:/exports/saltmarsh`**, mounted at every boot from `/etc/fstab`.
+      - **`/scans/vellum`** must mount **`serverb:/exports/vellum`** on demand through autofs, with the existing
+        drop-in `/etc/auto.master.d/scans.autofs`. Do not use `/etc/fstab` for it.
+
+      Fix both so that they work now and after every reboot.
+    checks:
+      - { type: mount, mountpoint: /srv/saltmarsh, fstype: nfs4 }
+      - { type: fstab, mountpoint: /srv/saltmarsh }
+      - { type: fstab_valid }
+      - { type: file_contains, path: /srv/saltmarsh/README, pattern: "Saltmarsh field notes served by serverb", fixed: true, label: /srv/saltmarsh shows the saltmarsh export }
+      - { type: autofs_mount, path: /scans/vellum, fstype: nfs }
+      - { type: file_contains, path: /scans/vellum/README, pattern: "Vellum scans served by serverb", fixed: true, label: /scans/vellum shows the vellum export }
+      - type: command
+        label: /scans is not configured in /etc/fstab
+        run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/scans'"
+    solution: |
+      ```bash
+      showmount -e serverb                      # /exports/saltmarsh and /exports/vellum
+      mount /srv/saltmarsh                      # fails: No such file or directory
+      grep saltmarsh /etc/fstab                 # serverb:/export/saltmarsh - "exports" lost its s
+      sed -i 's#serverb:/export/saltmarsh #serverb:/exports/saltmarsh #' /etc/fstab
+      systemctl daemon-reload; mount /srv/saltmarsh
+
+      cat /etc/auto.master.d/scans.autofs       # /scans /etc/auto-scans
+      ls -l /etc/auto-scans /etc/auto.scans     # only /etc/auto.scans exists
+      sed -i 's#/etc/auto-scans#/etc/auto.scans#' /etc/auto.master.d/scans.autofs
+      systemctl restart autofs
+      ls /scans/vellum; findmnt /scans/vellum
+      ```
+      A failed NFS mount at boot does not stop the boot, so the problem stays hidden until someone looks for the
+      files. `journalctl -u autofs` reports the missing map file once you know to look there.
+    tags: [nfs, autofs, fstab, troubleshooting]
+
+  - id: XT-NFS-06
+    category: nfs
+    level: intermediate
+    title: Atlas volumes by year
+    summary: Configure an autofs indirect map with two keys, read-only mounts and an idle timeout.
+    points: 15
+    minutes: 10
+    objectives: [FS-03]
+    skills: [autofs]
+    commands: [systemctl, findmnt]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - { node: serverb, component: nfs-export, with: { dir: /exports/atlas-2025, message: "Atlas 2025 edition served by serverb" } }
+      - { node: serverb, component: nfs-export, with: { dir: /exports/atlas-2026, message: "Atlas 2026 edition served by serverb" } }
+    description: |
+      On servera, configure autofs so that:
+
+      - accessing **`/atlas/2025`** mounts **`serverb:/exports/atlas-2025`** and accessing **`/atlas/2026`** mounts
+        **`serverb:/exports/atlas-2026`**, both **read-only**;
+      - mounts under `/atlas` are released after **90 seconds** without use;
+      - the configuration lives in the master map drop-in **`/etc/auto.master.d/atlas.autofs`** and the map file
+        **`/etc/auto.atlas`**, and works after every reboot. Do not use `/etc/fstab` for these mounts.
+    checks:
+      - { type: autofs_mount, path: /atlas/2025, fstype: nfs }
+      - { type: autofs_mount, path: /atlas/2026, fstype: nfs }
+      - { type: file_contains, path: /atlas/2026/README, pattern: "Atlas 2026 edition served by serverb", fixed: true, label: /atlas/2026 shows the 2026 export }
+      - type: command
+        label: /atlas/2025 is mounted read-only
+        run: "ls /atlas/2025 >/dev/null && findmnt -n -o OPTIONS --mountpoint /atlas/2025 | tr ',' '\\n' | grep -qx ro"
+      - { type: file_contains, path: /etc/auto.master.d/atlas.autofs, pattern: '^[[:space:]]*/atlas/?[[:space:]]+(file:)?/etc/auto\.atlas[[:space:]].*(--timeout[= ]?|-t[= ]?)90([^0-9]|$)', label: /atlas has an idle timeout of 90 seconds }
+      - type: command
+        label: /atlas is not configured in /etc/fstab
+        run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/atlas'"
+    solution: |
+      ```bash
+      echo '/atlas  /etc/auto.atlas  --timeout=90' > /etc/auto.master.d/atlas.autofs
+      cat > /etc/auto.atlas <<'EOF'
+      2025  -ro,sync  serverb:/exports/atlas-2025
+      2026  -ro,sync  serverb:/exports/atlas-2026
+      EOF
+      systemctl enable --now autofs; systemctl restart autofs
+      ls /atlas/2025 /atlas/2026; findmnt -o TARGET,SOURCE,OPTIONS /atlas/2025
+      ```
+      Options on the master line (`--timeout`) apply to the whole mount point; options in the map (`-ro`) apply to
+      one key. The keys appear under `/atlas` only when they are accessed.
+    tags: [autofs, nfs, timeout, read-only]
