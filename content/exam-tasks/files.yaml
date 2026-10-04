@@ -1,0 +1,369 @@
+tasks:
+  - id: XT-FILES-01
+    category: files
+    level: foundation
+    title: Collect a user's files
+    summary: Find every file that belongs to one user anywhere on the system and copy the files into a directory.
+    points: 10
+    minutes: 6
+    objectives: [TOOLS-08]
+    skills: [files]
+    commands: [find, cp, mkdir]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: user-files
+        with:
+          user: bertil
+          paths: /srv/bt-ledger/ledger-2026.txt /var/tmp/bertil-drafts.txt /opt/bertil-tools/sync.conf
+          decoy: /srv/bt-ledger/ledger-2025.txt
+    description: |
+      Find all regular files on the system that are owned by the user **`bertil`** and **copy** them into the
+      directory **`/root/bertil-found`** (create it), keeping their file names. The original files stay where they
+      are.
+    checks:
+      - { type: path_exists, path: /root/bertil-found, kind: dir }
+      - { type: file_contains, path: /root/bertil-found/ledger-2026.txt, pattern: "Owned by bertil: ledger-2026.txt", fixed: true }
+      - { type: path_exists, path: /root/bertil-found/bertil-drafts.txt, kind: file }
+      - { type: path_exists, path: /root/bertil-found/sync.conf, kind: file }
+      - { type: path_absent, path: /root/bertil-found/ledger-2025.txt, label: "A file owned by root was not copied" }
+      - { type: path_exists, path: /srv/bt-ledger/ledger-2026.txt, kind: file, label: The original files are still in place }
+      - { type: path_exists, path: /opt/bertil-tools/sync.conf, kind: file, label: The original sync.conf is still in place }
+    solution: |
+      ```bash
+      mkdir /root/bertil-found
+      find / -user bertil -type f -exec cp {} /root/bertil-found/ \; 2>/dev/null
+      ls -la /root/bertil-found
+      ```
+
+      `-user` matches the owner, `-type f` limits the result to regular files, and `-exec ... {} \;` runs `cp` once
+      per file found. The files in bertil's home directory (`.bashrc` ...) and his mail spool are copied too; that is
+      expected. `2>/dev/null` hides the messages about `/proc` entries that disappear during the search.
+    tags: [find, cp, owner]
+
+  - id: XT-FILES-02
+    category: files
+    level: foundation
+    title: Search a log, a configuration and the manual
+    summary: Save matching log lines, the active lines of a configuration file and the location of a manual page into files.
+    points: 10
+    minutes: 8
+    objectives: [TOOLS-03, TOOLS-02, TOOLS-11]
+    skills: [grep-regex, redirection, documentation]
+    commands: [grep, man]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: file-content
+        with:
+          path: /srv/gullwing/gateway.log
+          content: |-
+            2026-09-21 08:14:02 gw01 INFO session opened for operator
+            2026-09-21 08:15:40 gw01 WARN slow upstream latency=812ms
+            2026-09-21 08:16:03 gw02 ERROR upstream refused connection
+            2026-09-21 08:16:05 gw02 INFO Error budget at 92 percent
+            2026-09-21 08:17:44 gw03 INFO health check passed errors=0
+            2026-09-21 08:19:10 gw03 WARN certificate expires in 12 days
+            2026-09-21 08:20:31 gw01 error retry queue overflow
+            2026-09-21 08:22:58 gw02 INFO session closed
+      - component: file-content
+        with:
+          path: /srv/gullwing/gateway.conf
+          content: |-
+            # gullwing gateway configuration
+            # generated 2026-09-01
+
+            listen = 0.0.0.0:8142
+            #listen = [::]:8142
+              timeout = 30
+            upstream = 10.20.4.17
+
+            # retries per request
+            retries = 4
+    description: |
+      Create the directory **`/root/gullwing`** and save in it:
+
+      - **`errors.txt`**: every line of `/srv/gullwing/gateway.log` that contains the text `error` in any mix of upper
+        and lower case, in their original order.
+      - **`active.txt`**: every line of `/srv/gullwing/gateway.conf` that is neither empty nor a comment (a comment
+        line starts with `#`), in their original order and unchanged.
+      - **`crontab-man.txt`**: the full path of the file that holds the manual page **`crontab`** of section **5**
+        (the format of crontab files), as the only line.
+    checks:
+      - { type: output_file, path: /root/gullwing/errors.txt, reference: "grep -i error /srv/gullwing/gateway.log", sort: false }
+      - { type: output_file, path: /root/gullwing/active.txt, reference: "grep -Ev '^(#|$)' /srv/gullwing/gateway.conf", sort: false }
+      - { type: output_file, path: /root/gullwing/crontab-man.txt, reference: "man -w 5 crontab", label: crontab-man.txt holds the path of the crontab(5) manual page }
+    solution: |
+      ```bash
+      mkdir /root/gullwing
+      grep -i error /srv/gullwing/gateway.log > /root/gullwing/errors.txt
+      grep -v -e '^#' -e '^$' /srv/gullwing/gateway.conf > /root/gullwing/active.txt
+      man -w 5 crontab > /root/gullwing/crontab-man.txt      # /usr/share/man/man5/crontab.5.gz
+      cat /root/gullwing/*.txt
+      ```
+
+      `-i` ignores case, `-v` inverts the match, `^` anchors at the start of the line and `^$` is an empty line.
+      `man -w` (or `man -k crontab` / `whatis crontab` to see the sections first) prints where a page is stored.
+    tags: [grep, regex, redirection, man]
+
+  - id: XT-FILES-03
+    category: files
+    level: intermediate
+    title: Stale, open and unreadable files
+    summary: Use find with size, age and permission criteria and save the results, then capture only the error messages of a search run as another user.
+    points: 15
+    minutes: 10
+    objectives: [TOOLS-08, TOOLS-02, TOOLS-10]
+    skills: [files, redirection, permissions]
+    commands: [find, su]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: dagny, password: Exam-Pass-2026 } }
+      - component: xta-file-tree
+        with:
+          root: /srv/dunetrack
+          spec: |
+            reports|dir|1|dagny|0755
+            reports/2026-q1.dat|3072|95|dagny|0644
+            reports/2026-q2.dat|1536|60|dagny|0644
+            reports/2026-q3.dat|2560|12|dagny|0644
+            cache|dir|1|root|0755
+            cache/blob-a.bin|5120|70|root|0666
+            cache/blob-b.bin|512|5|root|0646
+            cache/index.db|64|2|root|0644
+            scratch|dir|1|dagny|0755
+            scratch/notes.txt|4|2|dagny|0602
+            vault|dir|3|root|0700
+            vault/keys.bin|4096|80|root|0600
+    description: |
+      Create the directory **`/root/dunetrack`** and save in it, each with one absolute path per line:
+
+      - **`stale.txt`**: all regular files below `/srv/dunetrack` (at any depth) that are **larger than 2 MiB** and
+        were last modified **more than 30 days ago**.
+      - **`open.txt`**: all regular files below `/srv/dunetrack` that every user on the system can **write** to.
+
+      Finally, the user **`dagny`** searches `/srv/dunetrack` for files whose names end in `.bin` and gets some
+      error messages. Save **only those error messages**, exactly as dagny gets them and without the names of the
+      files found, in **`/root/dunetrack/denied.txt`**.
+    checks:
+      - { type: output_file, path: /root/dunetrack/stale.txt, reference: "find /srv/dunetrack -type f -size +2M -mtime +30" }
+      - { type: output_file, path: /root/dunetrack/open.txt, reference: "find /srv/dunetrack -type f -perm -o=w" }
+      - { type: file_contains, path: /root/dunetrack/denied.txt, pattern: "/srv/dunetrack/vault.*Permission denied", label: denied.txt holds dagny's error message }
+      - { type: file_contains, path: /root/dunetrack/denied.txt, pattern: "blob-a.bin", fixed: true, negate: true, label: denied.txt holds no search results }
+    solution: |
+      ```bash
+      mkdir /root/dunetrack
+      find /srv/dunetrack -type f -size +2M -mtime +30 > /root/dunetrack/stale.txt
+      find /srv/dunetrack -type f -perm -o=w > /root/dunetrack/open.txt       # -perm -002 is the same
+      su - dagny -c "find /srv/dunetrack -name '*.bin'" 2> /root/dunetrack/denied.txt
+      cat /root/dunetrack/*.txt
+      ```
+
+      `-size +2M` means more than 2 MiB and `-mtime +30` more than 30 whole days ago. `-perm -o=w` matches files
+      that have at least the "other write" bit. Root's shell opens `denied.txt`, so dagny's command does not need
+      write access to `/root`; `2>` takes standard error only and the results still go to the terminal.
+    tags: [find, size, mtime, perm, stderr]
+
+  - id: XT-FILES-04
+    category: files
+    level: intermediate
+    title: Unpack a vendor bundle, archive the logs
+    summary: Extract a gzip-compressed tar archive into a given directory and create a bzip2-compressed archive of a log directory.
+    points: 15
+    minutes: 10
+    objectives: [TOOLS-06]
+    skills: [archives]
+    commands: [tar, bzip2, gzip, file]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: sample-archive, with: { path: /root/fernlake/vendor-bundle.tar.gz, compression: gzip, setting: "fernlake_port = 8117" } }
+      - component: file-content
+        with:
+          path: /srv/fernlake/logs/ingest-0901.log
+          content: |-
+            2026-09-01 02:00:04 ingest started, 1840 records
+            2026-09-01 02:03:51 ingest finished
+      - component: file-content
+        with:
+          path: /srv/fernlake/logs/ingest-0902.log
+          content: |-
+            2026-09-02 02:00:03 ingest started, 1912 records
+            2026-09-02 02:04:10 ingest finished
+    description: |
+      - The vendor archive **`/root/fernlake/vendor-bundle.tar.gz`** must be unpacked into the directory
+        **`/opt/fernlake`**, so that the archive's contents appear inside `/opt/fernlake`.
+      - Create the **bzip2-compressed** tar archive **`/root/fernlake/logs.tar.bz2`** that contains the directory
+        **`/srv/fernlake/logs`** with all its files. `/srv/fernlake/logs` itself must stay in place.
+    checks:
+      - { type: file_contains, path: /opt/fernlake/app-config/app.conf, pattern: "fernlake_port = 8117", fixed: true, label: The bundle is unpacked in /opt/fernlake }
+      - { type: archive, path: /root/fernlake/logs.tar.bz2, compression: bzip2, contains: [logs/ingest-0901.log, logs/ingest-0902.log] }
+      - { type: path_exists, path: /srv/fernlake/logs/ingest-0902.log, kind: file, label: The log files are still in place }
+    solution: |
+      ```bash
+      tar -tzf /root/fernlake/vendor-bundle.tar.gz           # look first: app-config/...
+      mkdir -p /opt/fernlake
+      tar -xzf /root/fernlake/vendor-bundle.tar.gz -C /opt/fernlake
+      tar -cjf /root/fernlake/logs.tar.bz2 -C /srv/fernlake logs   # or: tar -cjf ... /srv/fernlake/logs
+      tar -tjf /root/fernlake/logs.tar.bz2
+      file /root/fernlake/logs.tar.bz2                        # bzip2 compressed data
+      ```
+
+      `-z` is gzip, `-j` bzip2 (`-J` xz); `-C` changes into a directory before extracting or archiving. Recent tar
+      also detects the compression by itself when extracting (`tar -xf`).
+    tags: [tar, gzip, bzip2]
+
+  - id: XT-FILES-05
+    category: files
+    level: advanced
+    title: Repair the release links
+    summary: Fix a broken "current" symbolic link, add a symbolic and a hard link, and remove only the links that stay broken.
+    points: 20
+    minutes: 12
+    objectives: [TOOLS-09, TOOLS-08]
+    skills: [files]
+    commands: [ln, ls, find, stat, rm]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: file-content
+        with:
+          path: /opt/dockhand/releases/2.4.1/dockhand.conf
+          content: |-
+            release = 2.4.1
+            spool = /var/spool/dockhand
+      - component: file-content
+        with:
+          path: /opt/dockhand/releases/2.4.1/MANIFEST
+          content: |-
+            dockhand 2.4.1
+            dockhand       sha256:5f1c0a
+            dockhand.conf  sha256:9b20e4
+      - component: file-content
+        with:
+          path: /opt/dockhand/releases/2.4.1/dockhand
+          mode: "0755"
+          content: |-
+            #!/bin/bash
+            echo "dockhand 2.4.1"
+      - component: file-content
+        with:
+          path: /opt/dockhand/releases/2.3.0/dockhand.conf
+          content: |-
+            release = 2.3.0
+            spool = /var/spool/dockhand
+      - { component: symlink, with: { path: /opt/dockhand/bin/dockhand, target: ../current/dockhand } }
+      - { component: symlink, with: { path: /opt/dockhand/bin/dhctl, target: ../releases/2.2.7/dhctl } }
+    faults:
+      - { component: xta-dangling-symlink, with: { path: /opt/dockhand/current, target: releases/2.4 } }
+    description: |
+      The application in **`/opt/dockhand`** keeps each release in `/opt/dockhand/releases/VERSION`.
+
+      - **`/opt/dockhand/current`** must be a **symbolic link** that leads to the release directory
+        `/opt/dockhand/releases/2.4.1`. It is broken at the moment.
+      - **`/etc/dockhand.conf`** must be a symbolic link whose target is exactly
+        **`/opt/dockhand/current/dockhand.conf`**, so that it follows future releases.
+      - **`/srv/dockhand-audit/MANIFEST-2.4.1`** must be a **hard link** to `/opt/dockhand/releases/2.4.1/MANIFEST`.
+      - Remove the symbolic links in **`/opt/dockhand/bin`** that do not lead to an existing file; keep the ones that
+        work.
+    checks:
+      - { type: path_exists, path: /opt/dockhand/current, kind: symlink }
+      - { type: command, run: "test \"$(readlink -f /opt/dockhand/current)\" = /opt/dockhand/releases/2.4.1", label: /opt/dockhand/current leads to /opt/dockhand/releases/2.4.1 }
+      - { type: symlink, path: /etc/dockhand.conf, target: /opt/dockhand/current/dockhand.conf }
+      - { type: file_contains, path: /etc/dockhand.conf, pattern: "release = 2.4.1", fixed: true, label: /etc/dockhand.conf shows the 2.4.1 configuration }
+      - { type: hardlink, path: /srv/dockhand-audit/MANIFEST-2.4.1, other: /opt/dockhand/releases/2.4.1/MANIFEST }
+      - { type: path_absent, path: /opt/dockhand/bin/dhctl, label: The broken link dhctl was removed }
+      - { type: path_exists, path: /opt/dockhand/bin/dockhand, kind: symlink, label: The working link bin/dockhand was kept }
+      - { type: command, run: "test -x /opt/dockhand/bin/dockhand", label: bin/dockhand leads to the executable of release 2.4.1 }
+    solution: |
+      ```bash
+      ls -l /opt/dockhand /opt/dockhand/bin              # current -> releases/2.4 (does not exist)
+      ln -sfn releases/2.4.1 /opt/dockhand/current        # or: ln -sfn /opt/dockhand/releases/2.4.1 /opt/dockhand/current
+      ln -s /opt/dockhand/current/dockhand.conf /etc/dockhand.conf
+      mkdir -p /srv/dockhand-audit
+      ln /opt/dockhand/releases/2.4.1/MANIFEST /srv/dockhand-audit/MANIFEST-2.4.1
+      find /opt/dockhand/bin -xtype l                     # broken links, now only dhctl
+      rm /opt/dockhand/bin/dhctl
+      ls -li /opt/dockhand/releases/2.4.1/MANIFEST /srv/dockhand-audit/MANIFEST-2.4.1   # same inode, 2 links
+      ```
+
+      Fix `current` first: until then `bin/dockhand` (which goes through `current`) is broken too, and deleting every
+      broken link at that moment would remove a link that must stay. A relative symlink target is resolved from the
+      link's own directory. A hard link is a second name for the same inode and must be on the same file system
+      (`/srv` and `/opt` are both on the root file system here).
+    tags: [ln, symlink, hardlink, repair, dangling-link]
+
+  - id: XT-FILES-06
+    category: files
+    level: advanced
+    title: Restore one file from a backup archive
+    summary: Restore a single emptied file from a bzip2 tar backup with its owner, mode and SELinux context, without rolling back a newer file.
+    points: 20
+    minutes: 12
+    objectives: [TOOLS-06, FS-05]
+    skills: [archives, permissions, selinux]
+    commands: [tar, ls, restorecon, cp]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: anouk, group: ashgrove, password: Exam-Pass-2026 } }
+      - component: file-content
+        with:
+          path: /srv/ashgrove/stations.conf
+          owner: anouk
+          group: ashgrove
+          mode: "0640"
+          content: |-
+            # ashgrove weather stations
+            station AG-01 lat=47.112 lon=27.581 interval=300
+            station AG-04 lat=47.208 lon=27.433 interval=300
+            station AG-07 lat=47.051 lon=27.690 interval=600
+      - component: file-content
+        with:
+          path: /srv/ashgrove/readings.csv
+          owner: anouk
+          group: ashgrove
+          mode: "0664"
+          content: |-
+            date,station,temp
+            2026-09-29,AG-01,14.2
+            2026-09-29,AG-07,13.8
+      - { component: acct-tar-backup, with: { path: /root/ashgrove-backups/ashgrove-20260930.tar.bz2, sources: /srv/ashgrove, compression: bzip2 } }
+      - component: file-content
+        with:
+          path: /srv/ashgrove/readings.csv
+          owner: anouk
+          group: ashgrove
+          mode: "0664"
+          content: |-
+            date,station,temp
+            2026-09-29,AG-01,14.2
+            2026-09-29,AG-07,13.8
+            2026-10-02,AG-04,11.9
+            2026-10-02,AG-07,10.4
+    faults:
+      - { component: file-truncated, with: { path: /srv/ashgrove/stations.conf } }
+    description: |
+      The file **`/srv/ashgrove/stations.conf`** was emptied by mistake. A backup of `/srv/ashgrove` taken on
+      30 September is stored in **`/root/ashgrove-backups/ashgrove-20260930.tar.bz2`**.
+
+      - Restore `stations.conf` from the backup. It must have its original content, owner (`anouk`), group
+        (`ashgrove`) and permissions, and the default SELinux context for its location.
+      - `/srv/ashgrove/readings.csv` was updated after the backup was taken; it must keep its **current** content.
+      - The backup archive must stay unchanged.
+    checks:
+      - { type: file_contains, path: /srv/ashgrove/stations.conf, pattern: "station AG-07 lat=47.051 lon=27.690 interval=600", fixed: true, label: stations.conf has its content back }
+      - { type: owner, path: /srv/ashgrove/stations.conf, user: anouk, group: ashgrove }
+      - { type: mode, path: /srv/ashgrove/stations.conf, mode: "0640" }
+      - { type: command, run: "restorecon -n -v /srv/ashgrove/stations.conf", stdout_equals: "", label: stations.conf has the default SELinux context of its location }
+      - { type: file_contains, path: /srv/ashgrove/readings.csv, pattern: "2026-10-02,AG-07,10.4", fixed: true, label: readings.csv kept its newer content }
+      - { type: archive, path: /root/ashgrove-backups/ashgrove-20260930.tar.bz2, compression: bzip2, contains: [srv/ashgrove/stations.conf, srv/ashgrove/readings.csv] }
+    solution: |
+      ```bash
+      tar -tvjf /root/ashgrove-backups/ashgrove-20260930.tar.bz2     # srv/ashgrove/... (relative paths)
+      tar -xjf /root/ashgrove-backups/ashgrove-20260930.tar.bz2 -C / srv/ashgrove/stations.conf
+      ls -lZ /srv/ashgrove
+      restorecon -v /srv/ashgrove/stations.conf                      # only needed if the context changed
+      ```
+
+      Naming the member extracts only that file; extracting the whole archive over `/` would roll `readings.csv` back
+      to the old version. As root, tar restores the owner, group and mode stored in the archive, and the file is
+      created in place, so it gets the directory's default context. Extracting into `/root` or `/tmp` and moving the
+      file would keep the wrong context (`admin_home_t`, `user_tmp_t`) until `restorecon` fixes it; copying it over
+      the existing file with `cp` keeps the existing file's owner, mode and context.
+    tags: [tar, bzip2, restore, repair, selinux-context]
