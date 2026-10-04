@@ -1,0 +1,217 @@
+id: TOOL-02
+title: Answer questions with grep, pipes and find
+version: 1
+mode: assisted
+level: foundation
+minutes: 40
+summary: Extract exact answers from logs and account data with grep, cut, sort, uniq and redirection, separate output from errors, and copy a user's scattered files with find.
+story: |
+  The application team on **servera** wants a few facts for an incident review, each saved to a file in /root so
+  it can be attached to the ticket. A contractor, `jdoe`, has also left; their files are spread across the system and
+  must be collected before the account is removed.
+objectives: [TOOLS-02, TOOLS-03, TOOLS-08]
+skills: [redirection, grep-regex, files]
+commands: [grep, cut, sort, uniq, head, wc, find, tee]
+learning:
+  - Save exactly the matching lines of a file, nothing more
+  - Build a frequency table and keep only the top entries
+  - Send standard output and standard error to different files
+  - Find files by owner and copy them while keeping their attributes
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - component: file-content
+    with:
+      path: /srv/logs/app.log
+      content: |
+        2026-10-04T08:00:11Z INFO request served
+        2026-10-04T08:01:11Z ERROR could not write /var/lib/app/state
+        2026-10-04T08:02:11Z ERROR payment gateway timeout
+        2026-10-04T08:03:11Z DEBUG retry scheduled
+        2026-10-04T08:04:11Z ERROR database connection refused
+        2026-10-04T08:05:11Z INFO cache refreshed
+        2026-10-04T08:06:11Z DEBUG retry scheduled
+        2026-10-04T08:07:11Z INFO user login ok
+        2026-10-04T08:08:11Z WARN disk usage 81%
+        2026-10-04T08:09:11Z DEBUG retry scheduled
+        2026-10-04T08:10:11Z INFO cache refreshed
+        2026-10-04T08:11:11Z WARN disk usage 81%
+        2026-10-04T08:12:11Z INFO user login ok
+        2026-10-04T08:13:11Z ERROR payment gateway timeout
+        2026-10-04T08:14:11Z WARN disk usage 81%
+        2026-10-04T08:15:11Z INFO request served
+        2026-10-04T08:16:11Z INFO request served
+        2026-10-04T08:17:11Z INFO cache refreshed
+        2026-10-04T08:18:11Z INFO cache refreshed
+        2026-10-04T08:19:11Z INFO cache refreshed
+        2026-10-04T08:20:11Z ERROR could not write /var/lib/app/state
+        2026-10-04T08:21:11Z INFO cache refreshed
+        2026-10-04T08:22:11Z DEBUG retry scheduled
+        2026-10-04T08:23:11Z DEBUG retry scheduled
+        2026-10-04T08:24:11Z DEBUG retry scheduled
+        2026-10-04T08:25:11Z WARN slow query (2300 ms)
+        2026-10-04T08:26:11Z WARN slow query (2300 ms)
+        2026-10-04T08:27:11Z WARN disk usage 81%
+        2026-10-04T08:28:11Z INFO user login ok
+        2026-10-04T08:29:11Z WARN disk usage 81%
+        2026-10-04T08:30:11Z WARN slow query (2300 ms)
+        2026-10-04T08:31:11Z DEBUG retry scheduled
+        2026-10-04T08:32:11Z INFO request served
+        2026-10-04T08:33:11Z INFO request served
+        2026-10-04T08:34:11Z ERROR payment gateway timeout
+        2026-10-04T08:35:11Z DEBUG retry scheduled
+        2026-10-04T08:36:11Z ERROR could not write /var/lib/app/state
+        2026-10-04T08:37:11Z WARN disk usage 81%
+        2026-10-04T08:38:11Z INFO user login ok
+        2026-10-04T08:39:11Z ERROR database connection refused
+        2026-10-04T08:41:02Z error lowercase entry from legacy module
+  - component: file-content
+    with:
+      path: /srv/logs/access.log
+      content: |
+        10.20.1.15 - - [04/Oct/2026:09:00:00 +0000] "GET /api/stock HTTP/1.1" 302 6124
+        10.20.3.7 - - [04/Oct/2026:09:01:07 +0000] "GET /login HTTP/1.1" 200 3145
+        10.20.1.15 - - [04/Oct/2026:09:02:14 +0000] "GET /login HTTP/1.1" 404 1541
+        10.20.3.7 - - [04/Oct/2026:09:03:21 +0000] "GET /api/orders HTTP/1.1" 302 8804
+        10.20.3.7 - - [04/Oct/2026:09:04:28 +0000] "GET /api/orders HTTP/1.1" 200 7553
+        10.20.2.99 - - [04/Oct/2026:09:05:35 +0000] "GET /static/app.js HTTP/1.1" 200 1399
+        10.20.1.42 - - [04/Oct/2026:09:06:42 +0000] "GET /static/app.js HTTP/1.1" 200 7050
+        10.20.1.15 - - [04/Oct/2026:09:07:49 +0000] "GET /api/orders HTTP/1.1" 200 2690
+        10.20.1.15 - - [04/Oct/2026:09:08:56 +0000] "GET /api/stock HTTP/1.1" 200 842
+        10.20.1.15 - - [04/Oct/2026:09:09:03 +0000] "GET / HTTP/1.1" 404 5340
+        10.20.1.42 - - [04/Oct/2026:09:10:10 +0000] "GET /reports/q3 HTTP/1.1" 200 5937
+        10.20.1.15 - - [04/Oct/2026:09:11:17 +0000] "GET /api/stock HTTP/1.1" 302 7674
+        10.20.1.15 - - [04/Oct/2026:09:12:24 +0000] "GET / HTTP/1.1" 200 4622
+        10.20.1.42 - - [04/Oct/2026:09:13:31 +0000] "GET /reports/q3 HTTP/1.1" 200 1264
+        10.20.4.120 - - [04/Oct/2026:09:14:38 +0000] "GET /reports/q3 HTTP/1.1" 200 5272
+        10.20.2.99 - - [04/Oct/2026:09:15:45 +0000] "GET /static/app.js HTTP/1.1" 404 7501
+        10.20.1.15 - - [04/Oct/2026:09:16:52 +0000] "GET /reports/q3 HTTP/1.1" 200 6520
+        10.20.1.42 - - [04/Oct/2026:09:17:59 +0000] "GET /api/orders HTTP/1.1" 404 569
+        10.20.1.15 - - [04/Oct/2026:09:18:06 +0000] "GET /api/orders HTTP/1.1" 200 2953
+        10.20.3.7 - - [04/Oct/2026:09:19:13 +0000] "GET / HTTP/1.1" 302 8288
+        10.20.1.15 - - [04/Oct/2026:09:20:20 +0000] "GET /login HTTP/1.1" 200 4909
+        10.20.1.42 - - [04/Oct/2026:09:21:27 +0000] "GET /reports/q3 HTTP/1.1" 200 4256
+        10.20.1.42 - - [04/Oct/2026:09:22:34 +0000] "GET /api/stock HTTP/1.1" 200 8334
+        10.20.3.7 - - [04/Oct/2026:09:23:41 +0000] "GET /login HTTP/1.1" 200 7559
+        10.20.3.7 - - [04/Oct/2026:09:24:48 +0000] "GET /static/app.js HTTP/1.1" 200 4752
+        10.20.4.120 - - [04/Oct/2026:09:25:55 +0000] "GET /api/stock HTTP/1.1" 200 4761
+        10.20.2.99 - - [04/Oct/2026:09:26:02 +0000] "GET /api/stock HTTP/1.1" 404 6078
+        10.20.3.7 - - [04/Oct/2026:09:27:09 +0000] "GET /api/stock HTTP/1.1" 404 3980
+        10.20.1.15 - - [04/Oct/2026:09:28:16 +0000] "GET / HTTP/1.1" 200 3087
+        10.20.1.15 - - [04/Oct/2026:09:29:23 +0000] "GET /login HTTP/1.1" 200 4022
+        10.20.1.42 - - [04/Oct/2026:09:30:30 +0000] "GET /api/stock HTTP/1.1" 200 3187
+        10.20.1.42 - - [04/Oct/2026:09:31:37 +0000] "GET /api/orders HTTP/1.1" 200 267
+        10.20.4.120 - - [04/Oct/2026:09:32:44 +0000] "GET /api/stock HTTP/1.1" 200 8958
+        10.20.1.42 - - [04/Oct/2026:09:33:51 +0000] "GET /static/app.js HTTP/1.1" 200 5420
+        10.20.1.15 - - [04/Oct/2026:09:34:58 +0000] "GET /reports/q3 HTTP/1.1" 200 8645
+        10.20.1.15 - - [04/Oct/2026:09:35:05 +0000] "GET /reports/q3 HTTP/1.1" 302 1084
+        10.20.3.7 - - [04/Oct/2026:09:36:12 +0000] "GET /reports/q3 HTTP/1.1" 200 6628
+        10.20.3.7 - - [04/Oct/2026:09:37:19 +0000] "GET /api/stock HTTP/1.1" 200 6657
+        10.20.1.42 - - [04/Oct/2026:09:38:26 +0000] "GET /api/stock HTTP/1.1" 200 6760
+        10.20.3.7 - - [04/Oct/2026:09:39:33 +0000] "GET /login HTTP/1.1" 200 1303
+        10.20.1.15 - - [04/Oct/2026:09:40:40 +0000] "GET /api/stock HTTP/1.1" 200 2859
+        10.20.2.99 - - [04/Oct/2026:09:41:47 +0000] "GET /api/orders HTTP/1.1" 200 1061
+        10.20.1.42 - - [04/Oct/2026:09:42:54 +0000] "GET / HTTP/1.1" 200 2678
+        10.20.1.42 - - [04/Oct/2026:09:43:01 +0000] "GET / HTTP/1.1" 302 6157
+        10.20.1.15 - - [04/Oct/2026:09:44:08 +0000] "GET / HTTP/1.1" 302 1352
+        10.20.1.15 - - [04/Oct/2026:09:45:15 +0000] "GET /login HTTP/1.1" 500 6364
+        10.20.1.15 - - [04/Oct/2026:09:46:22 +0000] "GET /reports/q3 HTTP/1.1" 200 4332
+        10.20.1.42 - - [04/Oct/2026:09:47:29 +0000] "GET /static/app.js HTTP/1.1" 200 6166
+        10.20.2.99 - - [04/Oct/2026:09:48:36 +0000] "GET / HTTP/1.1" 200 2089
+        10.20.1.42 - - [04/Oct/2026:09:49:43 +0000] "GET /api/stock HTTP/1.1" 500 7834
+        10.20.1.42 - - [04/Oct/2026:09:50:50 +0000] "GET /api/stock HTTP/1.1" 200 5309
+        10.20.1.15 - - [04/Oct/2026:09:51:57 +0000] "GET /login HTTP/1.1" 200 1874
+        10.20.1.42 - - [04/Oct/2026:09:52:04 +0000] "GET /api/orders HTTP/1.1" 404 4537
+        10.20.2.99 - - [04/Oct/2026:09:53:11 +0000] "GET /reports/q3 HTTP/1.1" 200 2845
+        10.20.1.15 - - [04/Oct/2026:09:54:18 +0000] "GET / HTTP/1.1" 302 3562
+        10.20.1.15 - - [04/Oct/2026:09:55:25 +0000] "GET /api/orders HTTP/1.1" 302 2601
+        10.20.3.7 - - [04/Oct/2026:09:56:32 +0000] "GET /static/app.js HTTP/1.1" 404 643
+        10.20.1.42 - - [04/Oct/2026:09:57:39 +0000] "GET /static/app.js HTTP/1.1" 500 5083
+        10.20.1.15 - - [04/Oct/2026:09:58:46 +0000] "GET / HTTP/1.1" 404 4478
+        10.20.1.15 - - [04/Oct/2026:09:59:53 +0000] "GET /api/orders HTTP/1.1" 302 2936
+  - component: user-files
+    with: { user: jdoe, paths: "/srv/shared/jdoe-budget.ods /var/tmp/jdoe-draft.txt /home/jdoe/notes.txt /opt/reports/jdoe-q3.csv" }
+tasks:
+  - id: errors
+    title: The ERROR lines
+    description: Save every line of `/srv/logs/app.log` whose level is `ERROR` (upper case, as a separate word) into `/root/errors.txt`, in their original order. No other lines.
+    skills: [grep-regex, redirection]
+    hints:
+      - The level is a separate word between the timestamp and the message. Matching only the word matters - a lowercase "error" in a message is not an ERROR line.
+      - grep selects lines; `>` saves its output to a file.
+      - grep is case-sensitive by default, and `-w` matches whole words only.
+      - "`grep -w ERROR /srv/logs/app.log > /root/errors.txt`"
+    checks:
+      - { type: output_file, path: /root/errors.txt, reference: "grep -w ERROR /srv/logs/app.log", sort: false }
+
+  - id: bash-users
+    title: Accounts with a Bash login shell
+    description: Save the user names of all accounts whose login shell is `/bin/bash` into `/root/bash-users.txt`, one per line, sorted alphabetically.
+    skills: [redirection, grep-regex]
+    hints:
+      - The shell is the last field of each /etc/passwd line (or `getent passwd`), and the name is the first.
+      - Select the lines first (the shell is at the end of the line), then cut out the first field, then sort.
+      - "`grep` with a `$` anchor, `cut -d: -f1`, `sort`."
+      - "`grep ':/bin/bash$' /etc/passwd | cut -d: -f1 | sort > /root/bash-users.txt`"
+    checks:
+      - { type: output_file, path: /root/bash-users.txt, reference: "getent passwd | awk -F: '$7==\"/bin/bash\" {print $1}' | sort", sort: false }
+
+  - id: top-clients
+    title: The three busiest clients
+    description: Save the three client IP addresses with the most requests in `/srv/logs/access.log` into `/root/top-clients.txt` - only the addresses, one per line, the busiest first.
+    skills: [redirection]
+    hints:
+      - The client address is the first space-separated field of each line. You need to count how often each one occurs.
+      - Counting identical lines is the job of `uniq -c`, which needs sorted input; another sort orders by the counts.
+      - "`cut -d' ' -f1 … | sort | uniq -c | sort -rn | head -3`, then keep only the address column."
+      - "`cut -d' ' -f1 /srv/logs/access.log | sort | uniq -c | sort -rn | head -3 | awk '{print $2}' > /root/top-clients.txt`"
+    checks:
+      - { type: output_file, path: /root/top-clients.txt, reference: "cut -d' ' -f1 /srv/logs/access.log | sort | uniq -c | sort -rn | head -3 | awk '{print $2}'", sort: false }
+
+  - id: streams
+    title: Output and errors in separate files
+    description: |
+      Run `ls -l /srv/logs /srv/missing` so that the normal listing ends up in `/root/ls.out` and the error message
+      about the missing directory ends up in `/root/ls.err`. Neither file may contain the other's text.
+    skills: [redirection]
+    hints:
+      - A command has two output streams; the error message is not written to standard output.
+      - Standard output is file descriptor 1 (`>`), standard error is file descriptor 2 (`2>`).
+      - "`ls -l /srv/logs /srv/missing > /root/ls.out 2> /root/ls.err`"
+    checks:
+      - { type: file_contains, path: /root/ls.out, pattern: access.log, fixed: true }
+      - { type: file_contains, path: /root/ls.out, pattern: "No such file", fixed: true, negate: true }
+      - { type: file_contains, path: /root/ls.err, pattern: "/srv/missing", fixed: true }
+      - { type: file_contains, path: /root/ls.err, pattern: access.log, fixed: true, negate: true }
+
+  - id: jdoe-files
+    title: Collect jdoe's files
+    description: |
+      Copy every regular file owned by `jdoe` that exists outside `/home/jdoe` into the directory
+      `/root/jdoe-files`, keeping each file's owner and timestamps. Do not copy files owned by anyone else.
+    skills: [files]
+    hints:
+      - find can select by owner and by type, anywhere on the system. Exclude the home directory or copy from the result list carefully.
+      - "Useful tests: `-user`, `-type f`, `-path` (or `-not -path`). Hide permission errors from /proc with `2>/dev/null`."
+      - Create the target directory first; `cp -p` keeps owner (as root) and timestamps. `-exec … {} \;` runs a command per match.
+      - |-
+        `mkdir -p /root/jdoe-files; find / -type f -user jdoe -not -path '/home/jdoe/*' -exec cp -p {} /root/jdoe-files/ \; 2>/dev/null`
+    checks:
+      - { type: path_exists, path: /root/jdoe-files/jdoe-budget.ods, kind: file }
+      - { type: path_exists, path: /root/jdoe-files/jdoe-draft.txt, kind: file }
+      - { type: path_exists, path: /root/jdoe-files/jdoe-q3.csv, kind: file }
+      - { type: owner, path: /root/jdoe-files/jdoe-q3.csv, user: jdoe }
+      - { type: path_absent, path: /root/jdoe-files/decoy-report.txt }
+      - { type: path_exists, path: /srv/shared/jdoe-budget.ods, kind: file, label: "The original files were copied, not moved" }
+grading: { reboot: false, pass_score: 80 }
+solution: |
+  ```bash
+  grep -w ERROR /srv/logs/app.log > /root/errors.txt
+  grep ':/bin/bash$' /etc/passwd | cut -d: -f1 | sort > /root/bash-users.txt
+  cut -d' ' -f1 /srv/logs/access.log | sort | uniq -c | sort -rn | head -3 | awk '{print $2}' > /root/top-clients.txt
+  ls -l /srv/logs /srv/missing > /root/ls.out 2> /root/ls.err
+  mkdir -p /root/jdoe-files
+  find / -type f -user jdoe -not -path '/home/jdoe/*' -exec cp -p {} /root/jdoe-files/ \; 2>/dev/null
+  ```
+tags: [grep, regex, redirection, pipes, find, cut, sort, uniq]

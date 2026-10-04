@@ -111,3 +111,32 @@ components:
       systemctl restart httpd 2>/dev/null || true
     verify: |
       ! systemctl is-active -q httpd
+
+  - id: httpd-config-typo
+    kind: fault
+    title: Misspelled httpd directive
+    description: Adds a configuration file with a misspelled directive to /etc/httpd/conf.d and restarts httpd, which then fails to start with a syntax error.
+    params:
+      file: { type: path, default: /etc/httpd/conf.d/zz-tuning.conf }
+      line: { type: string, default: "KeepAliveTimout 5" }
+    script: |
+      f={{file}}
+      printf '%s\n' '# Performance tuning (added during the last change window)' 'KeepAlive On' {{line}} > "$f"
+      restorecon -F "$f" 2>/dev/null || true
+      systemctl restart httpd 2>/dev/null || true
+    verify: |
+      ! httpd -t >/dev/null 2>&1
+
+  - id: firewall-service-removed
+    kind: fault
+    title: Firewall service removed
+    description: Removes a service from the default zone, runtime and permanent, as if someone had cleaned up the firewall too eagerly.
+    params:
+      service: { type: name, default: http }
+    script: |
+      if systemctl is-active -q firewalld; then
+        firewall-cmd -q --permanent --remove-service={{service}} 2>/dev/null || true
+        firewall-cmd -q --reload
+      fi
+    verify: |
+      ! firewall-cmd --list-services | grep -qw {{service}}

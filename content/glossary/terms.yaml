@@ -411,3 +411,153 @@ terms:
     expansion: PE
     definition: The allocation unit of a volume group (4 MiB by default). Logical volume sizes are whole numbers of extents; `lvcreate -l N` allocates N extents.
     see: [volume-group]
+
+  # Fundamentals, shell and text tools
+  - id: rhel
+    term: Red Hat Enterprise Linux
+    expansion: RHEL
+    definition: A commercially supported Linux distribution with a ten-year life cycle per major release. Packages come from subscription-entitled repositories (BaseOS and AppStream).
+    see: [distribution, subscription, baseos-repo]
+  - id: distribution
+    term: Linux distribution
+    definition: A complete operating system built around the Linux kernel - packages, installer, package manager, default configuration and support policy. RHEL, Fedora and CentOS Stream are distributions.
+    see: [kernel, rhel]
+  - id: kernel
+    term: Kernel
+    definition: The core of the operating system that manages processes, memory, devices and file systems. `uname -r` shows the running version; boot parameters are passed on the kernel command line.
+    see: [kernel-command-line, distribution]
+  - id: subscription
+    term: Subscription
+    definition: The entitlement that gives a RHEL system access to Red Hat content (repositories, errata). A system is registered with `rhc connect` or `subscription-manager register`; credentials never belong in scripts or repositories.
+    see: [rhel, baseos-repo]
+  - id: baseos-repo
+    term: BaseOS repository
+    definition: The RHEL repository with the core operating system packages, delivered as traditional RPMs with the full support life cycle of the release.
+    see: [appstream-repo, subscription]
+  - id: appstream-repo
+    term: AppStream repository
+    definition: The RHEL repository with user-space applications, languages and databases, some offered in several versions with their own life cycles. Most systems enable it together with BaseOS.
+    see: [baseos-repo]
+  - id: fhs
+    term: Filesystem Hierarchy Standard
+    expansion: FHS
+    definition: The convention for what lives where - `/etc` configuration, `/var` changing data and logs, `/usr` installed software, `/home` user data, `/tmp` scratch space, `/boot` kernels.
+    see: [absolute-path]
+  - id: absolute-path
+    term: Absolute path
+    definition: A path that starts with `/` and is resolved from the root directory, independent of the current working directory (`/etc/ssh/sshd_config`).
+    see: [relative-path, fhs]
+  - id: relative-path
+    term: Relative path
+    definition: A path that does not start with `/` and is resolved from the current working directory. `.` is the current directory and `..` its parent.
+    see: [absolute-path]
+  - id: prompt
+    term: Shell prompt
+    definition: The text the shell prints before reading a command, typically `user@host dir$`. The final character is `$` for a normal user and `#` for root.
+    see: [tty]
+  - id: tty
+    term: Terminal (TTY)
+    definition: The device a shell reads from and writes to - a virtual console (`/dev/tty2`) or a pseudo-terminal for SSH and terminal windows (`/dev/pts/0`). `tty` prints the current one.
+    see: [prompt]
+  - id: glob
+    term: Glob (wildcard)
+    definition: A pattern the shell expands to matching file names before the command runs - `*` any string, `?` one character, `[abc]` one of a set. Quote a glob to pass it literally to a command such as `find`.
+    see: [quoting, regex]
+  - id: quoting
+    term: Quoting
+    definition: Controls how the shell interprets text. Single quotes keep everything literal; double quotes still expand `$VAR` and `$(...)`; a backslash escapes one character.
+    see: [glob, environment-variable]
+  - id: environment-variable
+    term: Environment variable
+    definition: A named value passed from a process to its children, such as `HOME`, `USER` or `PATH`. Set it for children with `export NAME=value`; persist it in `~/.bashrc` or `~/.bash_profile`.
+    see: [path-variable]
+  - id: path-variable
+    term: PATH variable
+    definition: The colon-separated list of directories the shell searches for commands. `which` and `type` show what a name resolves to; a script outside PATH runs with an explicit path such as `./script.sh`.
+    see: [environment-variable]
+  - id: exit-status
+    term: Exit status
+    definition: The number a command returns when it ends - 0 for success, non-zero for failure. `$?` holds the last one; `&&`, `||`, `if` and `set -e` act on it.
+    see: [pipe]
+  - id: stdin
+    term: Standard input
+    expansion: stdin, fd 0
+    definition: The stream a command reads from, the keyboard by default. Redirect with `< file`, a here-document `<<EOF` or a pipe.
+    see: [stdout, file-descriptor]
+  - id: stdout
+    term: Standard output
+    expansion: stdout, fd 1
+    definition: The stream for a command's normal output, the terminal by default. `>` overwrites a file, `>>` appends, `|` sends it to another command.
+    see: [stderr, file-descriptor]
+  - id: stderr
+    term: Standard error
+    expansion: stderr, fd 2
+    definition: The separate stream for error messages, so they are not mixed into data. Redirect with `2> file`, discard with `2>/dev/null`, merge with `2>&1` or `&>`.
+    see: [stdout, file-descriptor]
+  - id: file-descriptor
+    term: File descriptor
+    definition: A small number a process uses for an open file or stream - 0 stdin, 1 stdout, 2 stderr. Redirections like `2>&1` rewire descriptors before the command starts.
+    see: [stdin, stdout, stderr]
+  - id: pipe
+    term: Pipe
+    definition: The `|` operator connects the stdout of one command to the stdin of the next, so small tools combine into a pipeline. stderr is not piped unless you use `|&` or `2>&1`.
+    see: [stdout, stdin]
+  - id: regex
+    term: Regular expression
+    definition: A pattern language for matching text, used by grep, sed and awk. `^` and `$` anchor to line start and end, `.` matches any character, `*` repeats the previous item.
+    see: [bre, ere, glob]
+  - id: bre
+    term: Basic regular expression
+    expansion: BRE
+    definition: The default grep and sed syntax, where `+`, `?`, `|`, `()` and `{}` are literal unless preceded by a backslash.
+    see: [regex, ere]
+  - id: ere
+    term: Extended regular expression
+    expansion: ERE
+    definition: The syntax used by `grep -E` and `sed -E`, where `+`, `?`, `|`, `()` and `{n,m}` are operators without backslashes.
+    see: [regex, bre]
+  - id: field-delimiter
+    term: Field delimiter
+    definition: The character that separates columns in a line, for example `:` in /etc/passwd. Set it with `cut -d`, `awk -F` or `sort -t`.
+    see: [pipe]
+  - id: command-substitution
+    term: Command substitution
+    definition: "`$(command)` is replaced by the command's output before the outer command runs, as in `echo \"Kernel: $(uname -r)\"`. Quote it to keep spaces and newlines intact."
+    see: [quoting, environment-variable]
+  - id: link-count
+    term: Link count
+    definition: The number of hard links (directory entries) pointing to an inode, shown in the second column of `ls -l`. Data is freed only when it reaches zero and no process has the file open.
+    see: [hard-link, inode]
+  - id: dangling-link
+    term: Dangling symbolic link
+    definition: A symbolic link whose target no longer exists. `ls -l` still shows it, but opening it fails with "No such file or directory"; `find -xtype l` lists them.
+    see: [symbolic-link]
+  - id: tarball
+    term: Tarball
+    definition: A tar archive, usually compressed (`.tar.gz`, `.tar.bz2`, `.tar.xz`). It stores many files with names, owners, modes and timestamps in a single file.
+    see: [compression, extended-attributes]
+  - id: compression
+    term: Compression
+    definition: Encoding data in fewer bytes. gzip is fastest, bzip2 smaller, xz smallest and slowest. A compressor handles one stream, so directories are archived with tar first.
+    see: [tarball]
+  - id: extended-attributes
+    term: Extended attributes
+    expansion: xattrs
+    definition: Name-value metadata attached to files beyond the classic mode and owner. SELinux labels (`security.selinux`) and POSIX ACLs are stored this way; `tar --xattrs --selinux --acls` preserves them.
+    see: [security-context, acl, tarball]
+  - id: man-page
+    term: Manual page
+    definition: The reference documentation read with `man`. Pages are organised in sections; the SYNOPSIS, OPTIONS and EXAMPLES headings are the fastest route to a working command.
+    see: [man-section, mandb]
+  - id: man-section
+    term: Manual section
+    definition: The numbered part of the manual a page belongs to - 1 user commands, 5 file formats, 8 administration commands. `man 5 passwd` describes the file, `man 1 passwd` the command.
+    see: [man-page]
+  - id: mandb
+    term: mandb
+    definition: The index used by `man -k` and `apropos`. If keyword searches return "nothing appropriate", rebuild it as root with `mandb`.
+    see: [man-page]
+  - id: info-manual
+    term: Info manual
+    definition: The longer, hyperlinked GNU documentation read with `info` (coreutils, tar, grep). It often explains concepts that the man page only lists.
+    see: [man-page]

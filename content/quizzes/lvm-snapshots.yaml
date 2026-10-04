@@ -1,0 +1,55 @@
+lesson: lvm-snapshots
+questions:
+  - id: ls-01
+    type: command
+    kind: command
+    level: advanced
+    objectives: [STOR-04]
+    skills: [lvm]
+    stem: Create a 200 MiB snapshot named web-pre of the logical volume vgweb/lvweb.
+    answers: ['lvcreate (-s|--snapshot) (-n|--name) web-pre (-L|--size) 200M (/dev/)?vgweb/lvweb', 'lvcreate (-L|--size) 200M (-s|--snapshot) (-n|--name) web-pre (/dev/)?vgweb/lvweb', 'lvcreate (-s|--snapshot) (-L|--size) 200M (-n|--name) web-pre (/dev/)?vgweb/lvweb']
+    example: lvcreate -s -n web-pre -L 200M vgweb/lvweb
+    explanation: The size is copy-on-write space, not a full copy.
+
+  - id: ls-02
+    type: single
+    kind: concept
+    level: advanced
+    objectives: [STOR-04]
+    skills: [lvm]
+    stem: A classic snapshot's Data% reaches 100 %. What happens?
+    options:
+      - { id: a, text: "LVM extends it automatically in every case.", why: "Only with autoextend configured and before it fills." }
+      - { id: b, text: "The snapshot becomes invalid and can no longer be used or merged.", correct: true, why: "Changes could no longer be recorded." }
+      - { id: c, text: "The origin becomes read-only.", why: "The origin keeps working; the snapshot is lost." }
+      - { id: d, text: "Nothing - Data% is informational.", why: "It is the snapshot's fill level." }
+    explanation: Size snapshots for the expected change and remove them afterwards.
+
+  - id: ls-03
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [STOR-04]
+    skills: [lvm]
+    stem: You want to mount an XFS snapshot while the origin is mounted. Which options are needed?
+    options:
+      - { id: a, text: "`-o ro,nouuid`", correct: true, why: "nouuid avoids the duplicate-UUID refusal; ro keeps the snapshot unchanged." }
+      - { id: b, text: "`-o rw`", why: "XFS still refuses the duplicate UUID." }
+      - { id: c, text: "`-t ext4`", why: "The file system is XFS." }
+      - { id: d, text: "None", why: "Mount fails with 'Filesystem has duplicate UUID'." }
+    explanation: "`mount -o ro,nouuid /dev/VG/SNAP /mnt/snap`."
+
+  - id: ls-04
+    type: multi
+    kind: concept
+    level: advanced
+    objectives: [STOR-04]
+    skills: [lvm]
+    select: 2
+    stem: Which statements about thin provisioning are true?
+    options:
+      - { id: a, text: "Thin volumes may have a total virtual size larger than the pool.", correct: true, why: "Over-provisioning is the point." }
+      - { id: b, text: "If the pool fills up, writes to its thin volumes fail.", correct: true, why: "Monitor Data% and Meta%." }
+      - { id: c, text: "Thin snapshots need a -L size.", why: "They share the pool's space." }
+      - { id: d, text: "A thin pool replaces the need for backups.", why: "Same disks, same failure." }
+    explanation: Extend the pool before it fills, or configure autoextend.

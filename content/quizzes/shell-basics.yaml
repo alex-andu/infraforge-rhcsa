@@ -1,0 +1,103 @@
+lesson: shell-basics
+questions:
+  - id: sh-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-01]
+    skills: [shell-basics]
+    stem: "In a directory containing no `.log` files, you run `ls *.log`. What does `ls` receive as its argument?"
+    options:
+      - { id: a, text: "Nothing - the shell removes the argument.", why: "Bash keeps an unmatched glob unchanged by default." }
+      - { id: b, text: "The literal string `*.log`.", correct: true, why: "With no match, the pattern is passed as is, so ls reports that *.log does not exist." }
+      - { id: c, text: "Every file in the directory.", why: "Only names ending in .log would match." }
+      - { id: d, text: "A regular expression that ls evaluates.", why: "ls never sees patterns; the shell expands globs." }
+    explanation: Globbing is done by the shell before the program starts; an unmatched pattern is passed literally.
+
+  - id: sh-02
+    type: single
+    kind: output
+    level: foundation
+    objectives: [TOOLS-01]
+    skills: [shell-basics]
+    context: |
+      ```console
+      $ dir="Q3 reports"
+      $ mkdir $dir
+      $ ls
+      ```
+    stem: What does `ls` show?
+    options:
+      - { id: a, text: "`Q3 reports`", why: "That would need \"$dir\" in quotes." }
+      - { id: b, text: "`Q3` and `reports` - two directories.", correct: true, why: "The unquoted variable was split into two arguments." }
+      - { id: c, text: "`$dir`", why: "The variable was expanded; only single quotes would prevent that." }
+      - { id: d, text: "An error, because names cannot contain spaces.", why: "They can - when quoted." }
+    explanation: Quote variables - `mkdir "$dir"` - to keep values with spaces as one argument.
+
+  - id: sh-03
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-05]
+    skills: [shell-basics]
+    stem: You must check whether user `dave` can read `/srv/reports/q3.txt`, experiencing exactly what dave would after logging in. You are root. Which command fits best?
+    options:
+      - { id: a, text: "`su dave -c 'cat /srv/reports/q3.txt'`", why: "Keeps root's environment and directory." }
+      - { id: b, text: "`su - dave -c 'cat /srv/reports/q3.txt'`", correct: true, why: "A login shell as dave: his groups, HOME, PATH and profile." }
+      - { id: c, text: "`sudo cat /srv/reports/q3.txt`", why: "Runs as root, which can read everything." }
+      - { id: d, text: "`cat /srv/reports/q3.txt`", why: "Root bypasses permission checks." }
+    explanation: "`su - user` (login shell) reproduces the user's real environment."
+
+  - id: sh-04
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-05]
+    skills: [shell-basics]
+    stem: Which statements about `su` and `sudo` are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "`su -` asks for the target user's password (root's), unless you are already root.", correct: true, why: "su authenticates as the target." }
+      - { id: b, text: "`sudo` asks for the target user's password.", why: "sudo asks for the invoking user's own password." }
+      - { id: c, text: "`sudo -i` starts a root login shell if the policy allows it.", correct: true, why: "Equivalent environment to su -, authorised by sudoers." }
+      - { id: d, text: "`su` without a dash gives the full root environment.", why: "It keeps the caller's environment." }
+    explanation: su authenticates as the target user; sudo authenticates you and checks the sudoers policy.
+
+  - id: sh-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-07]
+    skills: [shell-basics]
+    stem: In vim's normal mode, type the command that writes the file and quits.
+    answers: [':wq!?', ':x', 'ZZ']
+    example: ":wq"
+    explanation: "`:wq` (or `:x`, or `ZZ`) writes and quits; `:q!` quits discarding changes."
+
+  - id: sh-06
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [TOOLS-01]
+    skills: [shell-basics]
+    stem: "Why does `echo '$HOME'` print `$HOME` while `echo \"$HOME\"` prints `/root`?"
+    options:
+      - { id: a, text: "echo treats single quotes specially.", why: "echo never sees the quotes." }
+      - { id: b, text: "Single quotes suppress all expansion; double quotes still expand variables.", correct: true, why: "Double quotes only prevent splitting and globbing." }
+      - { id: c, text: "HOME is not set inside single quotes.", why: "The variable exists; it is just not expanded." }
+      - { id: d, text: "Double quotes run the text as a command.", why: "That is $(...)." }
+    explanation: Use single quotes for literal text (patterns, passwords) and double quotes around variables.
+
+  - id: sh-07
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [TOOLS-01, TOOLS-05]
+    skills: [shell-basics]
+    stem: "After `su` (no dash) to root, `useradd` prints \"command not found\". What is the most likely cause?"
+    options:
+      - { id: a, text: "The shadow-utils package is missing.", why: "It is part of every RHEL installation." }
+      - { id: b, text: "PATH still lacks /usr/sbin because the user's environment was kept.", correct: true, why: "su without - keeps the caller's PATH." }
+      - { id: c, text: "Root may not create users without sudo.", why: "Root can." }
+      - { id: d, text: "SELinux blocks useradd for su sessions.", why: "No such behaviour." }
+    explanation: Use `su -` or `sudo -i` for root work, or call `/usr/sbin/useradd` directly.

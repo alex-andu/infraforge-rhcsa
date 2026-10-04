@@ -1,0 +1,66 @@
+lesson: bootloader
+questions:
+  - id: bl-01
+    type: command
+    kind: command
+    level: foundation
+    objectives: [DEPLOY-06]
+    skills: [boot]
+    stem: Add the kernel argument audit=1 to every installed kernel.
+    answers: ["grubby --update-kernel(=| )ALL --args(=| )['\"]?audit=1['\"]?"]
+    example: grubby --update-kernel=ALL --args="audit=1"
+    explanation: "`--update-kernel=ALL` also updates the default for kernels installed later."
+
+  - id: bl-02
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [DEPLOY-06]
+    skills: [boot]
+    stem: You changed GRUB_TIMEOUT in /etc/default/grub. What else is needed?
+    options:
+      - { id: a, text: "Nothing - GRUB reads /etc/default/grub at boot.", why: "GRUB reads the generated grub.cfg." }
+      - { id: b, text: "grub2-mkconfig -o /boot/grub2/grub.cfg", correct: true, why: "Regenerates the configuration GRUB actually reads." }
+      - { id: c, text: "dracut -f", why: "That rebuilds the initramfs." }
+      - { id: d, text: "grubby --update-kernel=ALL", why: "grubby edits kernel entries, not the menu timeout." }
+    explanation: Check with `grep 'set timeout' /boot/grub2/grub.cfg`.
+
+  - id: bl-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [DEPLOY-06]
+    skills: [boot]
+    stem: You pressed `e` at the GRUB menu and added `systemd.unit=rescue.target`. What happens at the next normal reboot?
+    options:
+      - { id: a, text: "The system boots into rescue mode again.", why: "Edits at the menu are not saved." }
+      - { id: b, text: "The system boots normally - the edit was for one boot only.", correct: true, why: "Use grubby for persistent changes." }
+      - { id: c, text: "GRUB asks whether to keep the change.", why: "It does not." }
+      - { id: d, text: "The argument is copied into /etc/default/grub.", why: "Nothing is written to disk." }
+    explanation: The menu editor is a recovery tool.
+
+  - id: bl-04
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [DEPLOY-06]
+    skills: [boot]
+    select: 2
+    stem: Which commands show kernel arguments?
+    options:
+      - { id: a, text: "`cat /proc/cmdline` - the running kernel", correct: true, why: "What the current boot used." }
+      - { id: b, text: "`grubby --info=DEFAULT` - the next boot of the default entry", correct: true, why: "What will be used." }
+      - { id: c, text: "`uname -a`", why: "Shows the kernel version, not its arguments." }
+      - { id: d, text: "`systemctl get-default`", why: "Shows the default target." }
+    explanation: Compare them to know whether a change is active yet.
+
+  - id: bl-05
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [DEPLOY-06]
+    skills: [boot]
+    stem: Show the path of the kernel that boots by default.
+    answers: ['grubby --default-kernel']
+    example: grubby --default-kernel
+    explanation: "`grubby --set-default=PATH` changes it."

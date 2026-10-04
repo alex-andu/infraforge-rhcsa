@@ -84,7 +84,9 @@ If the InfraForge server runs as a VM on the same node, give it a second NIC on 
 pool range (gateway, InfraForge server, repository mirror) must not overlap with the pool.
 
 The Proxmox node itself can serve as gateway and DNS for the lab network (dnsmasq or unbound bound to `vmbr1`), but
-labs do not need internet access. RHEL clones are never registered with Red Hat (see
+most labs do not need internet access. The Flatpak labs install applications from Flathub; they are enabled only
+when you set `lab.internet: true`, which you should do only if the lab network has a filtered route to the internet.
+RHEL clones are never registered with Red Hat (see
 [RHEL_TEMPLATE](RHEL_TEMPLATE.md)); package installation in labs uses a local mirror if you configure one.
 
 ## 3. Templates

@@ -1,0 +1,91 @@
+id: TOOL-03
+title: Backups and restores with tar
+version: 1
+mode: assisted
+level: foundation
+minutes: 30
+summary: Create gzip and bzip2 tar archives with controlled member paths, restore a vendor archive into an application directory, and compress a single file - each in exactly the format requested.
+story: |
+  Before a configuration change on **servera**, operations wants a backup of /etc and a portable copy of the web
+  content. A vendor has also delivered its configuration as an archive in /root/incoming, and the quarterly report
+  must be compressed before it is mailed.
+objectives: [TOOLS-06]
+skills: [archives]
+commands: [tar, gzip, bzip2, file]
+learning:
+  - Choose the compression flag from the requirement and confirm the result with file
+  - Control the paths stored in an archive with -C
+  - Extract an archive into a chosen directory
+  - Compress a single file in place
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Web server }
+setup:
+  - component: file-content
+    with: { path: /srv/web/index.html, content: "<h1>Inventory portal</h1>" }
+  - component: file-content
+    with: { path: /srv/web/css/site.css, content: "body { font-family: sans-serif; }" }
+  - component: sample-archive
+    with: { path: /root/incoming/vendor-config.tar.gz, compression: gzip, setting: "listen_port = 8443" }
+  - component: file-content
+    with: { path: /root/q3-report.txt, content: "Q3 report\nRevenue up 4%\nIncidents: 2" }
+tasks:
+  - id: etc-backup
+    title: gzip backup of /etc
+    description: Create `/root/etc-backup.tar.gz`, a **gzip**-compressed tar archive of the whole `/etc` directory.
+    skills: [archives]
+    hints:
+      - tar bundles the files; a flag chooses the compressor.
+      - "Create (`-c`), compress with gzip (`-z`), name the archive (`-f`)."
+      - "`tar -czf /root/etc-backup.tar.gz /etc`, then check with `file` and `tar -tf | head`."
+    checks:
+      - { type: archive, path: /root/etc-backup.tar.gz, compression: gzip, contains: [etc/hosts, etc/fstab, etc/ssh/sshd_config] }
+
+  - id: web-archive
+    title: Portable web archive
+    description: |
+      Create `/root/web.tar.bz2`, a **bzip2**-compressed archive of `/srv/web` in which the member paths start with
+      `web/` (for example `web/index.html`), not with `srv/`.
+    skills: [archives]
+    hints:
+      - Look at how members are named with `tar -tf`. They are stored relative to where tar starts reading.
+      - tar can change directory before adding files.
+      - "`-C /srv web` adds the directory `web` as seen from /srv; bzip2 is `-j`."
+      - "`tar -cjf /root/web.tar.bz2 -C /srv web`"
+    checks:
+      - { type: archive, path: /root/web.tar.bz2, compression: bzip2, contains: [web/index.html, web/css/site.css] }
+      - { type: command, run: "! tar -tf /root/web.tar.bz2 | grep -q '^srv/'", label: Member paths do not start with srv/ }
+
+  - id: vendor-restore
+    title: Restore the vendor configuration
+    description: Extract `/root/incoming/vendor-config.tar.gz` into `/opt/vendor`, so that `/opt/vendor/app-config/app.conf` exists. Leave the archive in place.
+    skills: [archives]
+    hints:
+      - List the archive first to see its member paths.
+      - The destination directory must exist; tar can extract into another directory without you changing into it.
+      - "`mkdir -p /opt/vendor && tar -xzf /root/incoming/vendor-config.tar.gz -C /opt/vendor`"
+    checks:
+      - { type: file_contains, path: /opt/vendor/app-config/app.conf, pattern: "listen_port = 8443", fixed: true }
+      - { type: path_exists, path: /root/incoming/vendor-config.tar.gz, kind: file }
+
+  - id: compress-report
+    title: Compress the report
+    description: Compress `/root/q3-report.txt` with **gzip** so that `/root/q3-report.txt.gz` exists and the uncompressed file no longer does.
+    skills: [archives]
+    hints:
+      - Single files are compressed directly, without tar.
+      - gzip replaces the file with a .gz version by default.
+      - "`gzip /root/q3-report.txt`"
+    checks:
+      - { type: path_absent, path: /root/q3-report.txt }
+      - { type: command, run: "gzip -t /root/q3-report.txt.gz && zcat /root/q3-report.txt.gz | grep -q 'Revenue up 4%'", label: /root/q3-report.txt.gz is valid gzip data with the report }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  tar -czf /root/etc-backup.tar.gz /etc
+  tar -cjf /root/web.tar.bz2 -C /srv web
+  mkdir -p /opt/vendor && tar -xzf /root/incoming/vendor-config.tar.gz -C /opt/vendor
+  gzip /root/q3-report.txt
+  file /root/etc-backup.tar.gz /root/web.tar.bz2 /root/q3-report.txt.gz
+  ```
+tags: [tar, gzip, bzip2, archives, backup]

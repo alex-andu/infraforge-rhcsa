@@ -1,0 +1,66 @@
+id: TUNE-01
+title: Bring tuning back
+version: 1
+mode: assisted
+level: foundation
+minutes: 20
+summary: Restore the tuned service on a server where it was switched off, record the recommended profile, and apply it so that it is active now and after a reboot.
+story: |
+  During a performance test someone stopped the tuning service on **servera** and left a power-saving profile
+  selected. The test is over: the server must run with the profile tuned recommends for it, now and after every
+  reboot.
+objectives: [RUN-06]
+skills: [tuning]
+commands: [tuned-adm, systemctl]
+learning:
+  - Check and repair the state of the tuned service
+  - Find the recommended profile and apply it persistently
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - component: tuned-stopped
+    with: { profile: powersave }
+tasks:
+  - id: recommended
+    title: Record the recommendation
+    description: Save the name of the profile that tuned **recommends** for this system into `/root/tuned-recommended.txt` (only the name).
+    skills: [tuning]
+    hints:
+      - tuned can tell you which profile suits this kind of machine.
+      - "`tuned-adm recommend` prints one profile name."
+      - "`tuned-adm recommend > /root/tuned-recommended.txt`"
+    checks:
+      - { type: output_file, path: /root/tuned-recommended.txt, reference: "tuned-adm recommend" }
+
+  - id: service
+    title: The tuning service
+    description: The tuned service must be running now and start automatically at boot.
+    skills: [tuning, systemd]
+    hints:
+      - Profiles are applied by a daemon. Check its state with systemctl.
+      - "`systemctl is-active tuned; systemctl is-enabled tuned`"
+      - "`systemctl enable --now tuned`"
+    checks:
+      - { type: service, unit: tuned, active: true, enabled: true }
+
+  - id: profile
+    title: Apply the recommended profile
+    description: Make the recommended profile the active tuning profile, persistently.
+    skills: [tuning]
+    hints:
+      - Selecting a profile with tuned-adm also saves it for the next boot - provided the service is enabled.
+      - "`tuned-adm profile NAME`, then `tuned-adm active` and `tuned-adm verify`."
+      - "`tuned-adm profile \"$(tuned-adm recommend)\"`"
+    checks:
+      - { type: command, run: "[ \"$(tuned-adm active 2>/dev/null | sed -n 's/^Current active profile: //p')\" = \"$(tuned-adm recommend)\" ]", label: "The active profile is the recommended one" }
+      - { type: command, run: "[ \"$(cat /etc/tuned/active_profile)\" = \"$(tuned-adm recommend)\" ]", label: "The recommended profile is saved for the next boot" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  tuned-adm recommend > /root/tuned-recommended.txt
+  systemctl enable --now tuned
+  tuned-adm profile "$(tuned-adm recommend)"
+  tuned-adm active ; tuned-adm verify
+  ```
+tags: [tuned, tuned-adm, performance, persistence]

@@ -1,0 +1,95 @@
+lesson: scheduling
+questions:
+  - id: sc-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    stem: "What does the crontab line `*/15 9-17 * * 1-5 /usr/local/bin/poll` do?"
+    options:
+      - { id: a, text: "Runs every 15 minutes between 09:00 and 17:45, Monday to Friday.", correct: true, why: "Minute step 15, hours 9-17, weekdays 1-5." }
+      - { id: b, text: "Runs at 09:15 and 17:15 on weekdays.", why: "*/15 is a step, not a single minute." }
+      - { id: c, text: "Runs 15 times a day.", why: "It runs four times an hour for nine hours." }
+      - { id: d, text: "Runs on days 1-5 of every month.", why: "The fifth field is the day of week." }
+    explanation: "Fields: minute, hour, day of month, month, day of week."
+
+  - id: sc-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    stem: As root, edit the crontab of user maria.
+    answers: ['crontab -u maria -e', 'crontab -e -u maria']
+    example: crontab -u maria -e
+    explanation: "`-u` selects the user; `-l` lists instead of editing."
+
+  - id: sc-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    stem: You created report.service and report.timer and ran `systemctl enable --now report.service`. The job never runs on schedule. Why?
+    options:
+      - { id: a, text: "The timer itself was never enabled or started.", correct: true, why: "The schedule lives in the timer unit." }
+      - { id: b, text: "Timers need crond.", why: "Timers are handled by systemd." }
+      - { id: c, text: "Services cannot be started by timers.", why: "That is exactly what timers do." }
+      - { id: d, text: "OnCalendar only accepts cron syntax.", why: "It uses systemd calendar expressions." }
+    explanation: "`systemctl daemon-reload; systemctl enable --now report.timer`, then `systemctl list-timers`."
+
+  - id: sc-04
+    type: command
+    kind: command
+    level: foundation
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    stem: List the queued one-time (at) jobs.
+    answers: ['atq', 'at -l']
+    example: atq
+    explanation: "`at -c N` shows a job's commands, `atrm N` removes it."
+
+  - id: sc-05
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    stem: Which `OnCalendar=` value runs a timer every day at 02:30?
+    options:
+      - { id: a, text: "`OnCalendar=30 2 * * *`", why: "That is cron syntax and fails to parse." }
+      - { id: b, text: "`OnCalendar=*-*-* 02:30:00`", correct: true, why: "Any year, month and day at 02:30:00." }
+      - { id: c, text: "`OnCalendar=daily 2:30`", why: "Not a valid expression." }
+      - { id: d, text: "`OnBootSec=02:30`", why: "That is relative to boot." }
+    explanation: Test expressions with `systemd-analyze calendar`.
+
+  - id: sc-06
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    select: 2
+    stem: Which statements about /etc/cron.d/ files are true?
+    options:
+      - { id: a, text: "Each line has a user field between the time fields and the command.", correct: true, why: "System crontabs name the user." }
+      - { id: b, text: "They are edited with crontab -e.", why: "crontab -e edits user crontabs in /var/spool/cron." }
+      - { id: c, text: "They are read by crond without a reload command.", correct: true, why: "crond rescans changed files every minute." }
+      - { id: d, text: "They only run when the system was off at the scheduled time.", why: "That describes anacron catch-up." }
+    explanation: "Example: `30 2 * * * root /usr/local/bin/backup-etc`."
+
+  - id: sc-07
+    type: order
+    kind: order
+    level: foundation
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    stem: Order the steps to schedule a new systemd timer.
+    items:
+      - "Write NAME.service (Type=oneshot, ExecStart=)"
+      - "Write NAME.timer (OnCalendar=, WantedBy=timers.target)"
+      - "systemctl daemon-reload"
+      - "systemctl enable --now NAME.timer"
+      - "systemctl list-timers NAME.timer"
+    explanation: Units, reload, enable the timer, verify the next run.

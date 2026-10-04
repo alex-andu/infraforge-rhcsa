@@ -1,0 +1,68 @@
+id: DOC-01
+title: Find it in the local documentation
+version: 1
+mode: assisted
+level: foundation
+minutes: 25
+summary: Answer administration questions using only man pages, man -k and /usr/share/doc - the way you will have to on the exam - and save each answer where it can be checked.
+story: |
+  **servera** has no internet access, exactly like the exam. Your team lead hands you three questions; answer each
+  one using only the documentation installed on the system.
+objectives: [TOOLS-11]
+skills: [documentation]
+commands: [man, info, rpm]
+learning:
+  - Choose the right man page section for a file format
+  - Find a command whose name you do not know with man -k
+  - Locate example files shipped in /usr/share/doc
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Isolated server }
+tasks:
+  - id: cron-schedule
+    title: A cron schedule from the manual
+    description: |
+      Write into `/root/cron-sunday.txt` one line containing only the **five time fields** of a crontab entry
+      that runs every Sunday at 03:15 (for example `M H DoM Mon DoW`, no command).
+    skills: [documentation]
+    hints:
+      - The format of crontab files is documented separately from the crontab command.
+      - Section 5 of the manual documents file formats.
+      - "`man 5 crontab`, then search `/day of week`. Sunday is 0 (or 7, or sun)."
+      - "`echo '15 3 * * 0' > /root/cron-sunday.txt`"
+    checks:
+      - { type: file_contains, path: /root/cron-sunday.txt, pattern: '^15[[:space:]]+3[[:space:]]+\*[[:space:]]+\*[[:space:]]+(0|7|[Ss][Uu][Nn])[[:space:]]*$', label: The file holds the schedule for Sundays at 03:15 }
+
+  - id: xfs-command
+    title: Which command creates an XFS file system?
+    description: Write into `/root/xfs-command.txt` only the name of the command (as listed in the manual) that **creates** an XFS file system.
+    skills: [documentation]
+    hints:
+      - You do not need to know the name - you can search the descriptions of all man pages.
+      - "`man -k` takes a keyword or a regular expression. If it finds nothing at all, the index may need `mandb`."
+      - "`man -k xfs | grep -i 'create\\|make'`"
+      - "`echo mkfs.xfs > /root/xfs-command.txt`"
+    checks:
+      - { type: file_contains, path: /root/xfs-command.txt, pattern: '^[[:space:]]*mkfs\.xfs[[:space:]]*$' }
+
+  - id: sudo-example
+    title: The example sudoers file
+    description: The sudo package ships a commented example sudoers file. Copy it, unchanged, to `/root/sudoers.example`.
+    skills: [documentation]
+    hints:
+      - Package documentation and examples are installed under one directory per package.
+      - "`rpm -qd sudo` lists the documentation files of the package."
+      - "`cp /usr/share/doc/sudo/examples/sudoers /root/sudoers.example`"
+    checks:
+      - { type: command, run: "cmp -s /usr/share/doc/sudo/examples/sudoers /root/sudoers.example", label: /root/sudoers.example is an exact copy of the shipped example }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  man 5 crontab                         # minute hour day-of-month month day-of-week
+  echo '15 3 * * 0' > /root/cron-sunday.txt
+  man -k xfs                            # mkfs.xfs (8) - construct an XFS filesystem
+  echo mkfs.xfs > /root/xfs-command.txt
+  rpm -qd sudo | grep examples
+  cp /usr/share/doc/sudo/examples/sudoers /root/sudoers.example
+  ```
+tags: [man, documentation, apropos, mandb]

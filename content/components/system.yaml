@@ -139,3 +139,93 @@ components:
       sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
     verify: |
       [ "$(getenforce)" = Permissive ] && grep -q '^SELINUX=permissive' /etc/selinux/config
+
+  - id: symlink
+    kind: setup
+    title: Symbolic link
+    description: Creates (or replaces) a symbolic link with exactly the given target, which may be relative or point to a missing path (a dangling link for repair tasks).
+    params:
+      path: { type: path }
+      target: { type: string, description: "Stored target, written verbatim" }
+    script: |
+      p={{path}}
+      mkdir -p "$(dirname "$p")"
+      ln -sfn -- {{target}} "$p"
+    verify: |
+      [ -L {{path}} ]
+
+  - id: sample-archive
+    kind: setup
+    title: Sample application archive
+    description: Builds a tar archive of a small application configuration tree (app-config/app.conf, app-config/README) at the given path, as a vendor might ship it, then removes the source tree.
+    params:
+      path: { type: path, description: "Archive to create, e.g. /root/incoming/config.tar.gz" }
+      compression: { type: name, default: gzip, description: "gzip, bzip2 or xz" }
+      setting: { type: string, default: "listen_port = 8443", description: Line written into app.conf }
+    script: |
+      out={{path}}
+      case {{compression}} in gzip) z=-z ;; bzip2) z=-j ;; xz) z=-J ;; *) echo "compression must be gzip, bzip2 or xz" >&2; exit 1 ;; esac
+      work=$(mktemp -d)
+      mkdir -p "$work/app-config" "$(dirname "$out")"
+      printf '%s\n' '# Application configuration (InfraForge lab)' {{setting}} 'log_level = info' > "$work/app-config/app.conf"
+      printf '%s\n' 'Extract this archive into the application directory.' > "$work/app-config/README"
+      tar $z -cf "$out" -C "$work" app-config
+      rm -rf "$work"
+    verify: |
+      tar -tf {{path}} | grep -q '^app-config/app.conf$'
+
+  - id: user-files
+    kind: setup
+    title: Files scattered across the system for one user
+    description: Creates a user (if missing) and a set of files owned by that user in several directories, plus one decoy file of the same name pattern owned by root, for find exercises.
+    params:
+      user: { type: name }
+      paths: { type: string, description: "Space-separated absolute paths of files to create, owned by the user" }
+      decoy: { type: path, default: /srv/shared/decoy-report.txt, description: "Same kind of file, owned by root" }
+    script: |
+      u={{user}}
+      id "$u" >/dev/null 2>&1 || useradd -m "$u"
+      read -r -a list <<< {{paths}}
+      for p in "${list[@]}"; do
+        case "$p" in /*) ;; *) echo "path must be absolute: $p" >&2; exit 1 ;; esac
+        mkdir -p "$(dirname "$p")"
+        printf 'Owned by %s: %s\n' "$u" "$(basename "$p")" > "$p"
+        chown "$u": "$p"
+      done
+      d={{decoy}}
+      mkdir -p "$(dirname "$d")"
+      printf 'Owned by root\n' > "$d"
+
+  - id: log-messages
+    kind: setup
+    title: Messages in the system log
+    description: Writes messages to the system log with logger, one per line of the form "PRIORITY message" (for example "err database connection lost"), with a common identifier (tag) and facility.
+    params:
+      tag: { type: name }
+      facility: { type: name, default: user }
+      lines: { type: text }
+    script: |
+      tag={{tag}}; fac={{facility}}
+      while read -r prio msg; do
+        [ -z "$prio" ] && continue
+        case "$prio" in emerg|alert|crit|err|warning|notice|info|debug) ;; *) echo "bad priority $prio" >&2; exit 1 ;; esac
+        logger -t "$tag" -p "$fac.$prio" -- "$msg"
+      done <<< {{lines}}
+      sleep 1
+    verify: |
+      journalctl -q -t {{tag}} --no-pager | grep -q .
+
+  - id: file-mode
+    kind: fault
+    title: Wrong file mode
+    description: Changes the mode (and optionally owner) of an existing file, for permission-diagnosis scenarios.
+    params:
+      path: { type: path }
+      mode: { type: octal, default: "0600" }
+      owner: { type: name, default: root }
+    script: |
+      chown {{owner}} {{path}}
+      chmod {{mode}} {{path}}
+    verify: |
+      m={{mode}}
+      [ "$(stat -c %a {{path}})" = "${m#0}" ]

@@ -1,0 +1,56 @@
+id: SW-02
+title: Flatpak from Flathub
+version: 1
+mode: assisted
+level: foundation
+minutes: 30
+summary: Add the Flathub remote to the system installation and install a desktop application system-wide by its application ID, then verify both.
+story: |
+  The design team uses **servera** as a shared workstation and wants the GNOME Calculator in a newer version than
+  the distribution packages. It must be available to every user, so it goes into the system-wide Flatpak installation
+  from Flathub. (The download is several hundred megabytes because the GNOME runtime comes with it.)
+objectives: [SW-03, SW-04]
+skills: [flatpak]
+commands: [flatpak]
+learning:
+  - Add a Flatpak remote from a .flatpakrepo file and check its scope
+  - Install an application by its ID into the system installation and verify it
+requires: [internet]
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Shared workstation }
+tasks:
+  - id: remote
+    title: The Flathub remote
+    description: |
+      Add a system-wide Flatpak remote named **flathub** using
+      `https://dl.flathub.org/repo/flathub.flatpakrepo`.
+    skills: [flatpak]
+    hints:
+      - Flatpak repositories are called remotes. As root, new remotes go into the system installation by default.
+      - "`flatpak remote-add` takes a name and the .flatpakrepo URL; `--if-not-exists` makes it repeatable."
+      - "`flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`, then `flatpak remotes -d`."
+    checks:
+      - { type: flatpak_remote, name: flathub, url: "https://dl.flathub.org/repo/" }
+
+  - id: install
+    title: Install the calculator for everyone
+    description: Install the application **org.gnome.Calculator** from flathub into the **system** installation.
+    skills: [flatpak]
+    hints:
+      - Use the application ID, not the display name, and keep the default (system) scope.
+      - "`flatpak install -y flathub org.gnome.Calculator`"
+      - "Verify with `flatpak list --app --columns=application,installation`."
+    checks:
+      - { type: flatpak_app, ref: org.gnome.Calculator, installed: true }
+      - { type: command, run: "flatpak list --user --app --columns=application 2>/dev/null | grep -qx org.gnome.Calculator", expect_exit: 1, label: "It is not (also) a per-user installation of root" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  rpm -q flatpak || dnf install -y flatpak
+  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  flatpak remotes -d
+  flatpak install -y flathub org.gnome.Calculator
+  flatpak list --app --columns=application,installation
+  ```
+tags: [flatpak, flathub, remotes, applications]

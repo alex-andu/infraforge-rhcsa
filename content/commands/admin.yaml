@@ -1,0 +1,601 @@
+# Command reference: scripting, processes, time, logs, boot loader, Flatpak, and beyond-RHCSA SELinux and LVM tools.
+commands:
+- id: bash
+  name: bash
+  group: Shell scripting
+  skills:
+  - shell-scripting
+  - shell-basics
+  objectives:
+  - SCRIPT-01
+  - TOOLS-01
+  purpose: 'The Bourne-Again shell: the default login shell on RHEL and the interpreter for `#!/bin/bash` scripts.'
+  syntax: bash [-n] [-x] [SCRIPT [ARG...]] | bash -c "COMMANDS"
+  options:
+  - flag: -n
+    meaning: Read and parse the script without running it (syntax check).
+  - flag: -x
+    meaning: Print each command after expansion before running it (trace).
+  - flag: -c STRING
+    meaning: Run the commands in STRING.
+  - flag: -l
+    meaning: Act as a login shell (reads /etc/profile and ~/.bash_profile).
+  examples:
+  - run: bash -n /usr/local/bin/backup-etc
+    explain: No output means the syntax is valid.
+  - run: bash -x /usr/local/bin/userinfo maria
+    explain: Shows every expanded command, prefixed with +.
+    output: '+ ''['' 1 -eq 1 '']''
+
+      + getent passwd maria'
+  - run: bash script.sh
+    explain: Runs a script that is not executable - but the grader will run it by path, so still chmod +x.
+  mistakes:
+  - 'Running a script with `sh script.sh`: on RHEL sh is bash in POSIX mode, and some Bash features behave differently.'
+  - Testing with `bash script.sh` and forgetting the executable bit the task needs.
+  related:
+  - test
+  - chmod
+  exam: Use `bash -n` after writing and `bash -x` when an exam script misbehaves; then run it exactly as the task says.
+  drills:
+  - id: syntax
+    prompt: Check the syntax of /root/report.sh without running it.
+    answers:
+    - bash -n /root/report\.sh
+    example: bash -n /root/report.sh
+    explain: -n parses only.
+- id: test
+  name: test
+  group: Shell scripting
+  skills:
+  - shell-scripting
+  objectives:
+  - SCRIPT-01
+  purpose: Evaluate a condition and return 0 (true) or 1 (false). `[ EXPR ]` is the same command; `[[ EXPR ]]` is the Bash
+    keyword with extra features.
+  syntax: test EXPR | [ EXPR ] | [[ EXPR ]]
+  options:
+  - flag: -e / -f / -d / -L
+    meaning: Exists / regular file / directory / symbolic link.
+  - flag: -r / -w / -x / -s
+    meaning: Readable / writable / executable / non-empty.
+  - flag: -z / -n
+    meaning: String empty / not empty.
+  - flag: = / !=
+    meaning: String comparison.
+  - flag: -eq -ne -lt -le -gt -ge
+    meaning: Integer comparison.
+  - flag: '! / -a / -o'
+    meaning: Not / and / or (inside [ ]; prefer && and || between tests).
+  - flag: '[[ S == PAT ]], [[ S =~ RE ]]'
+    meaning: Glob pattern and regex matching (Bash only).
+  examples:
+  - run: '[ -d /srv/data ] && echo yes'
+    explain: Run echo only if the directory exists.
+  - run: test "$#" -eq 2 || exit 2
+    explain: Exit with status 2 unless there are exactly two arguments.
+  - run: '[[ $1 =~ ^[0-9]+$ ]]; echo $?'
+    explain: 0 if the first argument is a whole number.
+    output: '0'
+  mistakes:
+  - 'Missing spaces: `[$x = 1]` and `[ $x=1 ]` do not work as intended.'
+  - 'Unquoted variables: `[ -f $f ]` is true when $f is empty.'
+  - '`-eq` with non-numbers prints "integer expression expected".'
+  related:
+  - bash
+  exam: 'Use it in scripts and also on the command line to prove a state quickly: `test -x /usr/local/bin/tool && echo ok`.'
+  drills:
+  - id: dir
+    prompt: Test whether /backup is a directory (exit status only).
+    answers:
+    - test -d /backup/?
+    - \[ -d /backup/? \]
+    - \[\[ -d /backup/? \]\]
+    example: test -d /backup
+    explain: Status 0 means yes.
+  - id: num
+    prompt: Test whether variable n is greater than 10.
+    answers:
+    - \[ "?\$n"? -gt 10 \]
+    - test "?\$n"? -gt 10
+    - \[\[ "?\$n"? -gt 10 \]\]
+    - \(\( ?n ?> ?10 ?\)\)
+    example: '[ "$n" -gt 10 ]'
+    explain: Integer comparison uses -gt.
+- id: date
+  name: date
+  group: Shell scripting
+  skills:
+  - shell-scripting
+  - time
+  objectives:
+  - SCRIPT-04
+  - DEPLOY-04
+  purpose: Print or format the current date and time (setting the clock is done with timedatectl).
+  syntax: date [+FORMAT] [-d DATESTRING] [-u]
+  options:
+  - flag: +%F
+    meaning: YYYY-MM-DD.
+  - flag: +%T
+    meaning: HH:MM:SS.
+  - flag: +%s
+    meaning: Seconds since 1970-01-01 UTC.
+  - flag: -d STRING
+    meaning: 'Describe another time: "yesterday", "+3 days", "2026-12-24 18:00".'
+  - flag: -u
+    meaning: Use UTC.
+  examples:
+  - run: date +%F
+    explain: For file names that sort by date.
+    output: '2026-10-04'
+  - run: date -d '+7 days' +%F
+    explain: A date one week from now, for example for chage -E.
+    output: '2026-10-11'
+  - run: date '+%F %T %Z'
+    explain: Full timestamp with time zone.
+    output: 2026-10-04 10:15:02 UTC
+  mistakes:
+  - Unquoted formats with spaces split into two arguments.
+  - 'Using `date -s` to fix the clock while chronyd is running: it will be corrected again.'
+  related:
+  - timedatectl
+  exam: Mostly a scripting helper; for time zones and NTP use timedatectl and chronyc.
+  drills:
+  - id: iso
+    prompt: Print today's date as YYYY-MM-DD.
+    answers:
+    - date \+%F
+    - date \+'?%Y-%m-%d'?
+    - date -I
+    example: date +%F
+    explain: '%F is %Y-%m-%d.'
+- id: top
+  name: top
+  group: Processes
+  skills:
+  - processes
+  objectives:
+  - RUN-04
+  purpose: Live, sorted view of processes, load and memory. Interactive keys change the sort and act on processes.
+  syntax: top [-u USER] [-o FIELD] [-b -n 1]
+  options:
+  - flag: P / M
+    meaning: Sort by CPU / by memory.
+  - flag: k
+    meaning: 'Kill: prompts for a PID and a signal.'
+  - flag: r
+    meaning: Renice a process.
+  - flag: '1'
+    meaning: Show each CPU separately.
+  - flag: -b -n 1
+    meaning: Batch mode, one iteration - usable in scripts and pipes.
+  - flag: q
+    meaning: Quit.
+  examples:
+  - run: top -b -n 1 -o %MEM | head -12
+    explain: A one-shot snapshot sorted by memory.
+  - run: top -u maria
+    explain: Only maria's processes.
+  mistakes:
+  - 'Reading `%CPU` above 100 as an error: on several CPUs one process can use 100% of each.'
+  - 'Killing by a PID read from an old screen: the list refreshes every 3 seconds.'
+  related:
+  - ps
+  - kill
+  - nice
+  - uptime
+  exam: Find the hog with P or M, note its PID, then use k or kill - and confirm it is gone.
+  drills:
+  - id: batch
+    prompt: Print a single non-interactive snapshot of top.
+    answers:
+    - top -b -n ?1
+    - top -bn ?1
+    - top -n ?1 -b
+    example: top -b -n 1
+    explain: Batch mode with one iteration.
+- id: pgrep
+  name: pgrep
+  group: Processes
+  skills:
+  - processes
+  objectives:
+  - RUN-04
+  purpose: Find process IDs by name, user or other attributes (the matching side of pkill).
+  syntax: pgrep [-a] [-l] [-u USER] [-f] PATTERN
+  options:
+  - flag: -a
+    meaning: Show the full command line.
+  - flag: -l
+    meaning: Show the process name.
+  - flag: -u USER
+    meaning: Only processes of USER.
+  - flag: -f
+    meaning: Match against the full command line, not only the name.
+  - flag: -x
+    meaning: Exact name match.
+  examples:
+  - run: pgrep -a sshd
+    explain: PIDs and command lines of every sshd.
+    output: '912 sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups'
+  - run: pgrep -u maria -l
+    explain: What is maria running?
+  mistakes:
+  - '`pgrep -f` with a broad pattern matches more than you expect (including your own shell); check with -a before killing.'
+  related:
+  - kill
+  - ps
+  exam: Use `pgrep -a PATTERN` first, and only then `pkill PATTERN` with the same arguments.
+  drills:
+  - id: user
+    prompt: List the PIDs and names of all processes owned by maria.
+    answers:
+    - pgrep -l -u maria
+    - pgrep -u maria -l
+    - pgrep -lu maria
+    - pgrep -a -u maria
+    - pgrep -u maria -a
+    example: pgrep -l -u maria
+    explain: -u filters by user.
+- id: uptime
+  name: uptime
+  group: Processes
+  skills:
+  - processes
+  objectives:
+  - RUN-04
+  purpose: Show how long the system has been up, the number of users and the 1, 5 and 15 minute load averages.
+  syntax: uptime [-p]
+  options:
+  - flag: -p
+    meaning: 'Pretty format: "up 2 hours, 5 minutes".'
+  - flag: -s
+    meaning: Time the system booted.
+  examples:
+  - run: uptime
+    explain: Load averages compare against the CPU count (nproc).
+    output: ' 10:15:02 up  2:04,  1 user,  load average: 1.97, 1.20, 0.61'
+  mistakes:
+  - 'Treating a load of 2 as high on a 4-CPU machine: compare with `nproc`.'
+  related:
+  - top
+  - ps
+  exam: A rising 1-minute load next to a lower 15-minute value means something started recently.
+  drills:
+  - id: since
+    prompt: Show when the system booted.
+    answers:
+    - uptime -s
+    - who -b
+    example: uptime -s
+    explain: Boot time, also from who -b.
+- id: timedatectl
+  name: timedatectl
+  group: Time & logs
+  skills:
+  - time
+  objectives:
+  - DEPLOY-04
+  purpose: Show and change the system clock, time zone and whether NTP synchronisation is enabled.
+  syntax: timedatectl [status | set-timezone ZONE | set-ntp true|false | list-timezones]
+  options:
+  - flag: status
+    meaning: Local time, UTC, RTC, time zone, "System clock synchronized" and "NTP service".
+  - flag: set-timezone ZONE
+    meaning: Change the time zone (persistent; /etc/localtime).
+  - flag: list-timezones
+    meaning: Valid zone names.
+  - flag: set-ntp true
+    meaning: Enable and start chronyd.
+  examples:
+  - run: timedatectl
+    explain: The first check of any time task.
+    output: "               Local time: Sun 2026-10-04 13:15:02 EEST\n           Universal time: Sun 2026-10-04 10:15:02 UTC\n\
+      \                Time zone: Europe/Bucharest (EEST, +0300)\nSystem clock synchronized: yes\n              NTP service:\
+      \ active"
+  - run: timedatectl set-timezone Europe/Bucharest
+    explain: Persistent zone change.
+  mistakes:
+  - 'Expecting `System clock synchronized: yes` immediately after changing servers: chronyd needs a few polls.'
+  - 'Setting a zone with a typo: pick it from list-timezones.'
+  related:
+  - chronyc
+  - date
+  exam: Time-service tasks are graded from chrony.conf and chronyd state; timedatectl confirms the overall picture.
+  drills:
+  - id: tz
+    prompt: Set the time zone to Europe/Bucharest.
+    answers:
+    - timedatectl set-timezone Europe/Bucharest
+    example: timedatectl set-timezone Europe/Bucharest
+    explain: Persistent across reboots.
+- id: logger
+  name: logger
+  group: Time & logs
+  skills:
+  - logs
+  objectives:
+  - RUN-07
+  purpose: Write a message to the system log (journal and rsyslog) - useful in scripts and to test log routing.
+  syntax: logger [-p FACILITY.LEVEL] [-t TAG] MESSAGE
+  options:
+  - flag: -p FAC.LEVEL
+    meaning: Facility and priority, e.g. `authpriv.warning`, `local0.info`.
+  - flag: -t TAG
+    meaning: 'Identifier shown in the log (default: your user name).'
+  examples:
+  - run: logger -t backup 'nightly backup finished'
+    explain: Then `journalctl -t backup`.
+  - run: logger -p local7.err 'test message'
+    explain: Test where rsyslog sends a facility.
+  mistakes:
+  - 'Searching the journal by the wrong identifier: use the -t tag with `journalctl -t`.'
+  related:
+  - journalctl
+  exam: A quick way to prove that a log rule or a persistent journal works.
+  drills:
+  - id: tag
+    prompt: Log the message "lab done" with the tag lab.
+    answers:
+    - logger -t lab ['"]?lab done['"]?
+    - logger ['"]?lab done['"]? -t lab
+    example: logger -t lab 'lab done'
+    explain: Find it with journalctl -t lab.
+- id: uname
+  name: uname
+  group: Services & boot
+  skills:
+  - boot
+  objectives:
+  - DEPLOY-06
+  purpose: Print kernel and system information.
+  syntax: uname [-r] [-m] [-n] [-a]
+  options:
+  - flag: -r
+    meaning: Kernel release (matches /boot/vmlinuz-RELEASE).
+  - flag: -m
+    meaning: Hardware architecture.
+  - flag: -n
+    meaning: Node name (host name).
+  - flag: -a
+    meaning: Everything.
+  examples:
+  - run: uname -r
+    explain: Which kernel is running now?
+    output: 6.12.0-55.el10.x86_64
+  mistakes:
+  - 'Assuming the running kernel is the default boot entry: compare with `grubby --default-kernel`.'
+  related:
+  - grubby
+  exam: After a kernel or boot loader change, `uname -r` and `cat /proc/cmdline` show what actually booted.
+  drills:
+  - id: rel
+    prompt: Print the running kernel release.
+    answers:
+    - uname -r
+    example: uname -r
+    explain: Release only.
+- id: grub2-mkconfig
+  name: grub2-mkconfig
+  group: Services & boot
+  skills:
+  - boot
+  objectives:
+  - DEPLOY-06
+  purpose: Regenerate the GRUB 2 configuration file from /etc/default/grub and /etc/grub.d/.
+  syntax: grub2-mkconfig -o /boot/grub2/grub.cfg
+  options:
+  - flag: -o FILE
+    meaning: Write the configuration to FILE (always pass it, or the result only goes to stdout).
+  - flag: --update-bls-cmdline
+    meaning: Also apply GRUB_CMDLINE_LINUX to existing BLS entries (RHEL 9.3 and later).
+  examples:
+  - run: grub2-mkconfig -o /boot/grub2/grub.cfg
+    explain: After editing /etc/default/grub (e.g. GRUB_TIMEOUT).
+  mistakes:
+  - 'Editing /boot/grub2/grub.cfg by hand: it is overwritten by the next regeneration or kernel update.'
+  - 'Forgetting -o: nothing is written.'
+  related:
+  - grubby
+  exam: For kernel arguments prefer `grubby --update-kernel=ALL --args=…`; use grub2-mkconfig for menu settings such as GRUB_TIMEOUT.
+  drills:
+  - id: regen
+    prompt: Regenerate the GRUB configuration on a BIOS-style system.
+    answers:
+    - grub2-mkconfig -o /boot/grub2/grub\.cfg
+    - grub2-mkconfig --output=/boot/grub2/grub\.cfg
+    example: grub2-mkconfig -o /boot/grub2/grub.cfg
+    explain: On RHEL 10, /boot/grub2/grub.cfg is also the right path on UEFI systems.
+- id: systemd-analyze
+  name: systemd-analyze
+  group: Services & boot
+  skills:
+  - boot
+  - systemd
+  objectives:
+  - RUN-01
+  purpose: Analyse boot performance and unit files.
+  syntax: systemd-analyze [blame | critical-chain | verify UNIT | calendar SPEC]
+  options:
+  - flag: blame
+    meaning: Units sorted by start-up time.
+  - flag: critical-chain
+    meaning: The chain of units that delayed the boot.
+  - flag: calendar SPEC
+    meaning: Normalise and preview an OnCalendar= expression.
+  - flag: verify FILE
+    meaning: Check a unit file for errors.
+  examples:
+  - run: systemd-analyze calendar 'Mon..Fri 02:30'
+    explain: Shows the next elapse time - ideal for timer tasks.
+    output: "  Original form: Mon..Fri 02:30\nNormalized form: Mon..Fri *-*-* 02:30:00\n    Next elapse: Mon 2026-10-05 02:30:00\
+      \ UTC"
+  - run: systemd-analyze blame | head
+    explain: What slowed the boot?
+  mistakes:
+  - Guessing OnCalendar syntax without testing it.
+  related:
+  - systemctl
+  exam: Run `systemd-analyze calendar` before saving a timer; it catches syntax errors immediately.
+  drills:
+  - id: cal
+    prompt: Preview the OnCalendar expression "daily".
+    answers:
+    - systemd-analyze calendar ['"]?daily['"]?
+    example: systemd-analyze calendar daily
+    explain: daily means *-*-* 00:00:00.
+- id: flatpak
+  name: flatpak
+  group: Software
+  skills:
+  - flatpak
+  objectives:
+  - SW-03
+  - SW-04
+  purpose: Manage Flatpak remotes (repositories) and applications, system-wide or per user.
+  syntax: flatpak remote-add|remotes|remote-delete … | install|uninstall|list|update|search …
+  options:
+  - flag: remote-add [--if-not-exists] NAME URL
+    meaning: Add a remote from a .flatpakrepo URL or file.
+  - flag: remotes [-d]
+    meaning: List remotes (-d shows URLs).
+  - flag: install REMOTE APP-ID
+    meaning: Install an application (and its runtime).
+  - flag: uninstall APP-ID
+    meaning: Remove an application; `--unused` removes orphaned runtimes.
+  - flag: list [--app]
+    meaning: Installed applications and runtimes.
+  - flag: --system / --user
+    meaning: Installation scope (system is the default for root).
+  examples:
+  - run: flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    explain: Configure the Flathub remote system-wide.
+  - run: flatpak install -y flathub org.gnome.Calculator
+    explain: Install by application ID.
+  - run: flatpak list --app
+    explain: Verify.
+    output: 'Name        Application ID          Version  Branch  Installation
+
+      Calculator  org.gnome.Calculator    48.1     stable  system'
+  mistakes:
+  - Installing with `--user` when the task asks for a system-wide installation (or the reverse).
+  - Using the display name instead of the application ID.
+  related:
+  - dnf
+  exam: Verify with `flatpak remotes -d` and `flatpak list --app`; graders check the system installation unless told otherwise.
+  drills:
+  - id: remote
+    prompt: Add the remote flathub from https://dl.flathub.org/repo/flathub.flatpakrepo if it is not already configured.
+    answers:
+    - flatpak remote-add (--if-not-exists )?flathub https://dl\.flathub\.org/repo/flathub\.flatpakrepo
+    - flatpak remote-add flathub https://dl\.flathub\.org/repo/flathub\.flatpakrepo --if-not-exists
+    example: flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    explain: --if-not-exists makes it safe to repeat.
+- id: audit2allow
+  name: audit2allow
+  group: SELinux
+  skills:
+  - selinux
+  objectives:
+  - SEC-05
+  purpose: Generate SELinux policy rules from AVC denials (package policycoreutils-python-utils). A last resort after labels,
+    booleans and port types.
+  syntax: audit2allow [-a | -i FILE] [-w] [-M MODULE]
+  options:
+  - flag: -a
+    meaning: Read all denials from the audit log.
+  - flag: -w
+    meaning: Explain why each denial happened (like audit2why).
+  - flag: -M NAME
+    meaning: Build a loadable module NAME.pp (and NAME.te).
+  - flag: -i FILE
+    meaning: Read denials from FILE, e.g. ausearch output.
+  examples:
+  - run: ausearch -m AVC -ts recent | audit2allow -w
+    explain: Why was it denied? Often the answer is "missing boolean" or a wrong label.
+  - run: ausearch -m AVC -c myapp | audit2allow -M myapp-local
+    explain: Build myapp-local.pp from the denials of command myapp.
+  mistakes:
+  - Generating a module for a problem that a boolean, restorecon or semanage port fixes properly.
+  - Feeding it every denial on the system and granting far more than needed.
+  related:
+  - semodule
+  - ausearch
+  - sealert
+  exam: 'Beyond RHCSA: the exam expects labels, booleans and ports. Read the generated .te file before loading anything.'
+  drills:
+  - id: why
+    prompt: Explain the recent AVC denials in plain language.
+    answers:
+    - audit2allow -w -a
+    - audit2allow -a -w
+    - audit2why -a
+    - ausearch -m (AVC|avc) -ts recent \| audit2allow -w
+    example: audit2allow -w -a
+    explain: -w explains, -a reads the audit log.
+- id: semodule
+  name: semodule
+  group: SELinux
+  skills:
+  - selinux
+  objectives:
+  - SEC-05
+  purpose: List, install and remove SELinux policy modules.
+  syntax: semodule -l | -i MODULE.pp | -r MODULE | -d/-e MODULE
+  options:
+  - flag: -l
+    meaning: List installed modules.
+  - flag: -i FILE.pp
+    meaning: Install (load) a module - persistent.
+  - flag: -r NAME
+    meaning: Remove a module.
+  - flag: -d / -e NAME
+    meaning: Disable / enable without removing.
+  examples:
+  - run: semodule -i myapp-local.pp
+    explain: Load the module built by audit2allow -M.
+  - run: semodule -l | grep myapp
+    explain: Confirm it is installed.
+    output: myapp-local
+  mistakes:
+  - Loading a module without reading its .te rules first.
+  related:
+  - audit2allow
+  exam: Beyond RHCSA; on the exam, fix the label, boolean or port type instead.
+  drills:
+  - id: list
+    prompt: List the installed SELinux modules.
+    answers:
+    - semodule -l
+    - semodule --list-modules(=\w+)?
+    example: semodule -l
+    explain: One module per line.
+- id: lvconvert
+  name: lvconvert
+  group: LVM
+  skills:
+  - lvm
+  objectives:
+  - STOR-04
+  purpose: Change the type of a logical volume - here mainly to merge a snapshot back into its origin.
+  syntax: lvconvert --merge VG/SNAPSHOT
+  options:
+  - flag: --merge VG/SNAP
+    meaning: Roll the origin back to the snapshot state; the snapshot disappears afterwards.
+  examples:
+  - run: lvconvert --merge vgdata/lvdata-snap
+    explain: If the origin is mounted, the merge starts at the next activation (e.g. after unmounting and reactivating, or
+      a reboot).
+  mistakes:
+  - Expecting an immediate merge while the origin is in use.
+  related:
+  - lvcreate
+  - lvs
+  exam: 'Beyond RHCSA: snapshots are not exam objectives, but they make risky changes reversible.'
+  drills:
+  - id: merge
+    prompt: Merge the snapshot vgdata/before-upgrade back into its origin.
+    answers:
+    - lvconvert --merge (/dev/)?vgdata/before-upgrade
+    example: lvconvert --merge vgdata/before-upgrade
+    explain: The origin returns to the snapshot state.

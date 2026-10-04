@@ -1,7 +1,7 @@
 ---
 id: boot-troubleshooting
 title: Boot targets, rescue and emergency mode, root password recovery
-module: boot
+module: troubleshooting
 minutes: 50
 level: intermediate
 summary: Reboot and shut down cleanly, choose the target a server boots into, interrupt the boot to reach rescue or emergency mode, recover from a broken /etc/fstab and reset a lost root password without disabling SELinux.

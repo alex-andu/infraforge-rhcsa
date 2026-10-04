@@ -1,0 +1,84 @@
+id: INT-01
+title: "Persistence drill: five tasks, one reboot"
+version: 1
+mode: independent
+level: intermediate
+minutes: 40
+summary: An integrated drill across services, firewall, SELinux, storage, boot targets and logging. Every task is graded after a reboot, to build the habit of persistent changes and a final verification pass.
+story: |
+  You are handed **servera** with a short list of requirements, exam style: no hints, exact values, and the grader
+  reboots the machine before it checks anything. Read every task first, plan the order, verify each one, and reboot
+  once yourself before you ask for grading.
+objectives: [DEPLOY-02, NET-04, SEC-08, FS-01, STOR-05, DEPLOY-03, RUN-08, RUN-01]
+skills: [systemd, firewalld, selinux, filesystems, fstab, boot, logs]
+commands: [systemctl, firewall-cmd, setsebool, mkfs, blkid, findmnt, journalctl]
+prerequisites: [SYS-01, FW-01, STG-01]
+learning:
+  - Plan the order of several tasks and protect the boot
+  - Use the persistent form of each change
+  - Verify every task with a state-reading command and survive a reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Exam-style server }
+tasks:
+  - id: web
+    title: Web service
+    description: The Apache web server must serve its default page on port 80, start at boot, and be reachable through the firewall (service `http`) in the default zone.
+    skills: [systemd, firewalld]
+    checks:
+      - { type: service, unit: httpd, active: true, enabled: true }
+      - { type: firewall_service, service: http }
+      - { type: tcp_reachable, host: "{{servera.ip}}", port: 80 }
+
+  - id: homedirs
+    title: Web pages from home directories
+    description: Configure SELinux so that the web server may serve content from users' home directories. The setting must persist.
+    skills: [selinux]
+    checks:
+      - { type: selinux_boolean, name: httpd_enable_homedirs, value: true, persistent: true }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: data
+    title: A labelled data file system
+    description: |
+      Create an **XFS** file system with the label **EXAMDATA** directly on the disk **{{servera.disk1}}** (no
+      partition table needed) and mount it at `/exam-data` at every boot, referring to it by **UUID or label** in
+      `/etc/fstab`.
+    skills: [filesystems, fstab]
+    checks:
+      - { type: filesystem, device: "{{servera.disk1}}", fstype: xfs, fs_label: EXAMDATA }
+      - { type: mount, mountpoint: /exam-data, fstype: xfs }
+      - { type: fstab, mountpoint: /exam-data, fstype: xfs }
+      - { type: command, run: "awk '$2==\"/exam-data\" {print $1}' /etc/fstab", stdout_regex: "^(UUID|LABEL)=", label: "/etc/fstab refers to it by UUID or label" }
+      - { type: fstab_valid }
+
+  - id: target
+    title: Text-mode boot
+    description: The server must boot into the **multi-user** target by default.
+    skills: [boot]
+    checks:
+      - { type: default_target, target: multi-user.target }
+
+  - id: journal
+    title: Keep the journal
+    description: The systemd journal must be stored persistently.
+    skills: [logs]
+    checks:
+      - { type: journal_persistent }
+grading: { reboot: true, pass_score: 80 }
+solution: |
+  ```bash
+  systemctl enable --now httpd
+  firewall-cmd --permanent --add-service=http ; firewall-cmd --reload
+  setsebool -P httpd_enable_homedirs on
+  mkfs.xfs -L EXAMDATA {{servera.disk1}}
+  mkdir -p /exam-data
+  echo 'LABEL=EXAMDATA /exam-data xfs defaults 0 0' >> /etc/fstab
+  systemctl daemon-reload ; findmnt --verify ; mount -a ; findmnt /exam-data
+  systemctl set-default multi-user.target
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\n' > /etc/systemd/journald.conf.d/persistent.conf
+  systemctl restart systemd-journald
+  systemctl reboot     # then verify everything again
+  ```
+tags: [integrated, persistence, exam-style, reboot]

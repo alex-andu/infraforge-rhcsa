@@ -1,0 +1,60 @@
+id: BOOT-02
+title: Change the boot loader persistently
+version: 1
+mode: assisted
+level: intermediate
+minutes: 25
+summary: Add a kernel argument to every installed kernel with grubby, lengthen the GRUB menu timeout through /etc/default/grub and grub2-mkconfig, and prove after a reboot that the running kernel uses the new argument.
+story: |
+  The security team wants a larger audit backlog on **servera**, so the kernel must boot with
+  `audit_backlog_limit=8192` - with every installed kernel, including after kernel updates. The operators also want
+  more time to choose an entry at the boot menu: 10 seconds.
+objectives: [DEPLOY-06]
+skills: [boot]
+commands: [grubby, grub2-mkconfig, uname]
+learning:
+  - Add a kernel argument to every boot entry with grubby
+  - Change a menu setting and regenerate grub.cfg
+  - Verify the arguments of the running kernel after a reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Audited server }
+tasks:
+  - id: kernel-arg
+    title: Audit backlog for every kernel
+    description: Every installed kernel must boot with the argument `audit_backlog_limit=8192`. Keep all existing arguments, and reboot servera once so that the running kernel uses it.
+    skills: [boot]
+    hints:
+      - Kernel arguments are stored per boot entry. A tool edits all entries for you.
+      - "`grubby --info=ALL` shows every entry and its `args`."
+      - "`grubby --update-kernel=ALL --args=\"audit_backlog_limit=8192\"`, then check with `grubby --info=ALL | grep args`."
+    checks:
+      - { type: kernel_arg, arg: "audit_backlog_limit=8192" }
+      - { type: command, run: "! grubby --info=ALL | grep '^args=' | grep -v 'audit_backlog_limit=8192'", label: "Every boot entry has the argument" }
+      - { type: command, run: "grubby --info=DEFAULT | grep -q '^args=.*\\bro\\b'", label: "Existing arguments (such as ro) were kept" }
+      - { type: command, run: "grep -qw 'audit_backlog_limit=8192' /proc/cmdline", label: "The running kernel was booted with the argument" }
+
+  - id: timeout
+    title: A 10-second boot menu
+    description: The GRUB menu must wait **10 seconds** before booting the default entry.
+    skills: [boot]
+    hints:
+      - Menu settings live in /etc/default/grub, but GRUB reads a generated file.
+      - "Set `GRUB_TIMEOUT=10` in /etc/default/grub."
+      - "Regenerate with `grub2-mkconfig -o /boot/grub2/grub.cfg`, then `grep 'set timeout' /boot/grub2/grub.cfg`."
+    checks:
+      - { type: file_contains, path: /etc/default/grub, pattern: "^GRUB_TIMEOUT=10$" }
+      - { type: file_contains, path: /boot/grub2/grub.cfg, pattern: "set timeout=10", fixed: true, label: "grub.cfg was regenerated with the new timeout" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  grubby --update-kernel=ALL --args="audit_backlog_limit=8192"
+  grubby --info=ALL | grep ^args
+  sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=10/' /etc/default/grub
+  grub2-mkconfig -o /boot/grub2/grub.cfg
+  grep 'set timeout' /boot/grub2/grub.cfg
+  systemctl reboot
+  # after the reboot:
+  cat /proc/cmdline
+  ```
+tags: [grub, grubby, kernel-arguments, boot]

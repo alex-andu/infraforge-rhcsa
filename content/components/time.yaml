@@ -1,0 +1,30 @@
+components:
+  - id: chrony-server
+    kind: setup
+    title: Lab NTP server
+    description: >
+      Turns the node into an NTP server with chronyd, serving its local clock (stratum 8) to any client so that labs
+      work without internet access, and opens the ntp service in firewalld.
+    params:
+      stratum: { type: int, default: 8 }
+    script: |
+      rpm -q chrony >/dev/null || { echo "chrony is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      st={{stratum}}
+      grep -q '^allow all' /etc/chrony.conf || printf '%s\n' '# InfraForge lab NTP server: serve the local clock to lab clients' "local stratum $st" 'allow all' >> /etc/chrony.conf
+      systemctl enable -q chronyd
+      systemctl restart chronyd
+      if systemctl is-active -q firewalld; then
+        firewall-cmd -q --permanent --add-service=ntp
+        firewall-cmd -q --reload
+      fi
+    verify: |
+      systemctl is-active -q chronyd && grep -q '^allow all' /etc/chrony.conf
+
+  - id: timezone
+    kind: setup
+    title: Time zone
+    description: Sets the system time zone (for example to start a lab from a wrong zone).
+    params:
+      zone: { type: string, default: UTC }
+    script: |
+      timedatectl set-timezone {{zone}}

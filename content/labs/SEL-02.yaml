@@ -1,0 +1,98 @@
+id: SEL-02
+title: A module, or the right label?
+version: 1
+mode: guided
+level: advanced
+minutes: 30
+summary: Beyond RHCSA - explain saved AVC denials with audit2allow, build and review a local policy module without loading it, and fix the real cause with a file-context rule.
+story: |
+  A legacy site on **servera** is served from `/srv/legacy` and returns 403. A colleague saved the denials in
+  `/root/legacy.avc` and proposes "just load an audit2allow module". You will look at what that module would do, and
+  then fix the problem the way SELinux intends.
+objectives: [SEC-05, SEC-06]
+skills: [selinux]
+commands: [audit2allow, semodule, semanage, restorecon, curl]
+prerequisites: [SEL-01]
+learning:
+  - Explain a denial with audit2allow -w
+  - Build a module and judge its rules before loading anything
+  - Prefer a file-context rule and restorecon over a policy module
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Legacy web server }
+setup:
+  - component: httpd-site
+    with: { docroot: /srv/legacy, content: InfraForge legacy site, label: false }
+  - component: file-content
+    with:
+      path: /root/legacy.avc
+      mode: "0600"
+      content: |
+        type=AVC msg=audit(1759572000.123:412): avc:  denied  { getattr } for  pid=1702 comm="httpd" path="/srv/legacy/index.html" dev="vda3" ino=50331782 scontext=system_u:system_r:httpd_t:s0 tcontext=unconfined_u:object_r:var_t:s0 tclass=file permissive=0
+        type=AVC msg=audit(1759572000.124:413): avc:  denied  { read } for  pid=1702 comm="httpd" name="index.html" dev="vda3" ino=50331782 scontext=system_u:system_r:httpd_t:s0 tcontext=unconfined_u:object_r:var_t:s0 tclass=file permissive=0
+        type=AVC msg=audit(1759572000.125:414): avc:  denied  { open } for  pid=1702 comm="httpd" path="/srv/legacy/index.html" dev="vda3" ino=50331782 scontext=system_u:system_r:httpd_t:s0 tcontext=unconfined_u:object_r:var_t:s0 tclass=file permissive=0
+tasks:
+  - id: explain
+    title: Explain the denials
+    description: Save the explanation that `audit2allow -w` gives for the denials in `/root/legacy.avc` into `/root/legacy-why.txt`.
+    skills: [selinux]
+    steps:
+      - title: Read the raw denials
+        command: cat /root/legacy.avc
+        why: "Source domain httpd_t, target type var_t, class file, permissions getattr, read, open."
+      - title: Ask for an explanation
+        command: audit2allow -w -i /root/legacy.avc | tee /root/legacy-why.txt
+        expected: "Missing type enforcement (TE) allow rule."
+    checks:
+      - { type: file_contains, path: /root/legacy-why.txt, pattern: "Missing type enforcement", fixed: true }
+
+  - id: module
+    title: Build the proposed module - but do not load it
+    description: |
+      In `/root`, build the module `legacyweb` from `/root/legacy.avc` so that `/root/legacyweb.te` and
+      `/root/legacyweb.pp` exist. Read the rule it contains. **Do not install it.**
+    skills: [selinux]
+    steps:
+      - title: Generate the module
+        command: cd /root && audit2allow -i /root/legacy.avc -M legacyweb
+        expected: "To make this policy package active, execute: semodule -i legacyweb.pp"
+      - title: Read the rule
+        command: cat /root/legacyweb.te
+        expected: "allow httpd_t var_t:file { getattr open read };"
+        why: This would let the web server read every var_t file on the system - not just /srv/legacy. Far too broad.
+      - title: Confirm it is not loaded
+        command: semodule -l | grep legacyweb || echo "not loaded"
+    checks:
+      - { type: path_exists, path: /root/legacyweb.pp, kind: file }
+      - { type: file_contains, path: /root/legacyweb.te, pattern: "allow httpd_t var_t:file", fixed: true }
+      - { type: command, run: "semodule -l | grep -qx legacyweb", expect_exit: 1, label: "The module is not installed" }
+
+  - id: fix
+    title: The proper fix
+    description: Make the site at `http://localhost/` return HTTP 200 by giving `/srv/legacy` the correct web content type persistently, with SELinux enforcing.
+    skills: [selinux]
+    steps:
+      - title: Compare the current and expected labels
+        command: ls -Z /srv/legacy/index.html ; matchpathcon /srv/legacy/index.html
+        expected: "var_t - no rule gives this directory a web type"
+      - title: Add a file-context rule
+        command: semanage fcontext -a -t httpd_sys_content_t '/srv/legacy(/.*)?'
+      - title: Apply it
+        command: restorecon -Rv /srv/legacy
+      - title: Test
+        command: curl -s http://localhost/ ; ausearch -m AVC -ts recent | grep legacy || echo "no new denials"
+    checks:
+      - { type: http, url: "http://localhost/", status: 200, body_regex: legacy site }
+      - { type: selinux_default_type, path: /srv/legacy/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, path: /srv/legacy, setype: httpd_sys_content_t, recursive: true }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  audit2allow -w -i /root/legacy.avc | tee /root/legacy-why.txt
+  cd /root && audit2allow -i /root/legacy.avc -M legacyweb && cat legacyweb.te    # review, do not load
+  semanage fcontext -a -t httpd_sys_content_t '/srv/legacy(/.*)?'
+  restorecon -Rv /srv/legacy
+  curl http://localhost/
+  ```
+tags: [selinux, audit2allow, semodule, beyond-rhcsa]

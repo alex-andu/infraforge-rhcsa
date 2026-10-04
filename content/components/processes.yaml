@@ -1,0 +1,39 @@
+components:
+  - id: background-process
+    kind: setup
+    title: Background processes for process-management exercises
+    description: >
+      Installs a copy of an existing program under a new name in /usr/local/bin and starts one or more detached
+      instances of it as a given user, with a given niceness. Copying sha1sum and reading /dev/zero produces a CPU hog;
+      copying sleep produces an idle process. With count 0 the program is only installed.
+    params:
+      name: { type: name, description: "Program name to create in /usr/local/bin (what ps and top will show)" }
+      source: { type: path, default: /usr/bin/sleep, description: "Existing program to copy" }
+      arg: { type: string, default: infinity, description: "Single argument passed to the program" }
+      user: { type: name, default: root }
+      nice: { type: int, default: 0 }
+      count: { type: int, default: 1 }
+    script: |
+      n={{name}}
+      u={{user}}
+      install -m 0755 {{source}} "/usr/local/bin/$n"
+      id "$u" >/dev/null 2>&1 || useradd -m "$u"
+      for _ in $(seq 1 {{count}}); do
+        setsid -f nice -n {{nice}} runuser -u "$u" -- "/usr/local/bin/$n" {{arg}} </dev/null >/dev/null 2>&1
+      done
+      sleep 1
+    verify: |
+      [ -x /usr/local/bin/{{name}} ] && { [ {{count}} -eq 0 ] || pgrep -x {{name}} >/dev/null; }
+
+  - id: tuned-stopped
+    kind: setup
+    title: tuned switched off with a non-recommended profile
+    description: Selects a given tuning profile, then stops and disables the tuned service, as if someone had turned tuning off while debugging.
+    params:
+      profile: { type: name, default: powersave }
+    script: |
+      systemctl enable --now tuned
+      tuned-adm profile {{profile}}
+      systemctl disable --now tuned
+    verify: |
+      ! systemctl is-active --quiet tuned && grep -qx {{profile}} /etc/tuned/active_profile

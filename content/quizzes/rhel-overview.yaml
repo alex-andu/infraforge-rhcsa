@@ -1,0 +1,88 @@
+lesson: rhel-overview
+questions:
+  - id: rh-01
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: You need to override settings of a vendor-supplied systemd unit. Where should your change live so that package updates do not overwrite it?
+    options:
+      - { id: a, text: "/usr/lib/systemd/system", why: "Owned by the package; updates replace these files." }
+      - { id: b, text: "/etc/systemd/system", correct: true, why: "Administrator configuration lives under /etc and takes precedence." }
+      - { id: c, text: "/run/systemd/system", why: "Runtime only; lost at reboot." }
+      - { id: d, text: "/var/lib/systemd", why: "State data, not configuration." }
+    explanation: /etc holds local configuration; /usr holds packaged files.
+
+  - id: rh-02
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: A script stores data in /tmp/cache so it survives between runs, but the data disappears after every reboot. Why?
+    options:
+      - { id: a, text: "SELinux deletes files in /tmp.", why: "No." }
+      - { id: b, text: "/tmp is cleaned at boot; persistent temporary data belongs in /var/tmp or /var/lib.", correct: true, why: "/tmp is not meant to survive reboots." }
+      - { id: c, text: "The sticky bit removes files.", why: "The sticky bit only restricts deletion by other users." }
+      - { id: d, text: "/tmp is read-only after boot.", why: "It is world-writable." }
+    explanation: Use /var/tmp or an application directory under /var/lib for data that must survive a reboot.
+
+  - id: rh-03
+    type: single
+    kind: output
+    level: foundation
+    objectives: [TOOLS-08]
+    skills: [files]
+    context: |
+      ```console
+      $ ls -ld /bin
+      lrwxrwxrwx. 1 root root 7 Jun 24 10:02 /bin -> usr/bin
+      ```
+    stem: What does this tell you about /bin on RHEL 10?
+    options:
+      - { id: a, text: "It is a symbolic link to /usr/bin; both paths are the same directory.", correct: true, why: "The 'usr merge'." }
+      - { id: b, text: "It is a broken link.", why: "usr/bin is resolved relative to /, so it exists." }
+      - { id: c, text: "Every user may write to /bin.", why: "Link permissions are irrelevant; the target's apply." }
+      - { id: d, text: "/bin is a separate file system.", why: "It is a link." }
+    explanation: On RHEL, /bin, /sbin and /lib are symlinks into /usr.
+
+  - id: rh-04
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: You copied files to /data, then mounted a new file system on /data and the files seem gone. What happened?
+    options:
+      - { id: a, text: "mount deleted them.", why: "Mounting never deletes data." }
+      - { id: b, text: "They are on the root file system, hidden underneath the mount point.", correct: true, why: "Unmount and they reappear." }
+      - { id: c, text: "They were moved to lost+found.", why: "Only fsck does that, for orphaned inodes." }
+      - { id: d, text: "XFS needs a relabel first.", why: "Unrelated." }
+    explanation: Check `df -h /data` or `findmnt -T /data` before copying data into a mount point.
+
+  - id: rh-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: Show which file system the path /var/log is stored on, with human-readable sizes.
+    answers: ['df -h /var/log/?', 'df -hT /var/log/?', 'df -Th /var/log/?', 'findmnt -T /var/log/?']
+    example: df -h /var/log
+    explanation: "`df PATH` (or `findmnt -T PATH`) shows the file system containing a path."
+
+  - id: rh-06
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-01]
+    skills: [shell-basics]
+    stem: Which statements about RHEL are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "CentOS Stream is developed just ahead of the next RHEL minor release.", correct: true, why: "It is RHEL's upstream." }
+      - { id: b, text: "BaseOS and AppStream are the two main RHEL repositories.", correct: true, why: "Core OS and applications." }
+      - { id: c, text: "RHEL 10 still uses ifcfg network scripts by default.", why: "RHEL 10 uses NetworkManager keyfiles." }
+      - { id: d, text: "Fedora is built from RHEL sources.", why: "The flow is Fedora → CentOS Stream → RHEL." }
+    explanation: Fedora → CentOS Stream → RHEL; content comes from BaseOS and AppStream.

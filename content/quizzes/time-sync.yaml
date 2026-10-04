@@ -1,0 +1,72 @@
+lesson: time-sync
+questions:
+  - id: ts-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [DEPLOY-04]
+    skills: [time]
+    stem: Which line in /etc/chrony.conf makes ntp.example.com a time source with a fast first synchronisation?
+    options:
+      - { id: a, text: "`server ntp.example.com iburst`", correct: true, why: "server names one source; iburst speeds up the start." }
+      - { id: b, text: "`ntpserver = ntp.example.com`", why: "Not chrony syntax." }
+      - { id: c, text: "`allow ntp.example.com`", why: "allow lets clients use this machine as a server." }
+      - { id: d, text: "`pool ntp.example.com burst`", why: "The option is iburst, and pool expects a name that resolves to several servers." }
+    explanation: Restart chronyd after editing the file.
+
+  - id: ts-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [DEPLOY-04]
+    skills: [time]
+    stem: Show the time sources chronyd uses and which one is selected.
+    answers: ['chronyc sources( -v)?', 'chronyc -n sources( -v)?', 'chronyc sources -n']
+    example: chronyc sources -v
+    explanation: "The selected source is marked `^*`."
+
+  - id: ts-03
+    type: command
+    kind: command
+    level: foundation
+    objectives: [DEPLOY-04]
+    skills: [time]
+    stem: Set the time zone to Europe/Bucharest.
+    answers: ['timedatectl set-timezone Europe/Bucharest']
+    example: timedatectl set-timezone Europe/Bucharest
+    explanation: The zone is display-only; the clock stays in UTC.
+
+  - id: ts-04
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [DEPLOY-04]
+    skills: [time]
+    context: |
+      ```console
+      MS Name/IP address         Stratum Poll Reach LastRx Last sample
+      ===============================================================================
+      ^? classroom.example.com         0   6     0     -     +0ns[   +0ns] +/-    0ns
+      ```
+    stem: Two minutes after restarting chronyd, what does this show?
+    options:
+      - { id: a, text: "The clock is synchronised.", why: "^? is not a selected source." }
+      - { id: b, text: "The source has never answered (Reach 0).", correct: true, why: "Check the name, resolution and reachability." }
+      - { id: c, text: "chronyd is stopped.", why: "chronyc would not list sources if the daemon were down." }
+      - { id: d, text: "The source is a false ticker.", why: "That is shown as ^x." }
+    explanation: "`Reach` is an octal record of the last eight polls; 0 means no replies."
+
+  - id: ts-05
+    type: multi
+    kind: scenario
+    level: intermediate
+    objectives: [DEPLOY-04]
+    skills: [time]
+    select: 2
+    stem: You added a server line to /etc/chrony.conf. Which steps are still needed so the change works now and after reboot?
+    options:
+      - { id: a, text: "systemctl restart chronyd", correct: true, why: "chronyd reads its configuration at start-up." }
+      - { id: b, text: "systemctl enable chronyd (if it is not already)", correct: true, why: "Otherwise nothing synchronises after reboot." }
+      - { id: c, text: "firewall-cmd --add-service=ntp on the client", why: "Outgoing NTP needs no client firewall rule." }
+      - { id: d, text: "date -s to set the time first", why: "chronyd steps or slews the clock itself." }
+    explanation: Configuration, restart, enable, verify with chronyc.

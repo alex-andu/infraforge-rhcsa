@@ -1,0 +1,150 @@
+id: SCRIPT-01
+title: Scripts with arguments, tests and loops
+version: 1
+mode: assisted
+level: intermediate
+minutes: 45
+summary: Write three small administration scripts that validate their arguments, make decisions with test, loop over arguments and standard input, use command output, and return the exit codes the specification asks for.
+story: |
+  The operations team on **servera** wants a few helper commands that anyone with a shell can run. Each one has a
+  precise specification - name, arguments, output and exit codes - because other tools will call them and act on
+  the result. The grader runs each script with its own test cases, including the error cases.
+objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
+skills: [shell-scripting]
+commands: [bash, test, getent, systemctl]
+learning:
+  - Create an executable script with a shebang in a directory on PATH
+  - Validate arguments with $# and return specific exit codes
+  - Loop over "$@" and over lines read from standard input
+  - Use command substitution and exit statuses inside conditions
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Operations server }
+setup:
+  - component: local-users
+    with: { users: "maria" }
+tasks:
+  - id: userinfo
+    title: userinfo
+    description: |
+      Create `/usr/local/bin/userinfo`. It takes exactly one argument, a user name, and prints one line:
+
+      ```
+      NAME uid=UID home=HOME shell=SHELL
+      ```
+
+      for example `root uid=0 home=/root shell=/bin/bash`, then exits with status 0.
+
+      - With no argument (or more than one), print a usage message to standard error and exit with status **2**.
+      - If the user does not exist, print `no such user: NAME` to standard error and exit with status **1**.
+    skills: [shell-scripting]
+    hints:
+      - "Start with `#!/bin/bash`, and make the file executable. Check the argument count first, then whether the user exists."
+      - "`$#` is the number of arguments. `getent passwd NAME` prints the account line and fails (non-zero status) for an unknown user."
+      - "Capture the account line once with `entry=$(getent passwd \"$1\")`, then extract fields with `cut -d: -f3`, `-f6`, `-f7`."
+      - |-
+        `[ "$#" -eq 1 ] || { echo "Usage: userinfo USER" >&2; exit 2; }` then `entry=$(getent passwd "$1") || { echo "no such user: $1" >&2; exit 1; }` and `echo "$1 uid=$(echo "$entry" | cut -d: -f3) home=… shell=…"`
+    checks:
+      - type: script
+        path: /usr/local/bin/userinfo
+        label: "userinfo prints the account summary and returns 2 / 1 on errors"
+        runs:
+          - { args: [root], expect_exit: 0, stdout_equals: "root uid=0 home=/root shell=/bin/bash" }
+          - { args: [maria], expect_exit: 0, stdout_regex: "^maria uid=[0-9]+ home=/home/maria shell=/bin/bash$" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+          - { args: [root, maria], expect_exit: 2 }
+          - { args: [no-such-user], expect_exit: 1, stdout_equals: "" }
+
+  - id: filecheck
+    title: filecheck
+    description: |
+      Create `/usr/local/bin/filecheck`. For **each** argument, in order, it prints one line:
+
+      - `PATH: file` if it is a regular file,
+      - `PATH: directory` if it is a directory,
+      - `PATH: missing` if it does not exist.
+
+      It exits with status 0 when every argument exists, and 1 when at least one is missing. With no arguments it
+      prints a usage message to standard error and exits with status 2.
+    skills: [shell-scripting]
+    hints:
+      - Loop over every argument, test what kind of path each one is, and remember whether anything was missing.
+      - "`for p in \"$@\"; do … done` loops over the arguments; `-f`, `-d` and `-e` are the file tests."
+      - Set a variable such as `rc=0` before the loop, set `rc=1` in the missing branch, and finish with `exit "$rc"`.
+      - |-
+        `for p in "$@"; do if [ -f "$p" ]; then echo "$p: file"; elif [ -d "$p" ]; then echo "$p: directory"; else echo "$p: missing"; rc=1; fi; done; exit "$rc"`
+    checks:
+      - type: script
+        path: /usr/local/bin/filecheck
+        label: "filecheck classifies every argument and sets the exit code"
+        runs:
+          - { args: [/etc/hosts, /etc], expect_exit: 0, stdout_equals: "/etc/hosts: file\n/etc: directory" }
+          - { args: [/etc/hosts, /no/such/path, /tmp], expect_exit: 1, stdout_equals: "/etc/hosts: file\n/no/such/path: missing\n/tmp: directory" }
+          - { args: ["/tmp/name with spaces"], expect_exit: 1, stdout_equals: "/tmp/name with spaces: missing" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+
+  - id: svcstate
+    title: svcstate
+    description: |
+      Create `/usr/local/bin/svcstate`. It reads service names from **standard input**, one per line, skips blank
+      lines, and for each name prints `NAME active` or `NAME inactive` according to systemd. It always exits with
+      status 0. Example:
+
+      ```console
+      $ printf 'sshd\nnosuch\n' | svcstate
+      sshd active
+      nosuch inactive
+      ```
+    skills: [shell-scripting]
+    hints:
+      - Reading input line by line is a `while` loop around `read`. The service state comes from systemd.
+      - "`while read -r name; do … done` reads standard input; `[ -z \"$name\" ] && continue` skips blank lines."
+      - "`systemctl is-active --quiet NAME` returns 0 only when the unit is active - use its exit status in an `if`."
+      - |-
+        `while read -r name; do [ -z "$name" ] && continue; if systemctl is-active --quiet "$name"; then echo "$name active"; else echo "$name inactive"; fi; done; exit 0`
+    checks:
+      - type: script
+        path: /usr/local/bin/svcstate
+        label: "svcstate reports the state of each service read from stdin"
+        runs:
+          - { stdin: "sshd\nno-such-service\n", expect_exit: 0, stdout_equals: "sshd active\nno-such-service inactive" }
+          - { stdin: "\nsshd\n\n", expect_exit: 0, stdout_equals: "sshd active" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  cat > /usr/local/bin/userinfo <<'EOF'
+  #!/bin/bash
+  [ "$#" -eq 1 ] || { echo "Usage: userinfo USER" >&2; exit 2; }
+  entry=$(getent passwd "$1") || { echo "no such user: $1" >&2; exit 1; }
+  uid=$(echo "$entry" | cut -d: -f3)
+  home=$(echo "$entry" | cut -d: -f6)
+  shell=$(echo "$entry" | cut -d: -f7)
+  echo "$1 uid=$uid home=$home shell=$shell"
+  EOF
+
+  cat > /usr/local/bin/filecheck <<'EOF'
+  #!/bin/bash
+  [ "$#" -ge 1 ] || { echo "Usage: filecheck PATH..." >&2; exit 2; }
+  rc=0
+  for p in "$@"; do
+      if [ -f "$p" ]; then echo "$p: file"
+      elif [ -d "$p" ]; then echo "$p: directory"
+      else echo "$p: missing"; rc=1
+      fi
+  done
+  exit "$rc"
+  EOF
+
+  cat > /usr/local/bin/svcstate <<'EOF'
+  #!/bin/bash
+  while read -r name; do
+      [ -z "$name" ] && continue
+      if systemctl is-active --quiet "$name"; then echo "$name active"; else echo "$name inactive"; fi
+  done
+  exit 0
+  EOF
+
+  chmod 755 /usr/local/bin/userinfo /usr/local/bin/filecheck /usr/local/bin/svcstate
+  userinfo root; echo $?; userinfo; echo $?; filecheck /etc /nope; echo $?; printf 'sshd\n' | svcstate
+  ```
+tags: [bash, scripting, test, loops, arguments, exit-codes]

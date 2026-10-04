@@ -1,0 +1,103 @@
+lesson: scripting-basics
+questions:
+  - id: sb-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SCRIPT-03]
+    skills: [shell-scripting]
+    stem: A script is run as `./deploy.sh web 3 "blue green"`. What is `$#`?
+    options:
+      - { id: a, text: "3", correct: true, why: "Quoted text is one argument: web, 3, and 'blue green'." }
+      - { id: b, text: "4", why: "The quotes keep 'blue green' together." }
+      - { id: c, text: "2", why: "There are three arguments." }
+      - { id: d, text: "./deploy.sh", why: "That is $0." }
+    explanation: "`$#` counts positional arguments; `$0` is the script name and is not counted."
+
+  - id: sb-02
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SCRIPT-01]
+    skills: [shell-scripting]
+    context: |
+      ```bash
+      #!/bin/bash
+      if [ -f $1 ]; then echo "file"; else echo "no file"; fi
+      ```
+    stem: What does this script print when it is run with **no** arguments?
+    options:
+      - { id: a, text: "no file", why: "Without quotes the test becomes `[ -f ]`." }
+      - { id: b, text: "file", correct: true, why: "`[ -f ]` has one argument, a non-empty string, which is true." }
+      - { id: c, text: "An error and nothing else", why: "Bash does not complain here." }
+      - { id: d, text: "Nothing", why: "One branch always prints." }
+    explanation: Quote expansions (`"$1"`) and check `$#` before using arguments.
+
+  - id: sb-03
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SCRIPT-01]
+    skills: [shell-scripting]
+    stem: Which test compares two **integers** for equality?
+    options:
+      - { id: a, text: "`[ \"$a\" = \"$b\" ]`", why: "That is a string comparison (\"05\" differs from \"5\")." }
+      - { id: b, text: "`[ \"$a\" -eq \"$b\" ]`", correct: true, why: "-eq, -ne, -lt, -le, -gt, -ge are numeric." }
+      - { id: c, text: "`[ $a == $b ]`", why: "A string comparison, and unquoted." }
+      - { id: d, text: "`[ $a -e $b ]`", why: "-e is a file test." }
+    explanation: Strings use `=` and `!=`; integers use `-eq` and friends; `$(( ))` does arithmetic.
+
+  - id: sb-04
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SCRIPT-01]
+    skills: [shell-scripting]
+    stem: Make the script /usr/local/bin/backup.sh executable for everyone.
+    answers: ['chmod (a\+x|\+x|755|0755|ugo\+x) /usr/local/bin/backup\.sh']
+    example: chmod +x /usr/local/bin/backup.sh
+    explanation: Without the execute bit, running it by path fails with "Permission denied".
+
+  - id: sb-05
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SCRIPT-02]
+    skills: [shell-scripting]
+    stem: A file contains one full name per line, such as "Ana Pop". Which loop processes one **line** per iteration?
+    options:
+      - { id: a, text: "`for n in $(cat names.txt); do … done`", why: "Word splitting turns 'Ana Pop' into two iterations." }
+      - { id: b, text: "`while read -r n; do … done < names.txt`", correct: true, why: "read takes a whole line into n." }
+      - { id: c, text: "`for n in names.txt; do … done`", why: "This loops once, over the file name itself." }
+      - { id: d, text: "`while n in names.txt; do … done`", why: "Not valid syntax." }
+    explanation: Use `for` for words and globs, `while read -r` for lines.
+
+  - id: sb-06
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [SCRIPT-04]
+    skills: [shell-scripting]
+    select: 2
+    stem: Which lines correctly store the number of lines of /etc/passwd in a variable?
+    options:
+      - { id: a, text: "`n=$(wc -l < /etc/passwd)`", correct: true, why: "Command substitution with input redirection prints only the number." }
+      - { id: b, text: "`n = $(wc -l < /etc/passwd)`", why: "Spaces around = run a command named n." }
+      - { id: c, text: "`n=$(grep -c '' /etc/passwd)`", correct: true, why: "grep -c '' counts every line." }
+      - { id: d, text: "`n=wc -l /etc/passwd`", why: "Runs -l with n=wc in its environment." }
+    explanation: "`$( )` captures stdout; assignments have no spaces around `=`."
+
+  - id: sb-07
+    type: order
+    kind: order
+    level: foundation
+    objectives: [SCRIPT-01, SCRIPT-03]
+    skills: [shell-scripting]
+    stem: Order the lines of a script that checks its argument and then reports on it.
+    items:
+      - "#!/bin/bash"
+      - "[ \"$#\" -eq 1 ] || { echo \"Usage: $0 FILE\" >&2; exit 2; }"
+      - "[ -f \"$1\" ] || { echo \"missing: $1\" >&2; exit 1; }"
+      - "echo \"$1 has $(wc -l < \"$1\") lines\""
+      - "exit 0"
+    explanation: Shebang first, then argument validation, then work, then an explicit status.

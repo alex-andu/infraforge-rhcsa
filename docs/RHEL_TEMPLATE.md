@@ -44,14 +44,15 @@ Register temporarily, install, then unregister:
 subscription-manager register            # interactive; credentials stay on this console
 dnf -y update
 dnf -y install cloud-init cloud-utils-growpart qemu-guest-agent \
-  bash-completion vim-enhanced man-pages man-db tar bzip2 gzip xz file rsync curl \
+  bash-completion vim-enhanced man-pages man-db tar bzip2 gzip xz file rsync curl tree plocate \
   policycoreutils-python-utils setroubleshoot-server \
-  firewalld chrony tuned at cronie \
+  firewalld chrony tuned at cronie rsyslog logrotate \
   lvm2 xfsprogs e2fsprogs dosfstools parted \
   nfs-utils autofs \
   httpd \
-  python3
-systemctl enable qemu-guest-agent firewalld chronyd tuned crond atd
+  flatpak python3
+mandb -q                                  # build the man -k index once
+systemctl enable qemu-guest-agent firewalld chronyd tuned crond atd rsyslog
 systemctl disable httpd nfs-server autofs 2>/dev/null || true
 ```
 
@@ -61,11 +62,13 @@ Why each group is there:
 |---|---|
 | `cloud-init`, `cloud-utils-growpart`, `qemu-guest-agent` | provisioning, address, SSH key, fallback channel when a learner breaks SSH |
 | `policycoreutils-python-utils`, `setroubleshoot-server` | `semanage` and `sealert` in the SELinux lessons and labs |
-| `firewalld`, `chrony`, `tuned`, `at`, `cronie` | services the RHCSA objectives cover |
+| `firewalld`, `chrony`, `tuned`, `at`, `cronie`, `rsyslog`, `logrotate` | services the RHCSA objectives cover (rsyslog for the log-file lessons) |
 | `lvm2`, `xfsprogs`, `e2fsprogs`, `dosfstools`, `parted` | storage and LVM labs |
 | `nfs-utils`, `autofs` | NFS server (managed node) and NFS client labs |
 | `httpd` | web scenarios for SELinux and firewall labs (left disabled; labs enable it) |
 | `file`, `tar`, `bzip2`, `xz` | the archive check and archive tasks |
+| `man-pages`, `man-db`, `tree`, `plocate` | documentation and essential-tools lessons and labs (keep package documentation: do not set `tsflags=nodocs`) |
+| `flatpak` | Flatpak labs (the remote and applications come from the internet, see `lab.internet`) |
 | `python3` | small TCP services some scenarios start |
 
 Then remove the registration:
@@ -151,7 +154,7 @@ Keep the mirror on the lab network only, and keep its use within the terms of yo
 Start **USR-01**. Then, in the lab terminal:
 
 ```bash
-rpm -q cloud-init qemu-guest-agent policycoreutils-python-utils nfs-utils autofs httpd file
+rpm -q cloud-init qemu-guest-agent policycoreutils-python-utils nfs-utils autofs httpd file rsyslog flatpak
 getenforce                      # Enforcing
 lsblk                           # sda (system) only for the base profile; sdb..sdd for storage labs
 systemctl is-enabled qemu-guest-agent

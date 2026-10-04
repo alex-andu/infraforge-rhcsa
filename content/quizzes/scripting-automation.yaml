@@ -1,0 +1,89 @@
+lesson: scripting-automation
+questions:
+  - id: sa-01
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [SCRIPT-01]
+    skills: [shell-scripting]
+    stem: What makes an account-creation script *idempotent*?
+    options:
+      - { id: a, text: "It runs as root.", why: "Privilege is unrelated to repeatability." }
+      - { id: b, text: "It checks whether each account exists and only creates the missing ones.", correct: true, why: "A second run changes nothing and does not fail." }
+      - { id: c, text: "It deletes and recreates every account.", why: "That destroys data and changes UIDs." }
+      - { id: d, text: "It uses set -e.", why: "That stops on errors; it does not avoid them." }
+    explanation: Inspect state first (`id NAME`), change only what differs.
+
+  - id: sa-02
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SCRIPT-04]
+    skills: [shell-scripting]
+    context: |
+      ```bash
+      found=no
+      df --output=target | tail -n +2 | while read -r m; do found=yes; done
+      echo "$found"
+      ```
+    stem: What is printed?
+    options:
+      - { id: a, text: "yes", why: "The loop ran in a subshell of the pipeline." }
+      - { id: b, text: "no", correct: true, why: "The assignment happened in a subshell and is lost." }
+      - { id: c, text: "An error", why: "The syntax is valid." }
+      - { id: d, text: "The mount points", why: "Nothing inside the loop prints." }
+    explanation: Capture the loop's output with `$( )` or use `done < <(cmd)` when you need values afterwards.
+
+  - id: sa-03
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SCRIPT-04]
+    skills: [shell-scripting]
+    stem: Print today's date in the form YYYY-MM-DD.
+    answers: ['date \+%F', "date \\+'?%Y-%m-%d'?", 'date -I', 'date --iso-8601(=date)?']
+    example: date +%F
+    explanation: "`%F` is shorthand for `%Y-%m-%d` and sorts correctly in file names."
+
+  - id: sa-04
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SCRIPT-01, SCRIPT-03]
+    skills: [shell-scripting]
+    stem: A script must exit with status 2 when its argument is not a whole number. Which check is correct?
+    options:
+      - { id: a, text: "`[ \"$1\" -ge 0 ] || exit 2`", why: "A non-number makes [ print an error; the result is unreliable." }
+      - { id: b, text: "`case \"$1\" in ''|*[!0-9]*) exit 2 ;; esac`", correct: true, why: "Empty or containing a non-digit: exit 2." }
+      - { id: c, text: "`[ -n \"$1\" ] || exit 2`", why: "Accepts 'abc'." }
+      - { id: d, text: "`[ \"$1\" = [0-9] ] || exit 2`", why: "Compares with the literal text [0-9]." }
+    explanation: "`[[ $1 =~ ^[0-9]+$ ]]` is the equivalent Bash regex test."
+
+  - id: sa-05
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [SCRIPT-04]
+    skills: [shell-scripting, scheduling]
+    select: 2
+    stem: A script works interactively but not from cron. Which are likely causes?
+    options:
+      - { id: a, text: "It calls a command by a relative path or relies on your PATH.", correct: true, why: "cron runs with a minimal environment." }
+      - { id: b, text: "It reads a file relative to the current directory.", correct: true, why: "cron starts in the home directory, not where you tested." }
+      - { id: c, text: "It prints to stdout.", why: "Output is mailed or discarded; it does not stop the script." }
+      - { id: d, text: "It has a shebang line.", why: "A shebang is required, not harmful." }
+    explanation: Use absolute paths and log output with `>> FILE 2>&1` when scheduling scripts.
+
+  - id: sa-06
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SCRIPT-04]
+    skills: [shell-scripting]
+    stem: "`pct=87%`. Which expansion gives `87`?"
+    options:
+      - { id: a, text: "`${pct%\\%}`", correct: true, why: "% removes the shortest matching suffix; the escaped % is the literal character." }
+      - { id: b, text: "`${pct#%}`", why: "# removes a prefix; there is none." }
+      - { id: c, text: "`$((pct))`", why: "87% is not a valid arithmetic expression." }
+      - { id: d, text: "`${pct:-%}`", why: "That supplies a default for an empty variable." }
+    explanation: "`${v%pat}` trims the end, `${v#pat}` the start, `${v:-def}` supplies a default."

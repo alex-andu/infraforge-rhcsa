@@ -1,0 +1,52 @@
+lesson: selinux-policy-modules
+questions:
+  - id: sp-01
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [SEC-05]
+    skills: [selinux]
+    stem: httpd is denied reading files in /srv/site, which have type var_t. What is the right fix?
+    options:
+      - { id: a, text: "`audit2allow -a -M site && semodule -i site.pp`", why: "Grants httpd read access to every var_t file." }
+      - { id: b, text: "`semanage fcontext -a -t httpd_sys_content_t '/srv/site(/.*)?'` and `restorecon -Rv /srv/site`", correct: true, why: "Gives exactly that content the type httpd may read." }
+      - { id: c, text: "`setenforce 0`", why: "Disables protection for everything." }
+      - { id: d, text: "`chcon -R -t httpd_sys_content_t /srv/site` only", why: "Lost at the next relabel; use semanage + restorecon." }
+    explanation: Labels first, then ports and booleans; modules only as a last resort.
+
+  - id: sp-02
+    type: command
+    kind: command
+    level: advanced
+    objectives: [SEC-05]
+    skills: [selinux]
+    stem: Build a policy module named myapp from the denials saved in /root/myapp.avc.
+    answers: ['audit2allow -i /root/myapp\.avc -M myapp', 'audit2allow -M myapp -i /root/myapp\.avc', 'audit2allow -M myapp < /root/myapp\.avc', 'cat /root/myapp\.avc \| audit2allow -M myapp']
+    example: audit2allow -i /root/myapp.avc -M myapp
+    explanation: It writes myapp.te (readable) and myapp.pp (to load with semodule -i).
+
+  - id: sp-03
+    type: multi
+    kind: concept
+    level: advanced
+    objectives: [SEC-05]
+    skills: [selinux]
+    select: 2
+    stem: Which commands help you decide whether a boolean would fix a denial?
+    options:
+      - { id: a, text: "`audit2allow -w` / `audit2why`", correct: true, why: "They name the boolean when one applies." }
+      - { id: b, text: "`sealert -a /var/log/audit/audit.log`", correct: true, why: "Suggests setsebool commands when relevant." }
+      - { id: c, text: "`semodule -l`", why: "Lists modules only." }
+      - { id: d, text: "`restorecon -n -v`", why: "Shows label changes, not booleans." }
+    explanation: "`semanage boolean -l | grep KEYWORD` searches booleans by description too."
+
+  - id: sp-04
+    type: command
+    kind: command
+    level: advanced
+    objectives: [SEC-05]
+    skills: [selinux]
+    stem: Remove the installed policy module named legacyweb.
+    answers: ['semodule -r legacyweb', 'semodule --remove(=| )legacyweb']
+    example: semodule -r legacyweb
+    explanation: "`semodule -l` confirms it is gone."

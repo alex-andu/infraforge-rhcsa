@@ -31,6 +31,7 @@ function EngineCard() {
         <Row label="API Proxmox" ok={e.configured ? e.reachable : null}>{e.reachable ? `Accesibil · Proxmox VE ${e.version}` : e.error ?? 'Neverificat (neconfigurat)'}</Row>
         <Row label="Profiluri de șablon asociate" ok={e.templates.length > 0}>{e.templates.length ? e.templates.join(', ') : 'niciunul'}</Row>
         <Row label="Depozit local de pachete" ok={e.repoConfigured}>{e.repoConfigured ? 'Configurat (pot rula laboratoarele care instalează software)' : 'Nesetat: laboratoarele care au nevoie de depozite dnf sunt dezactivate'}</Row>
+        <Row label="Acces la internet din laboratoare" ok={e.internetEnabled}>{e.internetEnabled ? 'Activat (pot rula laboratoarele Flatpak care folosesc Flathub)' : 'Dezactivat: laboratoarele care au nevoie de internet (Flatpak/Flathub) sunt dezactivate'}</Row>
         <Row label="Consolă serială" ok={e.consoleEnabled ? true : null}>{e.consoleEnabled ? 'Activată (laboratoare de pornire și mod de urgență)' : 'Dezactivată (opțională; necesară pentru laboratoarele de recuperare la pornire)'}</Row>
         <Row label="Medii simultane" ok={null}>maximum {e.maxInstances}</Row>
       </div>

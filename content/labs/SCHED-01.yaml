@@ -1,0 +1,102 @@
+id: SCHED-01
+title: Schedule jobs with cron, at and a timer
+version: 1
+mode: assisted
+level: foundation
+minutes: 35
+summary: Add a weekday cron job for a user, queue a one-time at job, and create, enable and verify a systemd timer unit with its service for a nightly cleanup.
+story: |
+  **servera** needs three scheduled jobs: a workday check run as `maria`, a one-off reminder for tonight's
+  maintenance, and a nightly cleanup of an application's temporary directory that the team wants logged in the
+  journal - which is why it must be a systemd timer.
+objectives: [DEPLOY-01]
+skills: [scheduling]
+commands: [crontab, systemctl, systemd-analyze]
+learning:
+  - Write a user crontab entry with the right fields
+  - Queue and inspect a one-time job with at
+  - Build a oneshot service and a timer, enable the timer and confirm its next run
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - component: local-users
+    with: { users: "maria" }
+  - component: directory
+    with: { path: /var/tmp/app }
+tasks:
+  - id: cron-maria
+    title: A workday job for maria
+    description: |
+      As user `maria`, schedule the command `/usr/bin/logger -t maria-check workday` to run at **08:15 every
+      Monday to Friday**.
+    skills: [scheduling]
+    hints:
+      - Recurring per-user jobs belong in that user's crontab.
+      - "Fields: minute, hour, day of month, month, day of week. Monday-Friday is `1-5`."
+      - "As root: `crontab -u maria -e`, then check with `crontab -u maria -l`."
+      - "The line is `15 8 * * 1-5 /usr/bin/logger -t maria-check workday`."
+    checks:
+      - { type: cron, user: maria, pattern: "^15\\s+8\\s+\\*\\s+\\*\\s+(1-5|[Mm]on-[Ff]ri)\\s+/usr/bin/logger\\s+-t\\s+maria-check\\s+workday\\s*$" }
+      - { type: service, unit: crond, active: true, enabled: true }
+
+  - id: at-job
+    title: A one-time reminder
+    description: As root, queue a one-time job that runs `touch /root/maintenance-done` **3 hours from now**.
+    skills: [scheduling]
+    hints:
+      - One-off jobs are the job of `at`, handled by the atd service.
+      - "`at` reads the commands from standard input; `now + 3 hours` is a valid time."
+      - "`echo 'touch /root/maintenance-done' | at now + 3 hours`, then `atq` and `at -c N | tail -2`."
+    checks:
+      - { type: command, run: "for j in $(atq | awk '{print $1}'); do at -c \"$j\"; done | grep -q '^touch /root/maintenance-done'", label: "An at job runs touch /root/maintenance-done" }
+      - { type: path_absent, path: /root/maintenance-done, label: "The job has not run yet (it was scheduled for later)", persistent: false }
+      - { type: service, unit: atd, active: true, enabled: true }
+
+  - id: timer
+    title: Nightly cleanup timer
+    description: |
+      Create a systemd service `cleanup-tmp.service` that runs
+      `/usr/bin/find /var/tmp/app -type f -mtime +7 -delete`, and a timer `cleanup-tmp.timer` that starts it **every
+      day at 03:00**. The timer must be active now and enabled at boot.
+    skills: [scheduling, systemd]
+    hints:
+      - You need two unit files in /etc/systemd/system/ - a oneshot service and a timer with the same name.
+      - "The timer uses `OnCalendar=` (test the expression with `systemd-analyze calendar`) and `[Install] WantedBy=timers.target`."
+      - "After writing the files: `systemctl daemon-reload` and `systemctl enable --now cleanup-tmp.timer` - the timer, not the service."
+      - "`OnCalendar=*-*-* 03:00:00`; check with `systemctl list-timers cleanup-tmp.timer`."
+    checks:
+      - { type: timer, unit: cleanup-tmp.timer, active: true, enabled: true }
+      - { type: command, run: "systemctl show -p TimersCalendar --value cleanup-tmp.timer", stdout_regex: "OnCalendar=\\*-\\*-\\* 03:00:00", label: "The timer fires every day at 03:00" }
+      - { type: command, run: "systemctl show -p ExecStart --value cleanup-tmp.service", stdout_regex: "path=/usr/bin/find ; argv\\[\\]=/usr/bin/find /var/tmp/app -type f -mtime \\+7 -delete", label: "cleanup-tmp.service runs the requested find command" }
+grading: { reboot: true, pass_score: 80 }
+solution: |
+  ```bash
+  crontab -u maria -e      # 15 8 * * 1-5 /usr/bin/logger -t maria-check workday
+  crontab -u maria -l
+  echo 'touch /root/maintenance-done' | at now + 3 hours ; atq
+
+  cat > /etc/systemd/system/cleanup-tmp.service <<'EOF2'
+  [Unit]
+  Description=Remove old files from /var/tmp/app
+
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/bin/find /var/tmp/app -type f -mtime +7 -delete
+  EOF2
+  cat > /etc/systemd/system/cleanup-tmp.timer <<'EOF2'
+  [Unit]
+  Description=Nightly cleanup of /var/tmp/app
+
+  [Timer]
+  OnCalendar=*-*-* 03:00:00
+  Persistent=true
+
+  [Install]
+  WantedBy=timers.target
+  EOF2
+  systemctl daemon-reload
+  systemctl enable --now cleanup-tmp.timer
+  systemctl list-timers cleanup-tmp.timer
+  ```
+tags: [cron, crontab, at, systemd, timer, scheduling]

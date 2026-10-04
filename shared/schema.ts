@@ -247,6 +247,7 @@ export const Diagnosis = z.object({
 }).strict();
 export type TDiagnosis = z.infer<typeof Diagnosis>;
 
+export const Requirement = z.enum(['console', 'repo', 'internet']);
 export const LabMode = z.enum(['guided', 'assisted', 'independent', 'troubleshooting', 'exam-task', 'command']);
 export const Lab = z.object({
   id,
@@ -263,8 +264,8 @@ export const Lab = z.object({
   prerequisites: z.array(id).default([]),
   learning: z.array(z.string()).min(1),
   topology: Topology,
-  /** Capabilities the lab needs beyond SSH: 'console' (serial console), 'repo' (local package mirror). */
-  requires: z.array(z.enum(['console', 'repo'])).default([]),
+  /** Capabilities the lab needs beyond SSH: 'console' (serial console), 'repo' (local package mirror), 'internet' (outbound access from lab VMs). */
+  requires: z.array(Requirement).default([]),
   setup: z.array(componentUse).default([]),
   faults: z.array(componentUse).default([]),
   tasks: z.array(Task).min(1),
@@ -287,7 +288,7 @@ export const MockExam = z.object({
   summary: z.string(),
   instructions: md,
   topology: Topology,
-  requires: z.array(z.enum(['console', 'repo'])).default([]),
+  requires: z.array(Requirement).default([]),
   setup: z.array(componentUse).default([]),
   faults: z.array(componentUse).default([]),
   tasks: z.array(Task.extend({ points: z.number().int().positive(), objectives: z.array(id).min(1) })).min(3),

@@ -43,7 +43,7 @@ topology:
   nodes:
     - { name: servera, template: rhel10-rhcsa-storage, role: File server }
     - { name: serverb, template: rhel10-rhcsa-base, role: NFS server, terminal: false }
-requires: []                     # console and/or repo, when the lab cannot work without them
+requires: []                     # console, repo and/or internet, when the lab cannot work without them
 setup:                           # components that build the starting state
   - { node: servera, component: data-partition, with: { disk: "{{servera.disk1}}", size_mib: 1024, mountpoint: /archive } }
 faults: []                       # components that break something (troubleshooting labs)

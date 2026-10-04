@@ -1,0 +1,112 @@
+id: LVM-03
+title: Roll back with a snapshot, then go thin
+version: 1
+mode: guided
+level: advanced
+minutes: 35
+summary: Beyond RHCSA - snapshot a logical volume before a risky upgrade, roll back the damage by merging the snapshot, keep a second snapshot for auditors, and create a thin pool with an over-provisioned thin volume.
+story: |
+  An application on **servera** keeps its data in `/srv/app` (`vgdata/lvapp`, XFS). The vendor's upgrade script
+  `/usr/local/bin/bad-upgrade` is known to be risky. You will protect the data with a snapshot, run the upgrade, and
+  undo it. Afterwards, the team wants a thin pool for test volumes.
+objectives: [STOR-04]
+skills: [lvm]
+commands: [lvcreate, lvs, lvconvert, mount, findmnt]
+prerequisites: [LVM-01]
+learning:
+  - Create and size a copy-on-write snapshot
+  - Roll a volume back with lvconvert --merge
+  - Create a thin pool and a thin volume larger than the pool
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Application server }
+setup:
+  - component: lvm-volume
+    with: { disk: "{{servera.disk1}}", part_mib: 2048, vg: vgdata, lv: lvapp, lv_mib: 600, fstype: xfs, mountpoint: /srv/app, seed: "Application data version 1: keep me" }
+  - component: file-content
+    with:
+      path: /usr/local/bin/bad-upgrade
+      mode: "0755"
+      content: |
+        #!/bin/bash
+        # Vendor upgrade script (simulated): it damages the application data.
+        echo "corrupted by upgrade 2.0" > /srv/app/IMPORTANT.txt
+        rm -f /srv/app/*.conf
+        echo "upgrade finished (with errors)"
+  - component: file-content
+    with: { path: /srv/app/app.conf, content: "listen_port = 8443" }
+tasks:
+  - id: rollback
+    title: Snapshot, upgrade, roll back
+    description: |
+      Create a snapshot `lvapp-pre` of `vgdata/lvapp` (256 MiB), run `/usr/local/bin/bad-upgrade`, then roll
+      `/srv/app` back to the snapshot state. At the end `/srv/app` is mounted with its original data and
+      `lvapp-pre` no longer exists.
+    skills: [lvm]
+    steps:
+      - title: Take the snapshot
+        command: lvcreate -s -n lvapp-pre -L 256M vgdata/lvapp
+        why: The snapshot records the state now; it only needs space for blocks that change later.
+        verify: lvs -o lv_name,lv_attr,origin,data_percent vgdata
+      - title: Run the risky upgrade
+        command: /usr/local/bin/bad-upgrade ; cat /srv/app/IMPORTANT.txt ; ls /srv/app
+        expected: "corrupted by upgrade 2.0 - and app.conf is gone"
+      - title: Unmount the origin
+        command: umount /srv/app
+        why: A merge starts immediately only when the origin is not in use.
+      - title: Merge the snapshot back
+        command: lvconvert --merge vgdata/lvapp-pre
+        expected: "Merging of volume vgdata/lvapp-pre started. … Merged: 100.00%"
+      - title: Mount and check
+        command: mount /srv/app ; cat /srv/app/IMPORTANT.txt ; ls /srv/app ; lvs vgdata
+        expected: "Application data version 1: keep me, app.conf is back, and lvapp-pre is gone"
+    checks:
+      - { type: file_contains, path: /srv/app/IMPORTANT.txt, pattern: "version 1: keep me", fixed: true, label: "The original data is back" }
+      - { type: path_exists, path: /srv/app/app.conf, kind: file, label: "The deleted configuration file is back" }
+      - { type: lv, vg: vgdata, lv: lvapp-pre, present: false, label: "The merged snapshot no longer exists" }
+      - { type: mount, mountpoint: /srv/app, fstype: xfs }
+
+  - id: audit
+    title: A snapshot for the auditors
+    description: Create a snapshot `lvapp-audit` of `vgdata/lvapp` with 128 MiB of copy-on-write space and leave it in place.
+    skills: [lvm]
+    steps:
+      - title: Create it
+        command: lvcreate -s -n lvapp-audit -L 128M vgdata/lvapp
+      - title: Inspect it read-only
+        command: mkdir -p /mnt/audit ; mount -o ro,nouuid /dev/vgdata/lvapp-audit /mnt/audit ; ls /mnt/audit ; umount /mnt/audit
+        why: XFS refuses to mount a second file system with the same UUID unless you pass nouuid.
+    checks:
+      - { type: command, run: "lvs --noheadings -o lv_attr,origin vgdata/lvapp-audit", stdout_regex: "^\\s*s\\S*\\s+lvapp\\s*$", label: "lvapp-audit is a snapshot of lvapp" }
+      - { type: lv, vg: vgdata, lv: lvapp-audit, size_mib: 128, tolerance_pct: 10 }
+
+  - id: thin
+    title: A thin pool for test volumes
+    description: In `vgdata`, create a thin pool `thinpool` of 512 MiB and a thin volume `thinvol` with a virtual size of **2 GiB** in it.
+    skills: [lvm]
+    steps:
+      - title: Create the pool
+        command: lvcreate --type thin-pool -L 512M -n thinpool vgdata
+      - title: Create an over-provisioned thin volume
+        command: lvcreate --type thin -V 2G --thinpool vgdata/thinpool -n thinvol
+        why: The virtual size (2 GiB) exceeds the pool; space is allocated only when data is written. LVM warns about over-provisioning - that is expected here.
+      - title: Check the types
+        command: lvs -o lv_name,segtype,lv_size,data_percent,pool_lv vgdata
+    checks:
+      - { type: command, run: "lvs --noheadings -o segtype vgdata/thinpool", stdout_regex: "^\\s*thin-pool\\s*$", label: "thinpool is a thin pool" }
+      - { type: command, run: "lvs --noheadings -o segtype,pool_lv vgdata/thinvol", stdout_regex: "^\\s*thin\\s+thinpool\\s*$", label: "thinvol is a thin volume in thinpool" }
+      - { type: lv, vg: vgdata, lv: thinvol, size_mib: 2048 }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  lvcreate -s -n lvapp-pre -L 256M vgdata/lvapp
+  /usr/local/bin/bad-upgrade
+  umount /srv/app
+  lvconvert --merge vgdata/lvapp-pre
+  mount /srv/app ; cat /srv/app/IMPORTANT.txt
+  lvcreate -s -n lvapp-audit -L 128M vgdata/lvapp
+  lvcreate --type thin-pool -L 512M -n thinpool vgdata
+  lvcreate --type thin -V 2G --thinpool vgdata/thinpool -n thinvol
+  lvs -o lv_name,lv_attr,segtype,lv_size,origin,pool_lv vgdata
+  ```
+tags: [lvm, snapshots, thin-provisioning, beyond-rhcsa]

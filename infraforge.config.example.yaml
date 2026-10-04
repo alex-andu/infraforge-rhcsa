@@ -48,6 +48,7 @@ lab:
       pool_end: 10.20.0.199
       model: virtio
   # repo_base_url: http://repo.lab.example.com/rhel10   # local BaseOS/AppStream mirror (docs/RHEL_TEMPLATE.md)
+  internet: false               # true only if lab VMs can reach the internet (Flatpak/Flathub labs need it)
   max_instances: 3              # running environments per server, all users together
   default_expiry_minutes: 180   # unattended environments are destroyed after this
   ready_timeout_seconds: 600
