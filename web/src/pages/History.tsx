@@ -14,15 +14,15 @@ function Compare({ a, b }: { a: Full; b: Full }) {
   const sc = (r: Full, id: string) => { const t = r.report?.final.find((x) => x.id === id); return t ? <span className={`badge ${scoreKind(t.score * 100) ?? ''}`}>{Math.round(t.score * 100)}%</span> : '—'; };
   return (
     <div className="card mt">
-      <div className="card-title">Comparison</div>
+      <div className="card-title">Comparație</div>
       <table className="table">
-        <thead><tr><th /><th>Attempt #{a.id} · {fmtDate(a.finished_at)}</th><th>Attempt #{b.id} · {fmtDate(b.finished_at)}</th></tr></thead>
+        <thead><tr><th /><th>Încercarea #{a.id} · {fmtDate(a.finished_at)}</th><th>Încercarea #{b.id} · {fmtDate(b.finished_at)}</th></tr></thead>
         <tbody>
-          {row('Score', <b>{Math.round(a.score)}%</b>, <b>{Math.round(b.score)}%</b>)}
-          {row('Time', fmtDuration(a.duration_s), fmtDuration(b.duration_s))}
-          {row('Hints', a.hints_used, b.hints_used)}
-          {row('Resets', a.resets, b.resets)}
-          {row('Persistence', a.reboot_tested ? (a.persistence_ok ? 'kept' : 'lost') : 'not tested', b.reboot_tested ? (b.persistence_ok ? 'kept' : 'lost') : 'not tested')}
+          {row('Scor', <b>{Math.round(a.score)}%</b>, <b>{Math.round(b.score)}%</b>)}
+          {row('Timp', fmtDuration(a.duration_s), fmtDuration(b.duration_s))}
+          {row('Indicii', a.hints_used, b.hints_used)}
+          {row('Resetări', a.resets, b.resets)}
+          {row('Persistență', a.reboot_tested ? (a.persistence_ok ? 'păstrată' : 'pierdută') : 'netestată', b.reboot_tested ? (b.persistence_ok ? 'păstrată' : 'pierdută') : 'netestată')}
           {tasks.map(([id, title]) => row(title, sc(a, id), sc(b, id)))}
         </tbody>
       </table>
@@ -31,7 +31,7 @@ function Compare({ a, b }: { a: Full; b: Full }) {
 }
 
 export function HistoryPage() {
-  useTitle('Lab & Exam History');
+  useTitle('Istoric laboratoare și examene');
   const m = useMeta();
   const navigate = useNavigate();
   const [kind, setKind] = useState<'lab' | 'exam'>('lab');
@@ -48,30 +48,30 @@ export function HistoryPage() {
 
   return (
     <div className="page">
-      <div className="page-head"><div><h1>Lab & exam history</h1><p>Every graded attempt with its score, time, hints, resets and persistence result. Select two attempts of the same lab to compare them.</p></div></div>
-      <Tabs tabs={[{ id: 'lab', label: 'Labs' }, { id: 'exam', label: 'Mock exams' }]} value={kind} onChange={(k) => { setKind(k); setSel([]); setCmp(null); }} />
+      <div className="page-head"><div><h1>Istoric laboratoare și examene</h1><p>Fiecare încercare evaluată, cu scorul, timpul, indiciile, resetările și rezultatul persistenței. Selectează două încercări ale aceluiași laborator ca să le compari.</p></div></div>
+      <Tabs tabs={[{ id: 'lab', label: 'Laboratoare' }, { id: 'exam', label: 'Examene de probă' }]} value={kind} onChange={(k) => { setKind(k); setSel([]); setCmp(null); }} />
       {r.loading ? <Loading /> : <ErrorBox error={r.error} />}
-      {r.data && r.data.length === 0 && <Empty>No graded {kind === 'lab' ? 'labs' : 'mock exams'} yet.</Empty>}
+      {r.data && r.data.length === 0 && <Empty>{kind === 'lab' ? 'Niciun laborator evaluat încă.' : 'Niciun examen de probă evaluat încă.'}</Empty>}
       {r.data && r.data.length > 0 && (
         <>
           <div className="row mb">
-            <span className="small muted grow">{sel.length}/2 selected</span>
-            <button className="btn sm" disabled={sel.length !== 2 || selRows[0]?.ref_id !== selRows[1]?.ref_id} onClick={compare} title={sel.length === 2 && selRows[0]?.ref_id !== selRows[1]?.ref_id ? 'Pick two attempts of the same lab' : ''}>Compare</button>
+            <span className="small muted grow">{sel.length}/2 selectate</span>
+            <button className="btn sm" disabled={sel.length !== 2 || selRows[0]?.ref_id !== selRows[1]?.ref_id} onClick={compare} title={sel.length === 2 && selRows[0]?.ref_id !== selRows[1]?.ref_id ? 'Alege două încercări ale aceluiași laborator' : ''}>Compară</button>
           </div>
           <div className="card flush">
             <table className="table">
-              <thead><tr><th style={{ width: 30 }} /><th>{kind === 'lab' ? 'Lab' : 'Exam'}</th><th>Mode</th><th>Finished</th><th>Score</th><th>Time</th><th>Hints</th><th>Resets</th><th>Persistence</th></tr></thead>
+              <thead><tr><th style={{ width: 30 }} /><th>{kind === 'lab' ? 'Laborator' : 'Examen'}</th><th>Mod</th><th>Terminat</th><th>Scor</th><th>Timp</th><th>Indicii</th><th>Resetări</th><th>Persistență</th></tr></thead>
               <tbody>{r.data.map((a) => {
                 const lab = m.labs.get(a.ref_id!);
                 return (
                   <tr key={a.id} className="clickable" onClick={() => navigate(`/attempts/${a.id}`)}>
-                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.includes(a.id)} onChange={() => toggle(a.id)} aria-label="select for comparison" /></td>
+                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.includes(a.id)} onChange={() => toggle(a.id)} aria-label="selectează pentru comparație" /></td>
                     <td><span className="mono small">{a.ref_id}</span> {title(a)}</td>
-                    <td>{lab ? <ModeBadge mode={lab.mode} /> : <span className="badge violet">exam</span>}</td>
+                    <td>{lab ? <ModeBadge mode={lab.mode} /> : <span className="badge violet">examen</span>}</td>
                     <td className="nowrap">{fmtDate(a.finished_at)}</td>
                     <td><span className={`badge ${a.passed ? 'ok' : 'bad'}`}>{Math.round(a.score)}%</span></td>
                     <td>{fmtDuration(a.duration_s)}</td><td>{a.hints_used}</td><td>{a.resets}</td>
-                    <td>{a.reboot_tested ? (a.persistence_ok ? <span className="badge ok">kept</span> : <span className="badge bad">lost</span>) : <span className="muted small">not tested</span>}</td>
+                    <td>{a.reboot_tested ? (a.persistence_ok ? <span className="badge ok">păstrată</span> : <span className="badge bad">pierdută</span>) : <span className="muted small">netestată</span>}</td>
                   </tr>
                 );
               })}</tbody>
@@ -89,7 +89,7 @@ export function AttemptPage() {
   const { id } = useParams();
   const m = useMeta();
   const r = useApi<Full>(`/api/attempts/${id}`);
-  useTitle(`Attempt ${id}`);
+  useTitle(`Încercarea ${id}`);
   if (r.loading) return <Loading />;
   if (!r.data) return <div className="page"><ErrorBox error={r.error} /></div>;
   const a = r.data;
@@ -97,16 +97,16 @@ export function AttemptPage() {
   const exam = a.kind === 'exam' ? m.meta.exams.find((e) => e.id === a.ref_id) : undefined;
   return (
     <div className="page narrow">
-      <div className="crumbs"><Link to="/history">History</Link> › attempt #{a.id}</div>
+      <div className="crumbs"><Link to="/history">Istoric</Link> › încercarea #{a.id}</div>
       <div className="page-head">
         <div>
           <h1>{lab ? <><span className="mono" style={{ color: 'var(--accent)' }}>{lab.id}</span> {lab.title}</> : exam?.title ?? a.ref_id}</h1>
-          <p>{fmtDate(a.finished_at)} · {fmtDuration(a.duration_s)}{a.kind === 'lab' ? ` · ${a.hints_used} hints · ${a.resets} resets` : ''}</p>
+          <p>{fmtDate(a.finished_at)} · {fmtDuration(a.duration_s)}{a.kind === 'lab' ? ` · ${a.hints_used} indicii · ${a.resets} resetări` : ''}</p>
         </div>
-        {lab && <Link to={labUrl(lab)} className="btn">Open lab</Link>}
-        {exam && <Link to="/exam" className="btn">Exam simulator</Link>}
+        {lab && <Link to={labUrl(lab)} className="btn">Deschide laboratorul</Link>}
+        {exam && <Link to="/exam" className="btn">Simulator de examen</Link>}
       </div>
-      {a.report ? <ReportView report={a.report} /> : <Empty>No report stored for this attempt.</Empty>}
+      {a.report ? <ReportView report={a.report} /> : <Empty>Nu există un raport salvat pentru această încercare.</Empty>}
     </div>
   );
 }

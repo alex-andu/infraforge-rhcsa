@@ -32,7 +32,7 @@ function ScrollReset() {
 }
 
 function NotFound() {
-  return <div className="page"><h1>Not found</h1><p className="muted">This page does not exist.</p></div>;
+  return <div className="page"><h1>Pagină inexistentă</h1><p className="muted">Această pagină nu există.</p></div>;
 }
 
 function App() {
@@ -54,10 +54,10 @@ function App() {
     return () => window.removeEventListener('ifr:unauthorized', h);
   }, []);
 
-  if (error && !auth) return <div className="auth"><div className="auth-box"><ErrorBox error={error} title="Cannot reach InfraForge" /><button className="btn mt" onClick={loadAuth}>Retry</button></div></div>;
+  if (error && !auth) return <div className="auth"><div className="auth-box"><ErrorBox error={error} title="InfraForge nu poate fi contactat" /><button className="btn mt" onClick={loadAuth}>Reîncearcă</button></div></div>;
   if (!auth) return <Loading />;
   if (!auth.user) return <AuthPage setup={auth.setupRequired} onSignedIn={(user: User) => setAuth({ setupRequired: false, user })} />;
-  if (!meta) return error ? <div className="page"><ErrorBox error={error} /></div> : <Loading label="Loading course…" />;
+  if (!meta) return error ? <div className="page"><ErrorBox error={error} /></div> : <Loading label="Se încarcă cursul…" />;
 
   return (
     <MetaProvider meta={meta} user={auth.user} refresh={loadMeta}>

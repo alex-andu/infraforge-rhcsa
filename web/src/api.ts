@@ -11,7 +11,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); (init.headers as Record<string, string>)['content-type'] = 'application/json'; }
   else if (init.method === 'POST') { init.body = '{}'; (init.headers as Record<string, string>)['content-type'] = 'application/json'; }
   let res: Response;
-  try { res = await fetch(path, init); } catch { throw new ApiError('The InfraForge server is not reachable.', 0); }
+  try { res = await fetch(path, init); } catch { throw new ApiError('Serverul InfraForge nu poate fi contactat.', 0); }
   const text = await res.text();
   let data: unknown = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { error: text.slice(0, 200) }; }

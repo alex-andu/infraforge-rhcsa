@@ -5,7 +5,7 @@ import { Markdown } from '../components/Markdown.tsx';
 import { Empty, useTitle } from '../components/ui.tsx';
 
 export function GlossaryPage() {
-  useTitle('Glossary');
+  useTitle('Glosar');
   const { id } = useParams();
   const m = useMeta();
   const [q, setQ] = useState('');
@@ -15,12 +15,12 @@ export function GlossaryPage() {
   useEffect(() => { if (id) setTimeout(() => document.getElementById(`term-${id}`)?.scrollIntoView({ block: 'center' }), 50); }, [id]);
   return (
     <div className="page narrow">
-      <div className="page-head"><div><h1>Glossary</h1><p>Terms used across lessons and labs. Hover an underlined term in any lesson to see its definition.</p></div></div>
+      <div className="page-head"><div><h1>Glosar</h1><p>Termenii folosiți în lecții și laboratoare. Ține cursorul pe un termen subliniat din orice lecție ca să-i vezi definiția.</p></div></div>
       <div className="filter-bar">
-        <input type="search" placeholder="Filter terms" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 300 }} />
+        <input type="search" placeholder="Filtrează termenii" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 300 }} />
         <div className="row wrap" style={{ gap: 3 }}>{letters.map((l) => <a key={l} href={`#letter-${l}`} className="badge outline" style={{ textDecoration: 'none' }}>{l}</a>)}</div>
       </div>
-      {terms.length === 0 && <Empty>No term matches.</Empty>}
+      {terms.length === 0 && <Empty>Niciun termen nu se potrivește.</Empty>}
       {letters.map((l) => (
         <section key={l} id={`letter-${l}`}>
           <h2 className="mono" style={{ color: 'var(--accent)', marginTop: 20 }}>{l}</h2>
@@ -28,7 +28,7 @@ export function GlossaryPage() {
             <div key={t.id} id={`term-${t.id}`} className="card" style={{ marginBottom: 8, padding: '12px 16px', borderColor: id === t.id ? 'var(--accent)' : undefined }}>
               <div className="row"><b>{t.term}</b>{t.expansion && <span className="small muted">· {t.expansion}</span>}</div>
               <Markdown source={t.definition} className="small" />
-              {t.see.length > 0 && <div className="small muted">See also: {t.see.map((s, i) => <span key={s}>{i ? ', ' : ''}<Link to={`/glossary/${s}`}>{m.terms.get(s)?.term ?? s}</Link></span>)}</div>}
+              {t.see.length > 0 && <div className="small muted">Vezi și: {t.see.map((s, i) => <span key={s}>{i ? ', ' : ''}<Link to={`/glossary/${s}`}>{m.terms.get(s)?.term ?? s}</Link></span>)}</div>}
             </div>
           ))}
         </section>

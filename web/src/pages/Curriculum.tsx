@@ -6,7 +6,7 @@ import { Bar, LevelBadge, ModeBadge, useTitle } from '../components/ui.tsx';
 import { Icon } from '../components/icons.tsx';
 
 export function Curriculum() {
-  useTitle('Learn');
+  useTitle('Învățare');
   const m = useMeta();
   const p = useApi<Progress>('/api/progress');
   const status = new Map((p.data?.lessons ?? []).map((l) => [l.lesson_id, l.status]));
@@ -31,7 +31,7 @@ export function Curriculum() {
                   <h2 style={{ marginBottom: 2 }}>{mod.title}</h2>
                   <div className="small muted">{mod.summary}</div>
                 </div>
-                {written.length > 0 && <div style={{ width: 120 }}><div className="tiny muted right">{done}/{written.length} done</div><Bar value={(done / written.length) * 100} kind="ok" thin /></div>}
+                {written.length > 0 && <div style={{ width: 120 }}><div className="tiny muted right">{done}/{written.length} terminate</div><Bar value={(done / written.length) * 100} kind="ok" thin /></div>}
               </div>
               <div className="stack" style={{ gap: 2, marginLeft: 40 }}>
                 {mod.lessons.map((l) => {
@@ -40,24 +40,24 @@ export function Curriculum() {
                     <div key={l.id} className="list-item" style={{ opacity: 0.55 }}>
                       <Icon name="clock" width={16} className="faint" />
                       <span className="grow">{l.title}</span>
-                      {l.beyond && <span className="badge violet">Beyond RHCSA</span>}
-                      <span className="badge outline">planned</span>
+                      {l.beyond && <span className="badge violet">Dincolo de RHCSA</span>}
+                      <span className="badge outline">planificată</span>
                     </div>
                   );
                   return (
                     <Link key={l.id} to={`/learn/${l.id}`} className="list-item">
                       <span className={`dot ${st === 'completed' ? 'ok' : st === 'started' ? 'warn' : ''}`} />
                       <span className="grow"><span style={{ fontWeight: 600 }}>{l.title}</span><br /><span className="small muted">{l.summary}</span></span>
-                      {l.beyond && <span className="badge violet">Beyond RHCSA</span>}
+                      {l.beyond && <span className="badge violet">Dincolo de RHCSA</span>}
                       {l.level && <LevelBadge level={l.level} />}
-                      <span className="small muted nowrap">{l.minutes} min{l.questions ? ` · ${l.questions} Q` : ''}</span>
+                      <span className="small muted nowrap">{l.minutes} min{l.questions ? ` · ${l.questions} întrebări` : ''}</span>
                     </Link>
                   );
                 })}
               </div>
               {mod.track.length > 0 && (
                 <div style={{ marginLeft: 40, marginTop: 10 }}>
-                  <div className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '0.07em', fontWeight: 600, margin: '6px 0' }}>Mastery track</div>
+                  <div className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '0.07em', fontWeight: 600, margin: '6px 0' }}>Traseu de stăpânire</div>
                   <div className="chip-list">
                     {mod.track.map((id, i) => {
                       const lab = m.labs.get(id);

@@ -54,11 +54,11 @@ export interface GradeHooks {
 }
 
 const GROUP_STAGE: Record<string, string> = {
-  'Users & Groups': 'Checking users and groups…', 'Privileged Access': 'Checking privileged access…', Files: 'Checking files…',
-  Permissions: 'Checking permissions…', Services: 'Checking services…', Software: 'Checking software…', Network: 'Checking networking…',
-  Firewall: 'Checking firewall…', SELinux: 'Checking SELinux…', Partitions: 'Checking storage…', 'File Systems': 'Checking storage…',
-  Mounts: 'Checking storage…', Swap: 'Checking storage…', LVM: 'Checking LVM…', Persistence: 'Checking persistent configuration…',
-  autofs: 'Checking automounts…', SSH: 'Checking SSH…', Scripts: 'Running your scripts…', Scheduling: 'Checking scheduled tasks…',
+  'Users & Groups': 'Se verifică utilizatorii și grupurile…', 'Privileged Access': 'Se verifică accesul privilegiat…', Files: 'Se verifică fișierele…',
+  Permissions: 'Se verifică permisiunile…', Services: 'Se verifică serviciile…', Software: 'Se verifică software-ul…', Network: 'Se verifică rețeaua…',
+  Firewall: 'Se verifică firewall-ul…', SELinux: 'Se verifică SELinux…', Partitions: 'Se verifică stocarea…', 'File Systems': 'Se verifică stocarea…',
+  Mounts: 'Se verifică stocarea…', Swap: 'Se verifică stocarea…', LVM: 'Se verifică LVM…', Persistence: 'Se verifică configurația persistentă…',
+  autofs: 'Se verifică montările automate…', SSH: 'Se verifică SSH…', Scripts: 'Se rulează scripturile tale…', Scheduling: 'Se verifică sarcinile programate…',
 };
 
 async function runCheck(task: TTask, c: TCheck, index: number, env: GradeEnv): Promise<CheckResult> {
@@ -92,7 +92,7 @@ async function runPhase(env: GradeEnv, hooks: GradeHooks, filter: (c: TCheck) =>
     for (let i = 0; i < t.checks.length; i++) {
       const c = t.checks[i];
       if (!filter(c)) continue;
-      const stage = GROUP_STAGE[CHECK_GROUP(c)] ?? 'Inspecting system…';
+      const stage = GROUP_STAGE[CHECK_GROUP(c)] ?? 'Se inspectează sistemul…';
       if (stage !== lastStage) { hooks.progress(stage); lastStage = stage; }
       checks.push(await runCheck(t, c, i, env));
     }
@@ -113,7 +113,7 @@ export function overallScore(tasks: TaskResult[]): number {
 
 export async function grade(env: GradeEnv, hooks: GradeHooks, opts: { reboot: boolean }): Promise<GradeReport> {
   const started = Date.now();
-  hooks.progress('Inspecting system…');
+  hooks.progress('Se inspectează sistemul…');
   const live = await runPhase(env, hooks, () => true);
   const report: GradeReport = {
     version: 1, score: 0, passed: false, passScore: env.passScore, live,
@@ -124,12 +124,12 @@ export async function grade(env: GradeEnv, hooks: GradeHooks, opts: { reboot: bo
   };
 
   if (opts.reboot && hooks.reboot) {
-    hooks.progress('Rebooting…');
+    hooks.progress('Se repornește…');
     try {
       await hooks.reboot();
       report.reboot.performed = true;
       report.reboot.ok = true;
-      hooks.progress('Running final validation…');
+      hooks.progress('Se rulează validarea finală…');
       report.reboot.phase = await runPhase(env, hooks, (c) => c.persistent ?? true);
     } catch (e) {
       report.reboot.performed = true;

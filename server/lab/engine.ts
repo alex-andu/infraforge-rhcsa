@@ -20,6 +20,8 @@ import { grade, type GradeReport } from '../grading/grader.ts';
 export type LabState = 'pending' | 'provisioning' | 'preparing' | 'ready' | 'running' | 'grading' | 'passed' | 'failed' | 'resetting' | 'destroying' | 'destroyed' | 'error';
 export const ACTIVE_STATES: LabState[] = ['pending', 'provisioning', 'preparing', 'ready', 'running', 'grading', 'passed', 'failed', 'resetting', 'error'];
 const WORKABLE: LabState[] = ['ready', 'running', 'passed', 'failed'];
+/** Romanian state names for messages shown to the learner. */
+export const STATE_RO: Record<LabState, string> = { pending: 'în așteptare', provisioning: 'de creare', preparing: 'de pregătire', ready: 'pregătit', running: 'în lucru', grading: 'de evaluare', passed: 'promovat', failed: 'nepromovat', resetting: 'de resetare', destroying: 'de ștergere', destroyed: 'șters', error: 'de eroare' };
 
 export interface Logger { info(o: object, msg: string): void; warn(o: object, msg: string): void; error(o: object, msg: string): void }
 
@@ -104,11 +106,11 @@ export class LabEngine {
   /** Reasons a given environment cannot run here (missing template mapping, repo, console). Empty when runnable. */
   blockers(env: Environment): string[] {
     const out: string[] = [];
-    if (!this.configured) out.push('The lab engine is not configured (see Settings → Lab infrastructure).');
-    for (const n of env.topology.nodes) if (this.px && this.px.templates[n.template] === undefined) out.push(`No Proxmox template is mapped for profile "${n.template}" (proxmox.templates).`);
-    if (!this.labCfg.networks[env.topology.network]) out.push(`Lab network "${env.topology.network}" is not defined in lab.networks.`);
-    if (env.requires.includes('repo') && !this.labCfg.repo_base_url) out.push('This lab needs a local package repository mirror (lab.repo_base_url is not set).');
-    if (env.requires.includes('console') && !(this.px?.console.enabled && this.cfg.secrets.pveConsolePassword)) out.push('This lab needs the Proxmox serial console (proxmox.console is not enabled).');
+    if (!this.configured) out.push('Motorul de laborator nu este configurat (vezi Setări → Infrastructura de laborator).');
+    for (const n of env.topology.nodes) if (this.px && this.px.templates[n.template] === undefined) out.push(`Niciun șablon Proxmox nu este asociat profilului "${n.template}" (proxmox.templates).`);
+    if (!this.labCfg.networks[env.topology.network]) out.push(`Rețeaua de laborator "${env.topology.network}" nu este definită în lab.networks.`);
+    if (env.requires.includes('repo') && !this.labCfg.repo_base_url) out.push('Acest laborator are nevoie de o oglindă locală a depozitelor de pachete (lab.repo_base_url nu este setat).');
+    if (env.requires.includes('console') && !(this.px?.console.enabled && this.cfg.secrets.pveConsolePassword)) out.push('Acest laborator are nevoie de consola serială Proxmox (proxmox.console nu este activată).');
     return out;
   }
 
@@ -116,9 +118,9 @@ export class LabEngine {
   instance(id: string): InstanceRow | undefined { return this.db.prepare('SELECT * FROM lab_instances WHERE id = ?').get(id) as unknown as InstanceRow | undefined; }
   nodes(id: string): NodeRow[] { return this.db.prepare('SELECT * FROM lab_nodes WHERE instance_id = ? ORDER BY rowid').all(id) as unknown as NodeRow[]; }
   environmentFor(row: Pick<InstanceRow, 'kind' | 'ref_id'>): Environment {
-    if (row.kind === 'exam') { const e = this.content.exams.get(row.ref_id); if (!e) throw new LabError(`mock exam ${row.ref_id} no longer exists`, 404); return examEnvironment(e); }
+    if (row.kind === 'exam') { const e = this.content.exams.get(row.ref_id); if (!e) throw new LabError(`examenul de probă ${row.ref_id} nu mai există`, 404); return examEnvironment(e); }
     const l = this.content.labs.get(row.ref_id);
-    if (!l) throw new LabError(`lab ${row.ref_id} no longer exists`, 404);
+    if (!l) throw new LabError(`laboratorul ${row.ref_id} nu mai există`, 404);
     return labEnvironment(l);
   }
   private setState(id: string, state: LabState, stage: string | null, error: string | null = null) {
@@ -140,13 +142,13 @@ export class LabEngine {
 
   /** Serialises operations per instance and runs them in the background. */
   private runJob(id: string, what: string, fn: () => Promise<void>) {
-    if (this.busy.has(id)) throw new LabError('Another operation is already running on this lab environment.', 409);
+    if (this.busy.has(id)) throw new LabError('O altă operație rulează deja pe acest mediu de laborator.', 409);
     this.busy.add(id);
     void (async () => {
       try { await fn(); } catch (e) {
         const msg = (e as Error).message;
         this.log.error({ instance: id, err: msg }, `${what} failed`);
-        this.setState(id, 'error', `${what} failed`, msg);
+        this.setState(id, 'error', `${what} a eșuat`, msg);
       } finally { this.busy.delete(id); }
     })();
   }
@@ -159,48 +161,48 @@ export class LabEngine {
     const existing = this.db.prepare(`SELECT id, ref_id, kind FROM lab_instances WHERE user_id = ? AND state NOT IN ('destroyed') AND state NOT IN ('destroying')`).all(userId) as { id: string; ref_id: string; kind: string }[];
     const same = existing.find((x) => x.ref_id === env.id && x.kind === env.kind);
     if (same) return same.id;
-    if (existing.length) throw new LabError(`You already have an active environment (${existing.map((x) => x.ref_id).join(', ')}). Destroy it before starting another one, so lab VMs do not pile up.`, 409);
+    if (existing.length) throw new LabError(`Ai deja un mediu activ (${existing.map((x) => x.ref_id).join(', ')}). Șterge-l înainte să pornești altul, ca să nu se adune VM-uri de laborator.`, 409);
     const active = (this.db.prepare(`SELECT COUNT(*) AS n FROM lab_instances WHERE state NOT IN ('destroyed')`).get() as { n: number }).n;
-    if (active >= this.labCfg.max_instances) throw new LabError(`Capacity reached: ${active} lab environments are active (lab.max_instances = ${this.labCfg.max_instances}).`, 409);
+    if (active >= this.labCfg.max_instances) throw new LabError(`Capacitate atinsă: ${active} medii de laborator sunt active (lab.max_instances = ${this.labCfg.max_instances}).`, 409);
 
     // Memory guard against the target node.
     const need = env.topology.nodes.reduce((s, n) => s + (n.memory_mib ?? this.template(n.template).memory_mib), 0);
     try {
       const st = await this.pve!.nodeStatus(this.px.node);
       const freeMib = st.memory.free / 1048576;
-      if (freeMib - need < this.labCfg.memory_reserve_mib) throw new LabError(`Not enough memory on ${this.px.node}: ${Math.round(freeMib)} MiB free, this lab needs ${need} MiB plus a ${this.labCfg.memory_reserve_mib} MiB reserve.`, 409);
+      if (freeMib - need < this.labCfg.memory_reserve_mib) throw new LabError(`Memorie insuficientă pe ${this.px.node}: ${Math.round(freeMib)} MiB liberi, laboratorul are nevoie de ${need} MiB plus o rezervă de ${this.labCfg.memory_reserve_mib} MiB.`, 409);
     } catch (e) {
       if (e instanceof LabError) throw e;
-      throw new LabError(`Cannot check capacity on Proxmox: ${(e as Error).message}`, 502);
+      throw new LabError(`Capacitatea nu poate fi verificată în Proxmox: ${(e as Error).message}`, 502);
     }
 
     const id = crypto.randomBytes(6).toString('hex');
     const t = now();
     tx(this.db, () => {
-      this.db.prepare(`INSERT INTO lab_instances (id, user_id, kind, ref_id, ref_version, state, stage, network, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', 'Queued', ?, ?, ?)`)
+      this.db.prepare(`INSERT INTO lab_instances (id, user_id, kind, ref_id, ref_version, state, stage, network, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', 'În așteptare', ?, ?, ?)`)
         .run(id, userId, env.kind, env.id, env.version, env.topology.network, t, t);
       for (const n of env.topology.nodes) this.db.prepare('INSERT INTO lab_nodes (instance_id, name, template) VALUES (?, ?, ?)').run(id, n.name, n.template);
     });
-    this.event(id, 'info', `created for ${env.kind} ${env.id} v${env.version}`);
-    this.runJob(id, 'Provisioning', async () => { await this.provision(id, env); await this.prepare(id, env); await this.markReady(id, env, true); });
+    this.event(id, 'info', `creat pentru ${env.kind === 'exam' ? 'examenul' : 'laboratorul'} ${env.id} v${env.version}`);
+    this.runJob(id, 'Crearea mediului', async () => { await this.provision(id, env); await this.prepare(id, env); await this.markReady(id, env, true); });
     return id;
   }
 
   private template(id: string): TTemplateProfile {
     const t = this.content.templates.get(id);
-    if (!t) throw new LabError(`unknown template profile ${id}`);
+    if (!t) throw new LabError(`profil de șablon necunoscut: ${id}`);
     return t;
   }
   private network(name: string): TNetworkConfig {
     const n = this.labCfg.networks[name];
-    if (!n) throw new LabError(`lab network ${name} is not configured`);
+    if (!n) throw new LabError(`rețeaua de laborator ${name} nu este configurată`);
     return n;
   }
 
   private async provision(id: string, env: Environment) {
     const pve = this.pve!;
     const net = this.network(env.topology.network);
-    this.setState(id, 'provisioning', 'Creating environment…');
+    this.setState(id, 'provisioning', 'Se creează mediul…');
 
     // Allocate VMIDs and addresses atomically against the database and what Proxmox already holds.
     const vms = await pve.vms();
@@ -225,21 +227,21 @@ export class LabEngine {
       });
       return this.nodes(id);
     });
-    this.event(id, 'info', 'allocated', { nodes: alloc.map((n) => ({ name: n.name, vmid: n.vmid, ip: n.ip })) });
+    this.event(id, 'info', 'resurse alocate', { nodes: alloc.map((n) => ({ name: n.name, vmid: n.vmid, ip: n.ip })) });
 
     const short = id.slice(0, 6);
     for (const node of env.topology.nodes) {
       const row = alloc.find((r) => r.name === node.name)!;
       const tpl = this.template(node.template);
       const templateVmid = this.px.templates[node.template];
-      this.stage(id, `Cloning ${node.template} → ${node.name} (VM ${row.vmid})…`);
+      this.stage(id, `Se clonează ${node.template} → ${node.name} (VM ${row.vmid})…`);
       const upid = await pve.clone(this.px.node, templateVmid, {
         newid: row.vmid!, name: `ifr-${short}-${node.name}`, full: this.px.clone_mode === 'full', pool: this.px.pool, storage: this.px.storage,
         description: `InfraForge RHCSA lab environment ${id} (${env.kind} ${env.id}). Managed automatically; destroy from InfraForge.`,
       });
-      await pve.waitTask(this.px.node, upid, 15 * 60000, `Cloning template ${templateVmid} to VM ${row.vmid}`);
+      await pve.waitTask(this.px.node, upid, 15 * 60000, `Clonarea șablonului ${templateVmid} în VM ${row.vmid}`);
 
-      this.stage(id, `Configuring ${node.name}: hardware, disks, network…`);
+      this.stage(id, `Se configurează ${node.name}: hardware, discuri, rețea…`);
       const nics = node.nics ?? tpl.nics;
       const disks = node.disks ?? tpl.disks;
       const nicSpec = `${net.model},bridge=${net.bridge}${net.vlan ? `,tag=${net.vlan}` : ''}`;
@@ -264,15 +266,15 @@ export class LabEngine {
       disks.forEach((d, i) => { params[`${bus}${i + 1}`] = `${this.px.storage}:${d.size_gib},serial=ifrd${i + 1}`; });
       if (this.px.console.enabled) params.serial0 = 'socket';
       const cu = await pve.updateConfig(this.px.node, row.vmid!, params);
-      await pve.waitTask(this.px.node, cu, 10 * 60000, `Configuring VM ${row.vmid}`);
+      await pve.waitTask(this.px.node, cu, 10 * 60000, `Configurarea VM ${row.vmid}`);
     }
 
-    this.stage(id, 'Starting RHEL 10…');
+    this.stage(id, 'Se pornește RHEL 10…');
     for (const row of this.nodes(id)) {
       const up = await pve.start(row.pve_node!, row.vmid!);
-      await pve.waitTask(row.pve_node!, up, 5 * 60000, `Starting VM ${row.vmid}`);
+      await pve.waitTask(row.pve_node!, up, 5 * 60000, `Pornirea VM ${row.vmid}`);
     }
-    this.stage(id, 'Waiting for SSH…');
+    this.stage(id, 'Se așteaptă SSH…');
     await Promise.all(this.nodes(id).map((n) => this.waitReady(n, this.labCfg.ready_timeout_seconds * 1000, true)));
   }
 
@@ -289,7 +291,7 @@ export class LabEngine {
           if (notBootId && bootId === notBootId) { last = 'still the previous boot'; await sleep(3000); continue; }
           if (st === 'running' || st === 'degraded') return bootId;
           last = `system state ${st}`;
-          if (st === 'maintenance' || st === 'stopping') throw new LabError(`${n.name} is in ${st} mode`);
+          if (st === 'maintenance' || st === 'stopping') throw new LabError(`${n.name} este în modul ${st}`);
         } catch (e) {
           if (e instanceof LabError) throw e;
           last = (e as Error).message;
@@ -297,7 +299,7 @@ export class LabEngine {
       } else last = 'port 22 closed';
       await sleep(3000);
     }
-    throw new LabError(`${n.name} (${n.ip}) was not ready within ${Math.round(timeoutMs / 1000)} s (${last}).`);
+    throw new LabError(`${n.name} (${n.ip}) nu a fost gata în ${Math.round(timeoutMs / 1000)} s (${last}).`);
   }
 
   private sshExec(n: NodeRow) { return new SshExecutor({ host: n.ip!, username: this.labCfg.admin_user, privateKey: this.sshKey.privateKey }); }
@@ -327,7 +329,7 @@ export class LabEngine {
   }
 
   private async prepare(id: string, env: Environment) {
-    this.setState(id, 'preparing', 'Preparing scenario…');
+    this.setState(id, 'preparing', 'Se pregătește scenariul…');
     const rows = this.nodes(id);
     const domain = this.labCfg.networks[env.topology.network].domain;
     const hosts = rows.map((r) => `${r.ip} ${r.name}.${domain} ${r.name}`).join('\n');
@@ -346,11 +348,11 @@ export class LabEngine {
       if (bySerial.length) for (const d of bySerial) facts[`disk${d[1].slice(4)}`] = `/dev/${d[0]}`;
       else diskRows.filter((d) => !rootDisk.includes(d[0])).sort((a, b) => a[0].localeCompare(b[0])).forEach((d, i) => { facts[`disk${i + 1}`] = `/dev/${d[0]}`; });
       let links: { ifname: string; address?: string }[] = [];
-      try { links = JSON.parse(linksTxt?.trim() || '[]'); } catch { this.event(id, 'warn', `${row.name}: could not read network interfaces (ip -j link)`); }
+      try { links = JSON.parse(linksTxt?.trim() || '[]'); } catch { this.event(id, 'warn', `${row.name}: interfețele de rețea nu au putut fi citite (ip -j link)`); }
       macs.forEach((m, i) => { const l = links.find((x) => x.address?.toLowerCase() === m); if (l) facts[`nic${i + 1}`] = l.ifname; });
       this.db.prepare('UPDATE lab_nodes SET facts = ? WHERE instance_id = ? AND name = ?').run(JSON.stringify(facts), id, row.name);
 
-      this.stage(id, `Preparing ${row.name}: hostname, name resolution…`);
+      this.stage(id, `Se pregătește ${row.name}: hostname, rezolvarea numelor…`);
       // cloud-init has done its job; disabling it keeps later boots (and the learner's /etc/hosts edits) untouched.
       await this.mustRun(ex, [
         `hostnamectl set-hostname ${shq(`${row.name}.${domain}`)}`,
@@ -364,29 +366,29 @@ export class LabEngine {
     for (const [kind, list] of [['setup', env.setup], ['fault', env.faults]] as const) {
       for (const use of list) {
         const comp = this.content.components.get(use.component);
-        if (!comp) throw new ScenarioError(`component ${use.component} not found`);
+        if (!comp) throw new ScenarioError(`componenta ${use.component} nu a fost găsită`);
         const node = rows.find((r) => r.name === (use.node ?? first))!;
-        this.stage(id, kind === 'fault' ? `Injecting fault on ${node.name}: ${comp.title}…` : `Setting up ${node.name}: ${comp.title}…`);
+        this.stage(id, kind === 'fault' ? `Se injectează defectul pe ${node.name}: ${comp.title}…` : `Se configurează ${node.name}: ${comp.title}…`);
         const { script, verify } = renderComponent(comp, use.with, facts);
         const ex = this.executor(node);
         await this.mustRun(ex, script, `${comp.id} on ${node.name}`);
         if (verify) {
           const v = await ex.run(verify, { timeoutMs: 60000 });
-          if (v.code !== 0) throw new ScenarioError(`${kind === 'fault' ? 'fault' : 'setup'} ${comp.id} did not take effect on ${node.name} (verify exited ${v.code}${v.stderr ? `: ${v.stderr.trim().slice(0, 200)}` : ''})`);
+          if (v.code !== 0) throw new ScenarioError(`${kind === 'fault' ? 'defectul' : 'configurarea'} ${comp.id} nu a avut efect pe ${node.name} (verificarea a ieșit cu ${v.code}${v.stderr ? `: ${v.stderr.trim().slice(0, 200)}` : ''})`);
         }
       }
     }
     for (const row of rows) await this.executor(row).run('sync', { timeoutMs: 30000 });
     if (this.labCfg.reset_strategy === 'snapshot') {
-      this.stage(id, 'Saving baseline snapshot for Reset…');
+      this.stage(id, 'Se salvează snapshotul de referință pentru Resetare…');
       try {
         for (const row of rows) {
           const up = await this.pve!.snapshot(row.pve_node!, row.vmid!, SNAPSHOT, 'InfraForge baseline after scenario preparation');
-          await this.pve!.waitTask(row.pve_node!, up, 5 * 60000, `Snapshot of VM ${row.vmid}`);
+          await this.pve!.waitTask(row.pve_node!, up, 5 * 60000, `Snapshotul VM ${row.vmid}`);
         }
         this.db.prepare('UPDATE lab_instances SET has_snapshot = 1 WHERE id = ?').run(id);
       } catch (e) {
-        this.event(id, 'warn', `baseline snapshot failed, Reset will recreate the VMs instead: ${(e as Error).message}`);
+        this.event(id, 'warn', `snapshotul de referință a eșuat, Resetarea va recrea VM-urile: ${(e as Error).message}`);
         this.db.prepare('UPDATE lab_instances SET has_snapshot = 0 WHERE id = ?').run(id);
       }
     }
@@ -394,7 +396,7 @@ export class LabEngine {
 
   private async mustRun(ex: Executor, script: string, what: string) {
     const r = await ex.run(script, { timeoutMs: 600000 });
-    if (r.code !== 0) throw new ScenarioError(`${what} failed (exit ${r.code}): ${(r.stderr || r.stdout).trim().split('\n').slice(-4).join(' | ').slice(0, 500)}`);
+    if (r.code !== 0) throw new ScenarioError(`${what} a eșuat (cod ${r.code}): ${(r.stderr || r.stdout).trim().split('\n').slice(-4).join(' | ').slice(0, 500)}`);
   }
 
   private async markReady(id: string, env: Environment, fresh: boolean) {
@@ -403,7 +405,7 @@ export class LabEngine {
     const inst = this.instance(id)!;
     this.db.prepare('UPDATE lab_instances SET ready_at = COALESCE(ready_at, ?), expires_at = ? WHERE id = ?').run(t, fresh || !inst.expires_at ? t + expiryMin * 60000 : inst.expires_at, id);
     if (fresh || !inst.current_attempt) this.openAttempt(id, env);
-    this.setState(id, 'ready', 'Lab Ready');
+    this.setState(id, 'ready', 'Laborator pregătit');
   }
 
   private openAttempt(id: string, env: Environment) {
@@ -416,18 +418,18 @@ export class LabEngine {
   /** The terminal gateway calls this when the learner opens a shell. */
   markRunning(id: string) {
     const i = this.instance(id);
-    if (i?.state === 'ready') this.setState(id, 'running', 'Learner working');
+    if (i?.state === 'ready') this.setState(id, 'running', 'Cursantul lucrează');
   }
 
   // ------------------------------------------------------------------ grading
   gradeLab(id: string, opts: { reboot?: boolean } = {}): void {
     const inst = this.instance(id);
-    if (!inst) throw new LabError('No such lab environment', 404);
-    if (!WORKABLE.includes(inst.state)) throw new LabError(`The environment is ${inst.state}; it can be checked once it is ready.`, 409);
+    if (!inst) throw new LabError('Mediul de laborator nu există', 404);
+    if (!WORKABLE.includes(inst.state)) throw new LabError(`Mediul este în starea „${STATE_RO[inst.state]}”; poate fi verificat după ce este gata.`, 409);
     const env = this.environmentFor(inst);
     const reboot = opts.reboot ?? env.reboot;
-    this.runJob(id, 'Grading', async () => {
-      this.setState(id, 'grading', 'Inspecting system…');
+    this.runJob(id, 'Evaluarea', async () => {
+      this.setState(id, 'grading', 'Se inspectează sistemul…');
       const rows = this.nodes(id);
       const executors = new Map(rows.map((r) => [r.name, this.executor(r)]));
       const report = await grade(
@@ -437,11 +439,11 @@ export class LabEngine {
       );
       this.recordAttempt(id, env, report);
       if (env.kind === 'exam') {
-        this.setState(id, report.passed ? 'passed' : 'failed', 'Exam graded. Removing the exam environment…');
+        this.setState(id, report.passed ? 'passed' : 'failed', 'Examen evaluat. Se șterge mediul de examen…');
         await this.doDestroy(id, 'exam submitted and graded');
         return;
       }
-      this.setState(id, report.passed ? 'passed' : 'failed', report.passed ? 'All checks passed' : 'Some checks failed');
+      this.setState(id, report.passed ? 'passed' : 'failed', report.passed ? 'Toate verificările au trecut' : 'Unele verificări au eșuat');
     });
   }
 
@@ -461,41 +463,41 @@ export class LabEngine {
     });
     // A new attempt starts immediately so further work and re-checks are tracked separately.
     if (env.kind === 'lab') this.openAttempt(id, env);
-    this.event(id, 'info', `graded: ${report.score}% (${report.passed ? 'passed' : 'failed'})${report.reboot.performed ? `, persistence ${report.persistence.ok ? 'ok' : 'FAILED'}` : ''}`);
+    this.event(id, 'info', `evaluat: ${report.score}% (${report.passed ? 'promovat' : 'nepromovat'})${report.reboot.performed ? `, persistență ${report.persistence.ok ? 'ok' : 'EȘUATĂ'}` : ''}`);
   }
 
   private async rebootAll(id: string) {
     const rows = this.nodes(id);
     const before = new Map<string, string>();
     for (const r of rows) before.set(r.name, (await this.executor(r).run('cat /proc/sys/kernel/random/boot_id', { timeoutMs: 20000 })).stdout.trim());
-    this.stage(id, 'Rebooting…');
+    this.stage(id, 'Se repornește…');
     for (const r of rows) {
       try { await this.sshExec(r).run('systemd-run --on-active=2 --timer-property=AccuracySec=100ms /usr/bin/systemctl reboot >/dev/null 2>&1 || (sleep 2; systemctl reboot) &', { timeoutMs: 15000 }); } catch (e) {
         if (!(e instanceof ChannelError)) throw e;
         // SSH unusable (learner broke networking or sshd): reboot through Proxmox (ACPI) instead.
-        this.event(id, 'warn', `${r.name}: SSH unavailable for reboot, using Proxmox reboot`);
+        this.event(id, 'warn', `${r.name}: SSH indisponibil pentru repornire, se folosește repornirea din Proxmox`);
         await this.pve!.request('POST', `/nodes/${r.pve_node}/qemu/${r.vmid}/status/reboot`, { timeout: 120 });
       }
     }
     await sleep(8000);
-    this.stage(id, 'Waiting for system…');
+    this.stage(id, 'Se așteaptă sistemul…');
     try {
       await Promise.all(rows.map((r) => this.waitReady(r, this.labCfg.reboot_timeout_seconds * 1000, false, before.get(r.name))));
     } catch (e) {
-      throw new LabError(`${(e as Error).message} The system did not come back after the reboot. Typical causes: an invalid /etc/fstab entry (boot stops in emergency mode), a broken network profile on the management interface, or a disabled sshd.`);
+      throw new LabError(`${(e as Error).message} Sistemul nu a revenit după repornire. Cauze tipice: o intrare invalidă în /etc/fstab (pornirea se oprește în emergency mode), un profil de rețea stricat pe interfața de management sau sshd dezactivat.`);
     }
   }
 
   // ------------------------------------------------------------------ hints & task marks
   revealHint(id: string, userId: number, taskId: string): { level: number; text: string; remaining: number } {
     const inst = this.instance(id);
-    if (!inst || inst.user_id !== userId) throw new LabError('No such lab environment', 404);
-    if (inst.kind === 'exam') throw new LabError('Hints are not available in exam mode.', 403);
+    if (!inst || inst.user_id !== userId) throw new LabError('Mediul de laborator nu există', 404);
+    if (inst.kind === 'exam') throw new LabError('Indiciile nu sunt disponibile în modul examen.', 403);
     const env = this.environmentFor(inst);
     const task = env.tasks.find((t) => t.id === taskId);
-    if (!task) throw new LabError('No such task', 404);
+    if (!task) throw new LabError('Sarcina nu există', 404);
     const shown = (this.db.prepare('SELECT COUNT(*) AS n FROM hints_revealed WHERE instance_id = ? AND task_id = ?').get(id, taskId) as { n: number }).n;
-    if (shown >= task.hints.length) throw new LabError('All hints for this task are already shown.', 409);
+    if (shown >= task.hints.length) throw new LabError('Toate indiciile pentru această sarcină sunt deja afișate.', 409);
     tx(this.db, () => {
       this.db.prepare('INSERT INTO hints_revealed (instance_id, task_id, level, created_at) VALUES (?, ?, ?, ?)').run(id, taskId, shown + 1, now());
       this.db.prepare('UPDATE lab_instances SET hints_used = hints_used + 1 WHERE id = ?').run(id);
@@ -517,29 +519,29 @@ export class LabEngine {
   // ------------------------------------------------------------------ reset & destroy
   resetLab(id: string): void {
     const inst = this.instance(id);
-    if (!inst) throw new LabError('No such lab environment', 404);
-    if (inst.kind === 'exam') throw new LabError('Mock exams cannot be reset.', 403);
-    if (!['ready', 'running', 'passed', 'failed', 'error'].includes(inst.state)) throw new LabError(`Cannot reset while the environment is ${inst.state}.`, 409);
+    if (!inst) throw new LabError('Mediul de laborator nu există', 404);
+    if (inst.kind === 'exam') throw new LabError('Examenele de probă nu pot fi resetate.', 403);
+    if (!['ready', 'running', 'passed', 'failed', 'error'].includes(inst.state)) throw new LabError(`Mediul nu poate fi resetat cât timp este în starea „${STATE_RO[inst.state]}”.`, 409);
     const env = this.environmentFor(inst);
-    this.runJob(id, 'Reset', async () => {
-      this.setState(id, 'resetting', 'Restoring the original scenario…');
+    this.runJob(id, 'Resetarea', async () => {
+      this.setState(id, 'resetting', 'Se restaurează scenariul inițial…');
       this.db.prepare('UPDATE lab_instances SET reset_count = reset_count + 1 WHERE id = ?').run(id);
       const rows = this.nodes(id);
       let done = false;
       if (inst.has_snapshot && rows.every((r) => r.vmid)) {
         try {
           for (const r of rows) {
-            this.stage(id, `Rolling back ${r.name} to the baseline snapshot…`);
+            this.stage(id, `Se readuce ${r.name} la snapshotul de referință…`);
             const up = await this.pve!.rollback(r.pve_node!, r.vmid!, SNAPSHOT);
-            await this.pve!.waitTask(r.pve_node!, up, 10 * 60000, `Rollback of VM ${r.vmid}`);
+            await this.pve!.waitTask(r.pve_node!, up, 10 * 60000, `Revenirea VM ${r.vmid} la snapshot`);
             const st = await this.pve!.vmStatus(r.pve_node!, r.vmid!);
-            if (st.status !== 'running') { const s = await this.pve!.start(r.pve_node!, r.vmid!); await this.pve!.waitTask(r.pve_node!, s, 5 * 60000, `Starting VM ${r.vmid}`); }
+            if (st.status !== 'running') { const s = await this.pve!.start(r.pve_node!, r.vmid!); await this.pve!.waitTask(r.pve_node!, s, 5 * 60000, `Pornirea VM ${r.vmid}`); }
           }
-          this.stage(id, 'Waiting for SSH…');
+          this.stage(id, 'Se așteaptă SSH…');
           await Promise.all(this.nodes(id).map((n) => this.waitReady(n, this.labCfg.ready_timeout_seconds * 1000, false)));
           done = true;
         } catch (e) {
-          this.event(id, 'warn', `snapshot rollback failed, recreating instead: ${(e as Error).message}`);
+          this.event(id, 'warn', `revenirea la snapshot a eșuat, se recreează mediul: ${(e as Error).message}`);
         }
       }
       if (!done) {
@@ -554,21 +556,21 @@ export class LabEngine {
     });
   }
 
-  destroyLab(id: string, reason = 'destroyed by learner'): void {
+  destroyLab(id: string, reason = 'șters de cursant'): void {
     const inst = this.instance(id);
-    if (!inst) throw new LabError('No such lab environment', 404);
+    if (!inst) throw new LabError('Mediul de laborator nu există', 404);
     if (inst.state === 'destroyed') return;
-    this.runJob(id, 'Destroy', () => this.doDestroy(id, reason));
+    this.runJob(id, 'Ștergerea', () => this.doDestroy(id, reason));
   }
 
   private async doDestroy(id: string, reason: string) {
-    this.setState(id, 'destroying', `Removing VMs (${reason})…`);
+    this.setState(id, 'destroying', `Se șterg VM-urile (${reason})…`);
     await this.destroyVms(id);
     // Close an open, ungraded attempt so history shows it was abandoned; drop never-used empty attempts.
     const cur = this.instance(id)!.current_attempt;
     if (cur) this.db.prepare('UPDATE lab_attempts SET finished_at = COALESCE(finished_at, ?) WHERE id = ? AND score IS NULL').run(now(), cur);
     this.db.prepare('UPDATE lab_instances SET destroyed_at = ?, current_attempt = NULL WHERE id = ?').run(now(), id);
-    this.setState(id, 'destroyed', `Removed (${reason})`);
+    this.setState(id, 'destroyed', `Șters (${reason})`);
   }
 
   private async destroyVms(id: string) {
@@ -578,14 +580,14 @@ export class LabEngine {
       if (pve) {
         try {
           const st = await pve.vmStatus(r.pve_node!, r.vmid);
-          if (st.status === 'running') { const s = await pve.stop(r.pve_node!, r.vmid); await pve.waitTask(r.pve_node!, s, 120000, `Stopping VM ${r.vmid}`); }
+          if (st.status === 'running') { const s = await pve.stop(r.pve_node!, r.vmid); await pve.waitTask(r.pve_node!, s, 120000, `Oprirea VM ${r.vmid}`); }
           const d = await pve.destroy(r.pve_node!, r.vmid);
-          await pve.waitTask(r.pve_node!, d, 10 * 60000, `Destroying VM ${r.vmid}`);
+          await pve.waitTask(r.pve_node!, d, 10 * 60000, `Ștergerea VM ${r.vmid}`);
         } catch (e) {
           if (!(e instanceof PveError && (e.kind === 'not-found' || /does not exist/i.test(e.message)))) throw e;
         }
       }
-      this.event(id, 'info', `VM ${r.vmid} (${r.name}) destroyed`);
+      this.event(id, 'info', `VM ${r.vmid} (${r.name}) șters`);
       // Release the VMID and addresses for reuse.
       this.db.prepare(`UPDATE lab_nodes SET vmid = NULL, ip = NULL, facts = '{}' WHERE instance_id = ? AND name = ?`).run(id, r.name);
     }
@@ -595,7 +597,7 @@ export class LabEngine {
   start() {
     // Anything mid-operation when the server stopped is interrupted: mark it so the learner can reset or destroy.
     const stuck = this.db.prepare(`SELECT id, state FROM lab_instances WHERE state IN ('pending','provisioning','preparing','grading','resetting','destroying')`).all() as { id: string; state: string }[];
-    for (const s of stuck) this.setState(s.id, 'error', 'Interrupted by a server restart', `The ${s.state} operation was interrupted. Reset or destroy this environment.`);
+    for (const s of stuck) this.setState(s.id, 'error', 'Întrerupt de o repornire a serverului', `Operația în curs (starea „${STATE_RO[s.state as LabState] ?? s.state}”) a fost întreruptă. Resetează sau șterge acest mediu.`);
     this.timer = setInterval(() => { void this.reap(); }, 60000);
     this.timer.unref();
   }
@@ -611,9 +613,9 @@ export class LabEngine {
           const env = this.environmentFor(r);
           const deadline = r.ready_at + (env.minutes ?? 0) * 60000;
           const graded = this.db.prepare('SELECT 1 FROM lab_attempts WHERE instance_id = ? AND score IS NOT NULL').get(r.id);
-          if (!graded && t > deadline) { this.event(r.id, 'info', 'exam time is over: submitting automatically'); this.gradeLab(r.id); continue; }
+          if (!graded && t > deadline) { this.event(r.id, 'info', 'timpul examenului a expirat: se predă automat'); this.gradeLab(r.id); continue; }
         }
-        if (r.expires_at! < t) this.destroyLab(r.id, 'expired');
+        if (r.expires_at! < t) this.destroyLab(r.id, 'expirat');
       } catch (e) { this.log.warn({ instance: r.id, err: (e as Error).message }, 'reaper action failed'); }
     }
   }
@@ -628,10 +630,10 @@ export class LabEngine {
   }
   async destroyOrphan(vmid: number) {
     const o = (await this.orphans()).find((x) => x.vmid === vmid);
-    if (!o) throw new LabError('That VM is not an InfraForge orphan (it is owned by an environment, untagged, or outside the VMID range).', 409);
+    if (!o) throw new LabError('Acel VM nu este un orfan InfraForge (aparține unui mediu, nu are eticheta sau este în afara intervalului de VMID).', 409);
     const pve = this.pve!;
-    if (o.status === 'running') await pve.waitTask(o.node, await pve.stop(o.node, vmid), 120000, `Stopping VM ${vmid}`);
-    await pve.waitTask(o.node, await pve.destroy(o.node, vmid), 10 * 60000, `Destroying VM ${vmid}`);
+    if (o.status === 'running') await pve.waitTask(o.node, await pve.stop(o.node, vmid), 120000, `Oprirea VM ${vmid}`);
+    await pve.waitTask(o.node, await pve.destroy(o.node, vmid), 10 * 60000, `Ștergerea VM ${vmid}`);
     this.log.info({ vmid }, 'orphan VM destroyed');
   }
 

@@ -43,7 +43,7 @@ function buildMarked(m: MetaIndex) {
       const ci = line.indexOf(' # ');
       return ci > 0 ? `${esc(line.slice(0, ci))}<span class="cmt">${esc(line.slice(ci))}</span>` : esc(line);
     }).join('\n');
-    return `<div class="code term"><div class="code-head"><span>${isConsole ? 'terminal' : esc(lang)}</span><span class="grow"></span><button class="copy-btn" data-copy="${esc(copy.join('\n'))}">copy</button></div><pre><code>${html}</code></pre></div>`;
+    return `<div class="code term"><div class="code-head"><span>${isConsole ? 'terminal' : esc(lang)}</span><span class="grow"></span><button class="copy-btn" data-copy="${esc(copy.join('\n'))}">copiază</button></div><pre><code>${html}</code></pre></div>`;
   }
 
   function flow(text: string) {
@@ -115,8 +115,8 @@ function buildMarked(m: MetaIndex) {
           const { kind, arg } = t as unknown as { kind: string; arg?: string };
           if (kind === 'quiz') return '<div data-quiz-slot></div>';
           const lab = m.labs.get(arg ?? '');
-          if (!lab) return `<div class="alert warn">Lab ${esc(arg)} is not available.</div>`;
-          return `<a class="lab-card-inline" href="${labUrl(lab)}"><span class="lab-icon">${labIcon}</span><span class="grow"><span class="tiny mono" style="color:var(--accent-2)">${esc(lab.id)} · ${esc(MODE_LABEL[lab.mode])} · ${lab.minutes} min · ${lab.nodes} VM${lab.nodes > 1 ? 's' : ''}</span><br/><b>${esc(lab.title)}</b><br/><span class="small muted">${esc(lab.summary)}</span></span><span class="btn sm">Open lab →</span></a>`;
+          if (!lab) return `<div class="alert warn">Laboratorul ${esc(arg)} nu este disponibil.</div>`;
+          return `<a class="lab-card-inline" href="${labUrl(lab)}"><span class="lab-icon">${labIcon}</span><span class="grow"><span class="tiny mono" style="color:var(--accent-2)">${esc(lab.id)} · ${esc(MODE_LABEL[lab.mode])} · ${lab.minutes} min · ${lab.nodes} VM</span><br/><b>${esc(lab.title)}</b><br/><span class="small muted">${esc(lab.summary)}</span></span><span class="btn sm">Deschide laboratorul →</span></a>`;
         },
       },
     ],
@@ -128,7 +128,7 @@ function buildMarked(m: MetaIndex) {
         if (lang === 'annotated') return annotated(t.text);
         if (lang === 'diagnose') return diagnose(t.text);
         if (SHELL.has(lang)) return shellBlock(t.text, lang);
-        return `<div class="code"><div class="code-head"><span>${esc(lang || 'text')}</span><span class="grow"></span><button class="copy-btn" data-copy="${esc(t.text)}">copy</button></div><pre><code>${esc(t.text)}</code></pre></div>`;
+        return `<div class="code"><div class="code-head"><span>${esc(lang || 'text')}</span><span class="grow"></span><button class="copy-btn" data-copy="${esc(t.text)}">copiază</button></div><pre><code>${esc(t.text)}</code></pre></div>`;
       },
       heading(t: Tokens.Heading) {
         const html = this.parser.parseInline(t.tokens);
@@ -198,7 +198,7 @@ export function useMarkdownBehaviour() {
     const copy = t.closest<HTMLElement>('[data-copy]');
     if (copy) {
       e.preventDefault();
-      void navigator.clipboard?.writeText(copy.dataset.copy ?? '').then(() => { copy.textContent = 'copied'; setTimeout(() => { copy.textContent = 'copy'; }, 1200); });
+      void navigator.clipboard?.writeText(copy.dataset.copy ?? '').then(() => { copy.textContent = 'copiat'; setTimeout(() => { copy.textContent = 'copiază'; }, 1200); });
       return;
     }
     const a = t.closest<HTMLAnchorElement>('a[href]');

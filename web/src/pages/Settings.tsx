@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { post, useApi } from '../api.ts';
 import { useMeta } from '../meta.tsx';
-import type { EngineStatus, User } from '../types.ts';
+import type { EngineStatus, LabState, User } from '../types.ts';
 import { useTheme } from '../components/Layout.tsx';
-import { Alert, ErrorBox, Loading, fmtAgo, useTitle, Empty } from '../components/ui.tsx';
+import { Alert, ErrorBox, Loading, STATE_LABEL, fmtAgo, useTitle, Empty } from '../components/ui.tsx';
 import { Icon } from '../components/icons.tsx';
 
 function Row({ label, ok, children }: { label: string; ok: boolean | null; children: React.ReactNode }) {
@@ -24,17 +24,17 @@ function EngineCard() {
   const e = s.data;
   return (
     <div className="card">
-      <div className="card-title">Lab infrastructure <span className="grow" /><button className="btn sm ghost" onClick={() => s.reload()}><Icon name="refresh" /> recheck</button></div>
-      {!e.configured && <Alert kind="warn" icon="server"><b>Not configured.</b> Labs and mock exams are disabled until these are fixed in the server configuration:<ul>{e.problems.map((p) => <li key={p}>{p}</li>)}</ul><div className="small" style={{ marginTop: 6 }}>Follow <Link to="/docs/PROXMOX">Proxmox integration</Link> and <Link to="/docs/RHEL_TEMPLATE">RHEL 10 template preparation</Link>.</div></Alert>}
+      <div className="card-title">Infrastructura de laborator <span className="grow" /><button className="btn sm ghost" onClick={() => s.reload()}><Icon name="refresh" /> verifică din nou</button></div>
+      {!e.configured && <Alert kind="warn" icon="server"><b>Neconfigurată.</b> Laboratoarele și examenele de probă sunt dezactivate până când acestea sunt rezolvate în configurația serverului:<ul>{e.problems.map((p) => <li key={p}>{p}</li>)}</ul><div className="small" style={{ marginTop: 6 }}>Urmează <Link to="/docs/PROXMOX">integrarea Proxmox</Link> și <Link to="/docs/RHEL_TEMPLATE">pregătirea șablonului RHEL 10</Link>.</div></Alert>}
       <div style={{ marginTop: 10 }}>
-        <Row label="Configuration" ok={e.configured}>{e.configured ? 'Complete' : `${e.problems.length} problem(s)`}</Row>
-        <Row label="Proxmox API" ok={e.configured ? e.reachable : null}>{e.reachable ? `Reachable · Proxmox VE ${e.version}` : e.error ?? 'Not checked (not configured)'}</Row>
-        <Row label="Template profiles mapped" ok={e.templates.length > 0}>{e.templates.length ? e.templates.join(', ') : 'none'}</Row>
-        <Row label="Local package repository" ok={e.repoConfigured}>{e.repoConfigured ? 'Configured (labs that install software can run)' : 'Not set: labs that need dnf repositories are disabled'}</Row>
-        <Row label="Serial console" ok={e.consoleEnabled ? true : null}>{e.consoleEnabled ? 'Enabled (boot and emergency-mode labs)' : 'Disabled (optional; needed for boot-recovery labs)'}</Row>
-        <Row label="Concurrent environments" ok={null}>{e.maxInstances} maximum</Row>
+        <Row label="Configurație" ok={e.configured}>{e.configured ? 'Completă' : `Probleme: ${e.problems.length}`}</Row>
+        <Row label="API Proxmox" ok={e.configured ? e.reachable : null}>{e.reachable ? `Accesibil · Proxmox VE ${e.version}` : e.error ?? 'Neverificat (neconfigurat)'}</Row>
+        <Row label="Profiluri de șablon asociate" ok={e.templates.length > 0}>{e.templates.length ? e.templates.join(', ') : 'niciunul'}</Row>
+        <Row label="Depozit local de pachete" ok={e.repoConfigured}>{e.repoConfigured ? 'Configurat (pot rula laboratoarele care instalează software)' : 'Nesetat: laboratoarele care au nevoie de depozite dnf sunt dezactivate'}</Row>
+        <Row label="Consolă serială" ok={e.consoleEnabled ? true : null}>{e.consoleEnabled ? 'Activată (laboratoare de pornire și mod de urgență)' : 'Dezactivată (opțională; necesară pentru laboratoarele de recuperare la pornire)'}</Row>
+        <Row label="Medii simultane" ok={null}>maximum {e.maxInstances}</Row>
       </div>
-      <div className="tiny muted" style={{ marginTop: 10 }}>Credentials stay on the server. The browser only sees this status.</div>
+      <div className="tiny muted" style={{ marginTop: 10 }}>Datele de autentificare rămân pe server. Browserul vede doar această stare.</div>
     </div>
   );
 }
@@ -49,7 +49,7 @@ function AdminCards() {
   const [nu, setNu] = useState({ username: '', displayName: '', password: '', role: 'learner' as 'learner' | 'admin' });
   const [created, setCreated] = useState<string | null>(null);
   const destroy = async (vmid: number) => {
-    if (!confirm(`Destroy VM ${vmid} on Proxmox? This cannot be undone.`)) return;
+    if (!confirm(`Ștergi VM-ul ${vmid} din Proxmox? Operația nu poate fi anulată.`)) return;
     try { await post(`/api/infra/orphans/${vmid}/destroy`); await orphans.reload(); } catch (e) { setErr((e as Error).message); }
   };
   const addUser = async (e: React.FormEvent) => {
@@ -60,52 +60,52 @@ function AdminCards() {
     <>
       <ErrorBox error={err} />
       <div className="card">
-        <div className="card-title">Active environments (all users)</div>
+        <div className="card-title">Medii active (toți utilizatorii)</div>
         {inst.data?.length ? (
-          <table className="table"><thead><tr><th>User</th><th>Lab / exam</th><th>State</th><th>VMs (name:vmid:ip)</th><th>Created</th><th>Expires</th></tr></thead>
-            <tbody>{inst.data.map((i) => <tr key={i.id}><td>{i.username}</td><td className="mono">{i.ref_id}</td><td>{i.state}{i.stage ? <div className="tiny muted">{i.stage}</div> : null}</td><td className="mono tiny">{i.nodes}</td><td>{fmtAgo(i.created_at)}</td><td>{i.expires_at ? new Date(i.expires_at).toLocaleTimeString() : '—'}</td></tr>)}</tbody></table>
-        ) : <Empty>No active environments.</Empty>}
+          <table className="table"><thead><tr><th>Utilizator</th><th>Laborator / examen</th><th>Stare</th><th>VM-uri (nume:vmid:ip)</th><th>Creat</th><th>Expiră</th></tr></thead>
+            <tbody>{inst.data.map((i) => <tr key={i.id}><td>{i.username}</td><td className="mono">{i.ref_id}</td><td>{STATE_LABEL[i.state as LabState] ?? i.state}{i.stage ? <div className="tiny muted">{i.stage}</div> : null}</td><td className="mono tiny">{i.nodes}</td><td>{fmtAgo(i.created_at)}</td><td>{i.expires_at ? new Date(i.expires_at).toLocaleTimeString('ro-RO') : '—'}</td></tr>)}</tbody></table>
+        ) : <Empty>Niciun mediu activ.</Empty>}
       </div>
       <div className="card">
-        <div className="card-title">Orphaned lab VMs <span className="grow" /><button className="btn sm ghost" onClick={() => orphans.reload()}><Icon name="refresh" /> rescan</button></div>
-        <div className="small muted" style={{ marginBottom: 8 }}>VMs tagged by InfraForge inside the configured VMID range that no active environment owns (for example after a crash). Templates are never listed.</div>
+        <div className="card-title">VM-uri de laborator orfane <span className="grow" /><button className="btn sm ghost" onClick={() => orphans.reload()}><Icon name="refresh" /> scanează din nou</button></div>
+        <div className="small muted" style={{ marginBottom: 8 }}>VM-uri etichetate de InfraForge, în intervalul de VMID configurat, care nu aparțin niciunui mediu activ (de exemplu după o cădere). Șabloanele nu sunt listate niciodată.</div>
         {orphans.error ? <ErrorBox error={orphans.error} /> : orphans.data?.length ? (
-          <table className="table"><thead><tr><th>VMID</th><th>Name</th><th>Node</th><th>Status</th><th /></tr></thead>
-            <tbody>{orphans.data.map((o) => <tr key={o.vmid}><td className="mono">{o.vmid}</td><td>{o.name}</td><td>{o.node}</td><td>{o.status}</td><td className="right"><button className="btn sm danger" onClick={() => destroy(o.vmid)}>Destroy</button></td></tr>)}</tbody></table>
-        ) : <Empty>No orphaned VMs.</Empty>}
+          <table className="table"><thead><tr><th>VMID</th><th>Nume</th><th>Nod</th><th>Stare</th><th /></tr></thead>
+            <tbody>{orphans.data.map((o) => <tr key={o.vmid}><td className="mono">{o.vmid}</td><td>{o.name}</td><td>{o.node}</td><td>{o.status}</td><td className="right"><button className="btn sm danger" onClick={() => destroy(o.vmid)}>Șterge</button></td></tr>)}</tbody></table>
+        ) : <Empty>Niciun VM orfan.</Empty>}
       </div>
       <div className="card">
-        <div className="card-title">Add an account</div>
+        <div className="card-title">Adaugă un cont</div>
         <form className="row wrap" style={{ alignItems: 'flex-end', gap: 10 }} onSubmit={addUser}>
-          <label className="field">Username<input value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} required /></label>
-          <label className="field">Display name<input value={nu.displayName} onChange={(e) => setNu({ ...nu, displayName: e.target.value })} /></label>
-          <label className="field">Initial password<input type="password" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} minLength={10} required autoComplete="new-password" /></label>
-          <label className="field">Role<select value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value as 'learner' | 'admin' })}><option value="learner">Learner</option><option value="admin">Administrator</option></select></label>
-          <button className="btn primary">Add account</button>
+          <label className="field">Nume de utilizator<input value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} required /></label>
+          <label className="field">Nume afișat<input value={nu.displayName} onChange={(e) => setNu({ ...nu, displayName: e.target.value })} /></label>
+          <label className="field">Parolă inițială<input type="password" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} minLength={10} required autoComplete="new-password" /></label>
+          <label className="field">Rol<select value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value as 'learner' | 'admin' })}><option value="learner">Cursant</option><option value="admin">Administrator</option></select></label>
+          <button className="btn primary">Adaugă contul</button>
         </form>
-        {created && <div className="small" style={{ color: 'var(--ok)', marginTop: 8 }}>Account {created} created.</div>}
+        {created && <div className="small" style={{ color: 'var(--ok)', marginTop: 8 }}>Contul {created} a fost creat.</div>}
       </div>
     </>
   );
 }
 
 export function SettingsPage() {
-  useTitle('Settings');
+  useTitle('Setări');
   const m = useMeta();
   const [theme, setTheme] = useTheme();
   return (
     <div className="page narrow">
-      <div className="page-head"><div><h1>Settings</h1></div></div>
+      <div className="page-head"><div><h1>Setări</h1></div></div>
       <div className="stack">
         <div className="card">
-          <div className="card-title">Appearance & account</div>
+          <div className="card-title">Aspect și cont</div>
           <div className="row" style={{ gap: 12 }}>
-            <span className="small" style={{ width: 120 }}>Theme</span>
-            <div className="seg"><button className={theme === 'dark' ? 'active' : ''} onClick={() => setTheme('dark')}>Dark</button><button className={theme === 'light' ? 'active' : ''} onClick={() => setTheme('light')}>Light</button></div>
+            <span className="small" style={{ width: 120 }}>Temă</span>
+            <div className="seg"><button className={theme === 'dark' ? 'active' : ''} onClick={() => setTheme('dark')}>Întunecată</button><button className={theme === 'light' ? 'active' : ''} onClick={() => setTheme('light')}>Luminoasă</button></div>
           </div>
           <div className="row" style={{ gap: 12, marginTop: 10 }}>
-            <span className="small" style={{ width: 120 }}>Signed in as</span>
-            <span className="small"><b>{m.user.display_name}</b> ({m.user.username}, {m.user.role})</span>
+            <span className="small" style={{ width: 120 }}>Conectat ca</span>
+            <span className="small"><b>{m.user.display_name}</b> ({m.user.username}, {m.user.role === 'admin' ? 'administrator' : 'cursant'})</span>
           </div>
         </div>
         <EngineCard />

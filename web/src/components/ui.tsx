@@ -4,7 +4,7 @@ import { Icon, type IconName } from './icons.tsx';
 import type { LabMode, LabState, Level } from '../types.ts';
 
 export const Spinner = ({ lg }: { lg?: boolean }) => <span className={`spinner${lg ? ' lg' : ''}`} />;
-export const Loading = ({ label = 'Loading…' }: { label?: string }) => <div className="center"><Spinner /> {label}</div>;
+export const Loading = ({ label = 'Se încarcă…' }: { label?: string }) => <div className="center"><Spinner /> {label}</div>;
 
 export function ErrorBox({ error, title }: { error: string | null | undefined; title?: string }) {
   if (!error) return null;
@@ -57,13 +57,14 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
   return <div className="tabs" role="tablist">{tabs.map((t) => <button key={t.id} role="tab" aria-selected={t.id === value} className={t.id === value ? 'active' : ''} onClick={() => onChange(t.id)}>{t.label}</button>)}</div>;
 }
 
-export const MODE_LABEL: Record<LabMode, string> = { guided: 'Guided', assisted: 'Assisted', independent: 'Independent', troubleshooting: 'Troubleshooting', 'exam-task': 'Exam-style task', command: 'Command lab' };
+export const MODE_LABEL: Record<LabMode, string> = { guided: 'Ghidat', assisted: 'Asistat', independent: 'Independent', troubleshooting: 'Depanare', 'exam-task': 'Sarcină de examen', command: 'Laborator de comandă' };
 const MODE_KIND: Record<LabMode, string> = { guided: 'info', assisted: 'ok', independent: 'accent', troubleshooting: 'bad', 'exam-task': 'violet', command: 'warn' };
 export const ModeBadge = ({ mode }: { mode: LabMode }) => <span className={`badge ${MODE_KIND[mode]}`}>{MODE_LABEL[mode]}</span>;
-export const LevelBadge = ({ level }: { level: Level }) => <span className="badge outline">{level[0].toUpperCase() + level.slice(1)}</span>;
+export const LEVEL_LABEL: Record<Level, string> = { foundation: 'Fundamente', intermediate: 'Intermediar', advanced: 'Avansat' };
+export const LevelBadge = ({ level }: { level: Level }) => <span className="badge outline">{LEVEL_LABEL[level] ?? level}</span>;
 
 const STATE_KIND: Record<LabState, string> = { pending: 'info', provisioning: 'info', preparing: 'info', ready: 'ok', running: 'ok', grading: 'accent', passed: 'ok', failed: 'bad', resetting: 'warn', destroying: 'warn', destroyed: '', error: 'bad' };
-const STATE_LABEL: Record<LabState, string> = { pending: 'Pending', provisioning: 'Provisioning', preparing: 'Preparing', ready: 'Ready', running: 'Running', grading: 'Grading', passed: 'Passed', failed: 'Failed', resetting: 'Resetting', destroying: 'Destroying', destroyed: 'Destroyed', error: 'Error' };
+export const STATE_LABEL: Record<LabState, string> = { pending: 'În așteptare', provisioning: 'Se creează', preparing: 'Se pregătește', ready: 'Pregătit', running: 'În lucru', grading: 'Se evaluează', passed: 'Promovat', failed: 'Nepromovat', resetting: 'Se resetează', destroying: 'Se șterge', destroyed: 'Șters', error: 'Eroare' };
 export const BUSY_STATES: LabState[] = ['pending', 'provisioning', 'preparing', 'grading', 'resetting', 'destroying'];
 export function StateBadge({ state }: { state: LabState }) {
   const busy = BUSY_STATES.includes(state);
@@ -84,13 +85,13 @@ export function fmtClock(ms: number) {
 export function fmtAgo(at: number | null | undefined) {
   if (!at) return '—';
   const d = (Date.now() - at) / 1000;
-  if (d < 60) return 'just now';
-  if (d < 3600) return `${Math.floor(d / 60)} min ago`;
-  if (d < 86400) return `${Math.floor(d / 3600)} h ago`;
-  if (d < 86400 * 7) return `${Math.floor(d / 86400)} d ago`;
-  return new Date(at).toLocaleDateString();
+  if (d < 60) return 'chiar acum';
+  if (d < 3600) return `acum ${Math.floor(d / 60)} min`;
+  if (d < 86400) return `acum ${Math.floor(d / 3600)} h`;
+  if (d < 86400 * 7) { const n = Math.floor(d / 86400); return n === 1 ? 'ieri' : `acum ${n} zile`; }
+  return new Date(at).toLocaleDateString('ro-RO');
 }
-export const fmtDate = (at: number | null | undefined) => (at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+export const fmtDate = (at: number | null | undefined) => (at ? new Date(at).toLocaleString('ro-RO', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 export const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v)}%`);
 
 export function useTitle(title: string) {

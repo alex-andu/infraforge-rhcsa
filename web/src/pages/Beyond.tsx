@@ -4,21 +4,21 @@ import { Empty, useTitle } from '../components/ui.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 
 export function BeyondPage() {
-  useTitle('Beyond RHCSA');
+  useTitle('Dincolo de RHCSA');
   const m = useMeta();
   const lessons = [...m.lessons.values()].filter((l) => l.beyond);
   const commands = m.meta.commands.filter((c) => c.beyond);
   return (
     <div className="page narrow">
-      <div className="page-head"><div><h1>Beyond RHCSA</h1><p>Material that a working administrator needs but the EX200 objectives do not require. It is marked in lessons with a violet <span className="badge violet">Beyond RHCSA</span> callout and never counts towards exam readiness.</p></div></div>
-      <h2>Lessons</h2>
-      {lessons.length === 0 ? <Empty>No dedicated beyond-RHCSA lessons yet. Look for the violet callouts inside regular lessons.</Empty> : (
+      <div className="page-head"><div><h1>Dincolo de RHCSA</h1><p>Materiale de care un administrator are nevoie în practică, dar pe care obiectivele EX200 nu le cer. În lecții sunt marcate cu o casetă violet <span className="badge violet">Beyond RHCSA</span> și nu contează niciodată la pregătirea pentru examen.</p></div></div>
+      <h2>Lecții</h2>
+      {lessons.length === 0 ? <Empty>Încă nu există lecții dedicate. Caută casetele violet din lecțiile obișnuite.</Empty> : (
         <div className="card flush">{lessons.map((l) => l.planned
-          ? <div key={l.id} className="list-item" style={{ opacity: 0.6 }}><span className="grow">{l.title}</span><span className="badge outline">planned</span></div>
+          ? <div key={l.id} className="list-item" style={{ opacity: 0.6 }}><span className="grow">{l.title}</span><span className="badge outline">planificată</span></div>
           : <Link key={l.id} to={`/learn/${l.id}`} className="list-item"><span className="grow"><b>{l.title}</b><br /><span className="small muted">{l.summary}</span></span></Link>)}</div>
       )}
-      <h2 className="mt">Commands</h2>
-      {commands.length === 0 ? <Empty>None yet.</Empty> : (
+      <h2 className="mt">Comenzi</h2>
+      {commands.length === 0 ? <Empty>Niciuna încă.</Empty> : (
         <div className="grid auto">{commands.map((c) => <Link key={c.id} to={`/commands/${c.id}`} className="card" style={{ color: 'inherit', textDecoration: 'none' }}><b className="mono">{c.name}</b><div className="small muted"><Markdown source={c.purpose} inline /></div></Link>)}</div>
       )}
     </div>

@@ -47,7 +47,13 @@ RHEL 10 template; until both are configured, the app says exactly what is missin
 | [SECURITY](docs/SECURITY.md) | secrets, isolation, least privilege |
 | [BACKUP](docs/BACKUP.md) | backup, restore and upgrades |
 
-The same guides are readable inside the app under **Documentation & Lab Setup**.
+The same guides are readable inside the app under **Documentație și configurare**.
+
+## Language
+
+The interface (menus, buttons, status and error messages) is in Romanian. Technical content stays in English:
+lessons, quizzes, commands, labs, exams, check labels, objective text and these docs, so terminology matches RHEL
+man pages and the EX200 objectives.
 
 ## Development
 

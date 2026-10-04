@@ -9,7 +9,7 @@ import type { DB } from './db.ts';
 import { tx } from './db.ts';
 import type { Content } from './content/loader.ts';
 import type { LoadedConfig } from './config.ts';
-import { LabEngine, LabError, examEnvironment, labEnvironment, type InstanceRow } from './lab/engine.ts';
+import { LabEngine, LabError, STATE_RO, examEnvironment, labEnvironment, type InstanceRow } from './lab/engine.ts';
 import { SESSION_COOKIE, createUser, login, logout, sessionUser, userCount, type User } from './auth.ts';
 import { questionView, gradeQuestion, commandView, labView, labSummary, examView, normCommand } from './views.ts';
 import { buildIndex, search } from './search.ts';
@@ -37,11 +37,11 @@ export async function buildApp(deps: AppDeps) {
   app.addHook('onRequest', async (req, reply) => {
     if (req.method === 'GET' || req.method === 'HEAD' || !req.url.startsWith('/api/')) return;
     const origin = req.headers.origin;
-    if (origin && new URL(origin).host !== req.headers.host) return reply.code(403).send({ error: 'Cross-origin request refused.' });
+    if (origin && new URL(origin).host !== req.headers.host) return reply.code(403).send({ error: 'Cerere din altă origine refuzată.' });
   });
 
   const needUser = (req: FastifyRequest, reply: FastifyReply): User | null => {
-    if (!req.user) { void reply.code(401).send({ error: 'Not signed in.' }); return null; }
+    if (!req.user) { void reply.code(401).send({ error: 'Nu ești autentificat.' }); return null; }
     return req.user;
   };
   const fail = (reply: FastifyReply, e: unknown) => {
@@ -56,7 +56,7 @@ export async function buildApp(deps: AppDeps) {
   // ------------------------------------------------------------- auth
   app.get('/api/auth/state', async (req) => ({ setupRequired: userCount(db) === 0, user: req.user }));
   app.post<{ Body: { username: string; displayName?: string; password: string } }>('/api/auth/setup', async (req, reply) => {
-    if (userCount(db) > 0) return reply.code(409).send({ error: 'Setup is already complete.' });
+    if (userCount(db) > 0) return reply.code(409).send({ error: 'Configurarea inițială este deja făcută.' });
     try {
       createUser(db, String(req.body?.username ?? ''), String(req.body?.displayName ?? ''), String(req.body?.password ?? ''), 'admin');
       const s = login(db, req.body.username, req.body.password, cfg.config.server.session_ttl_hours)!;
@@ -69,13 +69,13 @@ export async function buildApp(deps: AppDeps) {
   app.post<{ Body: { username: string; password: string } }>('/api/auth/login', async (req, reply) => {
     const key = `${req.ip}|${String(req.body?.username ?? '').toLowerCase()}`;
     const f = failures.get(key);
-    if (f && f.until > Date.now()) return reply.code(429).send({ error: 'Too many failed sign-ins. Try again in a few minutes.' });
+    if (f && f.until > Date.now()) return reply.code(429).send({ error: 'Prea multe autentificări eșuate. Încearcă din nou peste câteva minute.' });
     const s = login(db, String(req.body?.username ?? ''), String(req.body?.password ?? ''), cfg.config.server.session_ttl_hours);
     if (!s) {
       const n = (f && f.until > Date.now() - 15 * 60000 ? f.n : 0) + 1;
       failures.set(key, { n, until: n >= 5 ? Date.now() + 5 * 60000 : Date.now() });
       if (failures.size > 10000) failures.clear();
-      return reply.code(401).send({ error: 'Wrong username or password.' });
+      return reply.code(401).send({ error: 'Nume de utilizator sau parolă greșite.' });
     }
     failures.delete(key);
     setCookie(reply, s.sid);
@@ -84,14 +84,14 @@ export async function buildApp(deps: AppDeps) {
   app.post('/api/auth/logout', async (req, reply) => { logout(db, req.cookies[SESSION_COOKIE]); reply.clearCookie(SESSION_COOKIE, { path: '/' }); return { ok: true }; });
   app.post<{ Body: { username: string; displayName?: string; password: string; role?: 'admin' | 'learner' } }>('/api/users', async (req, reply) => {
     const u = needUser(req, reply); if (!u) return;
-    if (u.role !== 'admin') return reply.code(403).send({ error: 'Only an administrator can add accounts.' });
+    if (u.role !== 'admin') return reply.code(403).send({ error: 'Doar un administrator poate adăuga conturi.' });
     try { return { user: createUser(db, String(req.body.username), String(req.body.displayName ?? ''), String(req.body.password), req.body.role === 'admin' ? 'admin' : 'learner') }; } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
   });
 
   // ------------------------------------------------------------- content (requires sign-in)
   app.addHook('preHandler', async (req, reply) => {
     if (!req.url.startsWith('/api/') || req.url.startsWith('/api/auth/') || req.url === '/api/health') return;
-    if (!req.user) return reply.code(401).send({ error: 'Not signed in.' });
+    if (!req.user) return reply.code(401).send({ error: 'Nu ești autentificat.' });
   });
   app.get('/api/health', async () => ({ ok: true }));
 
@@ -118,14 +118,14 @@ export async function buildApp(deps: AppDeps) {
 
   app.get<{ Params: { id: string } }>('/api/lessons/:id', async (req, reply) => {
     const l = content.lessons.get(req.params.id);
-    if (!l) return reply.code(404).send({ error: 'No such lesson.' });
+    if (!l) return reply.code(404).send({ error: 'Lecția nu există.' });
     const progress = db.prepare('SELECT status, position FROM lesson_progress WHERE user_id = ? AND lesson_id = ?').get(req.user!.id, l.meta.id);
     const answered = db.prepare(`SELECT item_id, correct, MAX(created_at) AS at FROM answers WHERE user_id = ? AND source = 'quiz' AND ref = ? GROUP BY item_id`).all(req.user!.id, l.meta.id);
     return { meta: l.meta, body: l.body, quiz: (content.quizzes.get(l.meta.id) ?? []).map(questionView), progress: progress ?? null, answered };
   });
   app.post<{ Params: { id: string }; Body: { status?: 'started' | 'completed'; position?: string } }>('/api/lessons/:id/progress', async (req, reply) => {
     const l = content.lessons.get(req.params.id);
-    if (!l) return reply.code(404).send({ error: 'No such lesson.' });
+    if (!l) return reply.code(404).send({ error: 'Lecția nu există.' });
     const u = req.user!;
     const cur = db.prepare('SELECT status FROM lesson_progress WHERE user_id = ? AND lesson_id = ?').get(u.id, l.meta.id) as { status: string } | undefined;
     const status = req.body?.status === 'completed' || cur?.status === 'completed' ? 'completed' : 'started';
@@ -138,7 +138,7 @@ export async function buildApp(deps: AppDeps) {
   });
   app.post<{ Params: { id: string }; Body: { response: unknown } }>('/api/quiz/:id/answer', async (req, reply) => {
     const q = content.questions.get(req.params.id);
-    if (!q) return reply.code(404).send({ error: 'No such question.' });
+    if (!q) return reply.code(404).send({ error: 'Întrebarea nu există.' });
     const g = gradeQuestion(q, req.body?.response);
     db.prepare('INSERT INTO answers (user_id, source, item_id, ref, correct, response, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(req.user!.id, 'quiz', q.id, q.lesson, g.correct ? 1 : 0, JSON.stringify(req.body?.response ?? null).slice(0, 2000), Date.now());
     return g;
@@ -146,7 +146,7 @@ export async function buildApp(deps: AppDeps) {
 
   app.get<{ Params: { id: string } }>('/api/commands/:id', async (req, reply) => {
     const c = content.commands.get(req.params.id);
-    if (!c) return reply.code(404).send({ error: 'No such command.' });
+    if (!c) return reply.code(404).send({ error: 'Comanda nu există.' });
     const drills = db.prepare(`SELECT item_id, SUM(correct) AS correct, COUNT(*) AS total FROM answers WHERE user_id = ? AND source = 'drill' AND ref = ? GROUP BY item_id`).all(req.user!.id, c.id);
     const lessons = [...content.lessons.values()].filter((l) => l.meta.commands.includes(c.id)).map((l) => ({ id: l.meta.id, title: l.meta.title }));
     const labs = [...content.labs.values()].filter((l) => l.commands.includes(c.id)).map(labSummary);
@@ -155,7 +155,7 @@ export async function buildApp(deps: AppDeps) {
   app.post<{ Params: { id: string; drill: string }; Body: { text: string } }>('/api/commands/:id/drills/:drill', async (req, reply) => {
     const c = content.commands.get(req.params.id);
     const d = c?.drills.find((x) => x.id === req.params.drill);
-    if (!c || !d) return reply.code(404).send({ error: 'No such drill.' });
+    if (!c || !d) return reply.code(404).send({ error: 'Exercițiul nu există.' });
     const text = normCommand(String(req.body?.text ?? ''));
     const correct = d.answers.some((a) => new RegExp(`^(?:${a})$`).test(text));
     db.prepare('INSERT INTO answers (user_id, source, item_id, ref, correct, response, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(req.user!.id, 'drill', d.id, c.id, correct ? 1 : 0, JSON.stringify(text).slice(0, 1000), Date.now());
@@ -169,20 +169,20 @@ export async function buildApp(deps: AppDeps) {
 
   app.get<{ Params: { id: string } }>('/api/labs/:id', async (req, reply) => {
     const lab = content.labs.get(req.params.id);
-    if (!lab) return reply.code(404).send({ error: 'No such lab.' });
+    if (!lab) return reply.code(404).send({ error: 'Laboratorul nu există.' });
     const u = req.user!;
     const attempts = db.prepare('SELECT id, started_at, finished_at, duration_s, hints_used, resets, score, passed, reboot_tested, persistence_ok FROM lab_attempts WHERE user_id = ? AND ref_id = ? AND score IS NOT NULL ORDER BY id DESC LIMIT 20').all(u.id, lab.id);
     return { lab: labView(lab, content), blockers: engine.blockers(labEnvironment(lab)), attempts, solutionAvailable: attempts.length > 0 };
   });
   app.get<{ Params: { id: string } }>('/api/labs/:id/solution', async (req, reply) => {
     const lab = content.labs.get(req.params.id);
-    if (!lab) return reply.code(404).send({ error: 'No such lab.' });
-    if (!gradedAttempt(req.user!.id, lab.id)) return reply.code(403).send({ error: 'The solution unlocks after you have checked the lab at least once.' });
+    if (!lab) return reply.code(404).send({ error: 'Laboratorul nu există.' });
+    if (!gradedAttempt(req.user!.id, lab.id)) return reply.code(403).send({ error: 'Soluția se deblochează după ce ai verificat laboratorul cel puțin o dată.' });
     return { solution: lab.solution, diagnosis: lab.diagnosis ?? null };
   });
   app.get<{ Params: { id: string } }>('/api/exams/:id', async (req, reply) => {
     const ex = content.exams.get(req.params.id);
-    if (!ex) return reply.code(404).send({ error: 'No such exam.' });
+    if (!ex) return reply.code(404).send({ error: 'Examenul nu există.' });
     return { exam: { ...examView(ex, content), tasks: ex.tasks.map((t) => ({ id: t.id, title: t.title, points: t.points, objectives: t.objectives })) }, blockers: engine.blockers(examEnvironment(ex)) };
   });
 
@@ -190,12 +190,12 @@ export async function buildApp(deps: AppDeps) {
   app.get('/api/engine/status', async () => engine.status());
   const ownInstance = (req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply): InstanceRow | null => {
     const inst = engine.instance(req.params.id);
-    if (!inst || inst.user_id !== req.user!.id) { void reply.code(404).send({ error: 'No such lab environment.' }); return null; }
+    if (!inst || inst.user_id !== req.user!.id) { void reply.code(404).send({ error: 'Mediul de laborator nu există.' }); return null; }
     return inst;
   };
   app.post<{ Params: { id: string } }>('/api/labs/:id/start', async (req, reply) => {
     const lab = content.labs.get(req.params.id);
-    if (!lab) return reply.code(404).send({ error: 'No such lab.' });
+    if (!lab) return reply.code(404).send({ error: 'Laboratorul nu există.' });
     try {
       const id = await engine.createLab(req.user!.id, labEnvironment(lab));
       touch(req.user!.id, 'lab', lab.id, `${lab.id} — ${lab.title}`, lab.mode === 'troubleshooting' ? `/troubleshooting/${lab.id}` : `/labs/${lab.id}`);
@@ -204,7 +204,7 @@ export async function buildApp(deps: AppDeps) {
   });
   app.post<{ Params: { id: string } }>('/api/exams/:id/start', async (req, reply) => {
     const ex = content.exams.get(req.params.id);
-    if (!ex) return reply.code(404).send({ error: 'No such exam.' });
+    if (!ex) return reply.code(404).send({ error: 'Examenul nu există.' });
     try { const id = await engine.createLab(req.user!.id, examEnvironment(ex)); return { instance: id }; } catch (e) { return fail(reply, e); }
   });
   app.get('/api/instances/active', async (req) => {
@@ -260,9 +260,9 @@ export async function buildApp(deps: AppDeps) {
   app.post<{ Params: { id: string } }>('/api/instances/:id/diagnosis', async (req, reply) => {
     const inst = ownInstance(req, reply); if (!inst) return;
     const lab = inst.kind === 'lab' ? content.labs.get(inst.ref_id) : undefined;
-    if (!lab?.diagnosis) return reply.code(404).send({ error: 'This lab has no diagnostic guide.' });
+    if (!lab?.diagnosis) return reply.code(404).send({ error: 'Acest laborator nu are un ghid de diagnosticare.' });
     const shown = (db.prepare(`SELECT COUNT(*) AS n FROM hints_revealed WHERE instance_id = ? AND task_id = '__diagnosis'`).get(inst.id) as { n: number }).n;
-    if (shown >= 2) return reply.code(409).send({ error: 'Root cause, fix and verification unlock after you check the lab.' });
+    if (shown >= 2) return reply.code(409).send({ error: 'Cauza, remedierea și verificarea se deblochează după ce verifici laboratorul.' });
     tx(db, () => {
       db.prepare(`INSERT INTO hints_revealed (instance_id, task_id, level, created_at) VALUES (?, '__diagnosis', ?, ?)`).run(inst.id, shown + 1, Date.now());
       db.prepare('UPDATE lab_instances SET hints_used = hints_used + 1 WHERE id = ?').run(inst.id);
@@ -272,7 +272,7 @@ export async function buildApp(deps: AppDeps) {
   app.post<{ Params: { id: string }; Body: { taskId: string; mark: string } }>('/api/instances/:id/marks', async (req, reply) => {
     const inst = ownInstance(req, reply); if (!inst) return;
     const mark = String(req.body?.mark);
-    if (!['untouched', 'in-progress', 'review', 'completed'].includes(mark)) return reply.code(400).send({ error: 'invalid mark' });
+    if (!['untouched', 'in-progress', 'review', 'completed'].includes(mark)) return reply.code(400).send({ error: 'marcaj invalid' });
     db.prepare('INSERT OR REPLACE INTO task_marks (instance_id, task_id, mark) VALUES (?, ?, ?)').run(inst.id, String(req.body.taskId), mark);
     return { ok: true };
   });
@@ -291,7 +291,7 @@ export async function buildApp(deps: AppDeps) {
   });
   app.get<{ Params: { id: string } }>('/api/attempts/:id', async (req, reply) => {
     const row = db.prepare('SELECT * FROM lab_attempts WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user!.id) as { report: string | null } | undefined;
-    if (!row) return reply.code(404).send({ error: 'No such attempt.' });
+    if (!row) return reply.code(404).send({ error: 'Încercarea nu există.' });
     return { ...row, report: row.report ? JSON.parse(row.report) as GradeReport : null };
   });
 
@@ -313,7 +313,7 @@ export async function buildApp(deps: AppDeps) {
     const answers = db.prepare(`SELECT COUNT(*) AS n, SUM(correct) AS c FROM answers WHERE user_id = ? AND source = 'quiz'`).get(u.id) as { n: number; c: number | null };
     const redo = [...new Map(ev.attempts.filter((a) => a.kind === 'lab').sort((a, b) => a.finishedAt - b.finishedAt).map((a) => [a.refId, a])).values()]
       .filter((a) => !a.passed || a.persistenceOk === false || a.hints >= 3)
-      .map((a) => ({ refId: a.refId, score: a.score, reason: !a.passed ? `last score ${Math.round(a.score)}%` : a.persistenceOk === false ? 'failed the persistence check' : `${a.hints} hints used` }));
+      .map((a) => ({ refId: a.refId, score: a.score, reason: !a.passed ? `ultimul scor ${Math.round(a.score)}%` : a.persistenceOk === false ? 'a picat verificarea persistenței' : `${a.hints} indicii folosite` }));
     return {
       readiness,
       skills: Object.fromEntries(skills),
@@ -338,21 +338,21 @@ export async function buildApp(deps: AppDeps) {
   app.get('/api/docs', async () => docList().map(({ id, title }) => ({ id, title })));
   app.get<{ Params: { id: string } }>('/api/docs/:id', async (req, reply) => {
     const d = docList().find((x) => x.id === req.params.id);
-    if (!d) return reply.code(404).send({ error: 'No such document.' });
+    if (!d) return reply.code(404).send({ error: 'Documentul nu există.' });
     return d;
   });
 
   // ------------------------------------------------------------- infrastructure (admin)
   app.get('/api/infra/orphans', async (req, reply) => {
-    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'Administrators only.' });
+    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'Doar pentru administratori.' });
     try { return await engine.orphans(); } catch (e) { return fail(reply, e); }
   });
   app.post<{ Params: { vmid: string } }>('/api/infra/orphans/:vmid/destroy', async (req, reply) => {
-    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'Administrators only.' });
+    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'Doar pentru administratori.' });
     try { await engine.destroyOrphan(Number(req.params.vmid)); return { ok: true }; } catch (e) { return fail(reply, e); }
   });
   app.get('/api/infra/instances', async (req, reply) => {
-    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'Administrators only.' });
+    if (req.user!.role !== 'admin') return reply.code(403).send({ error: 'Doar pentru administratori.' });
     return db.prepare(`SELECT i.id, i.kind, i.ref_id, i.state, i.stage, i.created_at, i.expires_at, u.username, (SELECT GROUP_CONCAT(name || ':' || COALESCE(vmid,'-') || ':' || COALESCE(ip,'-'), ' ') FROM lab_nodes WHERE instance_id = i.id) AS nodes FROM lab_instances i JOIN users u ON u.id = i.user_id WHERE i.state != 'destroyed' ORDER BY i.created_at DESC`).all();
   });
 
@@ -360,16 +360,16 @@ export async function buildApp(deps: AppDeps) {
   app.get<{ Params: { id: string; node: string }; Querystring: { mode?: string; cols?: string; rows?: string } }>('/ws/terminal/:id/:node', { websocket: true }, (socket, req) => {
     const origin = req.headers.origin;
     const deny = (msg: string) => { socket.send(JSON.stringify({ t: 'x', d: msg })); socket.close(); };
-    if (origin && new URL(origin).host !== req.headers.host) return deny('Cross-origin terminal request refused.');
+    if (origin && new URL(origin).host !== req.headers.host) return deny('Cerere de terminal din altă origine refuzată.');
     const user = sessionUser(db, req.cookies[SESSION_COOKIE]);
-    if (!user) return deny('Not signed in.');
+    if (!user) return deny('Nu ești autentificat.');
     const inst = engine.instance(req.params.id);
-    if (!inst || inst.user_id !== user.id) return deny('No such lab environment.');
-    if (!['ready', 'running', 'passed', 'failed', 'grading'].includes(inst.state) && req.query.mode !== 'console') return deny(`The environment is ${inst.state}; the terminal opens when it is ready.`);
+    if (!inst || inst.user_id !== user.id) return deny('Mediul de laborator nu există.');
+    if (!['ready', 'running', 'passed', 'failed', 'grading'].includes(inst.state) && req.query.mode !== 'console') return deny(`Mediul este în starea „${STATE_RO[inst.state]}”; terminalul se deschide când este gata.`);
     const env = engine.environmentFor(inst);
     const def = env.topology.nodes.find((n) => n.name === req.params.node);
     const node = engine.nodes(inst.id).find((n) => n.name === req.params.node);
-    if (!def || !node || !def.terminal || !node.ip) return deny('No terminal on that node.');
+    if (!def || !node || !def.terminal || !node.ip) return deny('Acest nod nu are terminal.');
     const cols = Math.max(20, Math.min(500, Number(req.query.cols) || 120));
     const rows = Math.max(5, Math.min(300, Number(req.query.rows) || 32));
     if (req.query.mode === 'console') void attachConsole(socket, engine, inst.id, node, cols, rows);
@@ -381,7 +381,7 @@ export async function buildApp(deps: AppDeps) {
   if (fs.existsSync(path.join(webDir, 'index.html'))) {
     await app.register(staticFiles, { root: webDir, wildcard: false });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/ws/')) return reply.code(404).send({ error: 'Not found' });
+      if (req.url.startsWith('/api/') || req.url.startsWith('/ws/')) return reply.code(404).send({ error: 'Nu a fost găsit' });
       return reply.type('text/html').sendFile('index.html');
     });
   }

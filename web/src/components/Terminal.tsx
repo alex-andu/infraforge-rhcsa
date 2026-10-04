@@ -11,7 +11,7 @@ export function Terminal({ instanceId, node, mode, active, reconnectKey }: { ins
   const term = useRef<XTerm | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const ws = useRef<WebSocket | null>(null);
-  const [status, setStatus] = useState<Status>({ kind: 'connecting', text: 'Connecting…' });
+  const [status, setStatus] = useState<Status>({ kind: 'connecting', text: 'Se conectează…' });
   const [nonce, setNonce] = useState(0);
 
   // One xterm per component instance.
@@ -38,18 +38,18 @@ export function Terminal({ instanceId, node, mode, active, reconnectKey }: { ins
     try { fit.current?.fit(); } catch { /* not visible yet */ }
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${location.host}/ws/terminal/${encodeURIComponent(instanceId)}/${encodeURIComponent(node)}?cols=${t.cols}&rows=${t.rows}${mode === 'console' ? '&mode=console' : ''}`;
-    setStatus({ kind: 'connecting', text: 'Connecting…' });
+    setStatus({ kind: 'connecting', text: 'Se conectează…' });
     const sock = new WebSocket(url);
     ws.current = sock;
     sock.onmessage = (ev) => {
       let m: { t: string; d: string };
       try { m = JSON.parse(String(ev.data)); } catch { return; }
       if (m.t === 'o') t.write(m.d);
-      else if (m.t === 's') { setStatus(m.d === 'connected' ? { kind: 'connected', text: mode === 'console' ? 'serial console' : 'ssh · root' } : { kind: 'connecting', text: m.d }); if (m.d === 'connected') t.focus(); }
+      else if (m.t === 's') { setStatus(m.d === 'connected' ? { kind: 'connected', text: mode === 'console' ? 'consolă serială' : 'ssh · root' } : { kind: 'connecting', text: m.d }); if (m.d === 'connected') t.focus(); }
       else if (m.t === 'x') setStatus({ kind: 'closed', text: m.d });
     };
-    sock.onclose = () => setStatus((s) => (s.kind === 'closed' ? s : { kind: 'closed', text: 'Disconnected.' }));
-    sock.onerror = () => setStatus({ kind: 'closed', text: 'The terminal connection failed.' });
+    sock.onclose = () => setStatus((s) => (s.kind === 'closed' ? s : { kind: 'closed', text: 'Deconectat.' }));
+    sock.onerror = () => setStatus({ kind: 'closed', text: 'Conexiunea terminalului a eșuat.' });
     return () => { sock.onclose = null; sock.close(); if (ws.current === sock) ws.current = null; };
   }, [instanceId, node, mode, nonce, reconnectKey]);
 
@@ -63,7 +63,7 @@ export function Terminal({ instanceId, node, mode, active, reconnectKey }: { ins
         <div className="term-overlay">
           <div className="box">
             <div style={{ marginBottom: 12 }}>{status.text}</div>
-            <button className="btn primary" onClick={() => { term.current?.reset(); setNonce((n) => n + 1); }}>Reconnect</button>
+            <button className="btn primary" onClick={() => { term.current?.reset(); setNonce((n) => n + 1); }}>Reconectează</button>
           </div>
         </div>
       )}

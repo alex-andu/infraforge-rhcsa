@@ -15,7 +15,7 @@ export function LessonPage() {
   const [active, setActive] = useState<string>('');
   const [completed, setCompleted] = useState(false);
   const lastSent = useRef<{ at: number; pos: string }>({ at: 0, pos: '' });
-  useTitle(r.data?.meta.title ?? 'Lesson');
+  useTitle(r.data?.meta.title ?? 'Lecție');
 
   const sections = useMemo(() => {
     if (!r.data) return { intro: '', parts: [] as { title: string; slug: string; body: string }[] };
@@ -63,19 +63,19 @@ export function LessonPage() {
   return (
     <div className="page">
       <div className="lesson">
-        <nav className="toc" aria-label="Lesson sections">
-          <div className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '0.07em', fontWeight: 600, margin: '0 0 8px 10px' }}>In this lesson</div>
+        <nav className="toc" aria-label="Secțiunile lecției">
+          <div className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '0.07em', fontWeight: 600, margin: '0 0 8px 10px' }}>În această lecție</div>
           {sections.parts.map((s) => <a key={s.slug} href={`#${s.slug}`} className={active === s.slug ? 'active' : ''} onClick={(e) => { e.preventDefault(); document.getElementById(s.slug)?.scrollIntoView({ behavior: 'smooth' }); history.replaceState(null, '', `#${s.slug}`); }}>{s.title}</a>)}
         </nav>
         <article className="lesson-body">
-          <div className="crumbs"><Link to="/learn">Learn</Link> › {mod ? <Link to={`/learn#${mod.id}`}>Module {mod.number}: {mod.title}</Link> : meta.module}</div>
+          <div className="crumbs"><Link to="/learn">Învățare</Link> › {mod ? <Link to={`/learn#${mod.id}`}>Modulul {mod.number}: {mod.title}</Link> : meta.module}</div>
           <h1 style={{ fontSize: 30 }}>{meta.title}</h1>
           <p className="muted" style={{ fontSize: 15.5 }}>{meta.summary}</p>
           <div className="lesson-meta">
             <LevelBadge level={meta.level} />
             <span className="badge outline"><Icon name="clock" width={12} /> {meta.minutes} min</span>
-            {meta.beyond && <span className="badge violet">Beyond RHCSA</span>}
-            {completed && <span className="badge ok"><Icon name="check" width={12} /> completed</span>}
+            {meta.beyond && <span className="badge violet">Dincolo de RHCSA</span>}
+            {completed && <span className="badge ok"><Icon name="check" width={12} /> terminată</span>}
             {meta.objectives.map((o) => <Link key={o} to={`/objectives#${o}`} className="badge accent mono" title={m.objectives.get(o)?.text} style={{ textDecoration: 'none' }}>{o}</Link>)}
           </div>
           {sections.intro.trim() && <Markdown source={sections.intro} />}
@@ -86,7 +86,7 @@ export function LessonPage() {
               {s.title === 'Quiz' && <Quiz questions={quiz} answered={answered} />}
               {s.title === 'Lab' && meta.labs.length > 0 && !/^::lab\[/m.test(s.body) && (
                 <div className="stack" style={{ gap: 8, marginBottom: '1.2em' }}>
-                  {meta.labs.map((lid) => { const lab = m.labs.get(lid); return lab ? <Link key={lid} to={labUrl(lab)} className="lab-card-inline"><span className="grow"><span className="mono tiny">{lab.id}</span> <ModeBadge mode={lab.mode} /><br /><b>{lab.title}</b></span><span className="btn sm">Open lab →</span></Link> : null; })}
+                  {meta.labs.map((lid) => { const lab = m.labs.get(lid); return lab ? <Link key={lid} to={labUrl(lab)} className="lab-card-inline"><span className="grow"><span className="mono tiny">{lab.id}</span> <ModeBadge mode={lab.mode} /><br /><b>{lab.title}</b></span><span className="btn sm">Deschide laboratorul →</span></Link> : null; })}
                 </div>
               )}
             </section>
@@ -95,15 +95,15 @@ export function LessonPage() {
           <div className="card mt">
             <div className="row wrap" style={{ gap: 14 }}>
               <div className="grow">
-                <b>{completed ? 'Lesson completed' : 'Finished reading?'}</b>
-                <div className="small muted">{completed ? 'It counts towards theory mastery for its skills and objectives. Practise it in the labs.' : 'Mark the lesson complete. Mastery still needs the quiz and the labs.'}</div>
+                <b>{completed ? 'Lecție terminată' : 'Ai terminat de citit?'}</b>
+                <div className="small muted">{completed ? 'Contează la partea de teorie pentru competențele și obiectivele ei. Exersează în laboratoare.' : 'Marchează lecția ca terminată. Pentru stăpânire ai nevoie în continuare de test și de laboratoare.'}</div>
               </div>
-              {!completed && <button className="btn primary" onClick={complete}><Icon name="check" /> Mark complete</button>}
+              {!completed && <button className="btn primary" onClick={complete}><Icon name="check" /> Marchează ca terminată</button>}
             </div>
-            {meta.commands.length > 0 && (<><div className="sep" /><div className="small muted" style={{ marginBottom: 6 }}>Commands in this lesson</div><div className="chip-list">{meta.commands.map((c) => <Link key={c} to={`/commands/${c}`} className="cmd-link">{m.commands.get(c)?.name ?? c}</Link>)}</div></>)}
-            {meta.related.length > 0 && (<><div className="sep" /><div className="small muted" style={{ marginBottom: 6 }}>Related lessons</div><div className="chip-list">{meta.related.map((l) => <Link key={l} to={`/learn/${l}`} className="badge outline" style={{ textDecoration: 'none' }}>{m.lessons.get(l)?.title ?? l}</Link>)}</div></>)}
+            {meta.commands.length > 0 && (<><div className="sep" /><div className="small muted" style={{ marginBottom: 6 }}>Comenzi din această lecție</div><div className="chip-list">{meta.commands.map((c) => <Link key={c} to={`/commands/${c}`} className="cmd-link">{m.commands.get(c)?.name ?? c}</Link>)}</div></>)}
+            {meta.related.length > 0 && (<><div className="sep" /><div className="small muted" style={{ marginBottom: 6 }}>Lecții înrudite</div><div className="chip-list">{meta.related.map((l) => <Link key={l} to={`/learn/${l}`} className="badge outline" style={{ textDecoration: 'none' }}>{m.lessons.get(l)?.title ?? l}</Link>)}</div></>)}
             <div className="sep" />
-            <div className="small muted" style={{ marginBottom: 4 }}>Sources</div>
+            <div className="small muted" style={{ marginBottom: 4 }}>Surse</div>
             <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{meta.sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ul>
           </div>
 

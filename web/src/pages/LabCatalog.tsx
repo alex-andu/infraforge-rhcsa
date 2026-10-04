@@ -10,7 +10,7 @@ const MODES: LabMode[] = ['guided', 'assisted', 'independent', 'exam-task', 'com
 
 export function LabCatalog({ kind }: { kind: 'labs' | 'troubleshooting' }) {
   const m = useMeta();
-  useTitle(kind === 'labs' ? 'Labs' : 'Troubleshooting');
+  useTitle(kind === 'labs' ? 'Laboratoare' : 'Depanare');
   const [mode, setMode] = useState<LabMode | 'all'>('all');
   const [domain, setDomain] = useState('all');
   const [q, setQ] = useState('');
@@ -32,40 +32,40 @@ export function LabCatalog({ kind }: { kind: 'labs' | 'troubleshooting' }) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>{kind === 'labs' ? 'Labs' : 'Troubleshooting'}</h1>
+          <h1>{kind === 'labs' ? 'Laboratoare' : 'Depanare'}</h1>
           <p>{kind === 'labs'
-            ? 'Real RHEL 10 virtual machines. Every lab is graded on the final state of the systems, never on the commands you typed, and many are re-checked after a reboot.'
-            : 'Broken systems with a realistic symptom. Find the cause with evidence, fix it the supported way, and prove the fix survives a reboot. Disabling SELinux or the firewall is never the answer.'}</p>
+            ? 'Mașini virtuale RHEL 10 reale. Fiecare laborator este evaluat după starea finală a sistemelor, niciodată după comenzile tastate, iar multe sunt verificate din nou după o repornire.'
+            : 'Sisteme defecte cu un simptom realist. Găsește cauza pe baza dovezilor, repar-o în modul corect și demonstrează că reparația rezistă la repornire. Dezactivarea SELinux sau a firewall-ului nu este niciodată soluția.'}</p>
         </div>
       </div>
-      {engine.data && !engine.data.configured && <div className="mb"><Alert kind="warn" icon="server">Labs need the Proxmox lab infrastructure, which is not configured on this server yet. You can read every lab briefing; starting one needs the setup in <Link to="/docs/PROXMOX">the Proxmox guide</Link>.</Alert></div>}
+      {engine.data && !engine.data.configured && <div className="mb"><Alert kind="warn" icon="server">Laboratoarele au nevoie de infrastructura Proxmox, care nu este încă configurată pe acest server. Poți citi descrierea oricărui laborator; pentru a porni unul este nevoie de configurarea din <Link to="/docs/PROXMOX">ghidul Proxmox</Link>.</Alert></div>}
       <div className="filter-bar">
-        <input type="search" placeholder="Filter by name, tag or symptom" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 260 }} />
+        <input type="search" placeholder="Filtrează după nume, etichetă sau simptom" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 260 }} />
         {kind === 'labs' && (
           <div className="seg">
-            <button className={mode === 'all' ? 'active' : ''} onClick={() => setMode('all')}>All</button>
+            <button className={mode === 'all' ? 'active' : ''} onClick={() => setMode('all')}>Toate</button>
             {MODES.filter((x) => m.meta.labs.some((l) => l.mode === x)).map((x) => <button key={x} className={mode === x ? 'active' : ''} onClick={() => setMode(x)}>{MODE_LABEL[x]}</button>)}
           </div>
         )}
         <select value={domain} onChange={(e) => setDomain(e.target.value)}>
-          <option value="all">All objective domains</option>
+          <option value="all">Toate domeniile de obiective</option>
           {domains.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
         </select>
       </div>
-      {labs.length === 0 ? <Empty>No labs match.</Empty> : (
+      {labs.length === 0 ? <Empty>Niciun laborator nu se potrivește.</Empty> : (
         <div className="grid auto">
           {labs.map((l) => {
             const b = best.get(l.id);
             return (
               <Link key={l.id} to={labUrl(l)} className={`lab-tile mode-${l.mode}`}>
-                <div className="row"><span className="lab-id">{l.id}</span><span className="grow" />{b !== undefined && <span className={`badge ${b >= 100 ? 'ok' : 'warn'}`}>best {Math.round(b)}%</span>}</div>
+                <div className="row"><span className="lab-id">{l.id}</span><span className="grow" />{b !== undefined && <span className={`badge ${b >= 100 ? 'ok' : 'warn'}`}>cel mai bun {Math.round(b)}%</span>}</div>
                 <h3>{l.title}</h3>
-                <p>{l.mode === 'troubleshooting' && l.symptom ? <><b style={{ color: 'var(--bad)' }}>Symptom:</b> {l.symptom.replace(/[*`]/g, '').replace(/\{\{[^}]+\}\}/g, '…')}</> : l.summary}</p>
+                <p>{l.mode === 'troubleshooting' && l.symptom ? <><b style={{ color: 'var(--bad)' }}>Simptom:</b> {l.symptom.replace(/[*`]/g, '').replace(/\{\{[^}]+\}\}/g, '…')}</> : l.summary}</p>
                 <div className="row wrap" style={{ gap: 5 }}>
                   <ModeBadge mode={l.mode} /><LevelBadge level={l.level} />
                   <span className="badge outline"><Icon name="clock" width={11} /> {l.minutes} min</span>
                   <span className="badge outline"><Icon name="server" width={11} /> {l.nodes}</span>
-                  {l.reboot && <span className="badge outline" title="Graded again after a reboot"><Icon name="power" width={11} /> reboot</span>}
+                  {l.reboot && <span className="badge outline" title="Evaluat din nou după o repornire"><Icon name="power" width={11} /> repornire</span>}
                 </div>
               </Link>
             );

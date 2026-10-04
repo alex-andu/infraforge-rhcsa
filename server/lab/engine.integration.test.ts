@@ -174,7 +174,7 @@ describe.runIf(RUN)('lab engine lifecycle (local sshd)', () => {
     const h1 = engine.revealHint(instanceId, 1, 'file');
     expect(h1).toMatchObject({ level: 1, remaining: 1 });
     engine.revealHint(instanceId, 1, 'file');
-    expect(() => engine.revealHint(instanceId, 1, 'file')).toThrow(/already shown/);
+    expect(() => engine.revealHint(instanceId, 1, 'file')).toThrow(/deja afișate/);
     expect(engine.instance(instanceId)!.hints_used).toBe(2);
   });
 
@@ -197,7 +197,7 @@ describe.runIf(RUN)('lab engine lifecycle (local sshd)', () => {
     const report = JSON.parse(att.report);
     expect(att.reboot_tested).toBe(1);
     expect(att.persistence_ok).toBe(0);
-    expect(report.reboot.error).toMatch(/did not come back/);
+    expect(report.reboot.error).toMatch(/nu a revenit/);
   }, 120000);
 
   it('serves a working browser terminal over WebSocket', async () => {
@@ -224,7 +224,7 @@ describe.runIf(RUN)('lab engine lifecycle (local sshd)', () => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal/${instanceId}/servera`);
       ws.on('message', (m) => resolve(JSON.parse(m.toString()).d));
     });
-    expect(denied).toMatch(/Not signed in/);
+    expect(denied).toMatch(/Nu ești autentificat/);
     await app.close();
   });
 

@@ -8,7 +8,7 @@ import { Icon, type IconName } from '../components/icons.tsx';
 const REC_ICON: Record<string, IconName> = { lesson: 'book', lab: 'flask', exam: 'timer', resume: 'play' };
 
 export function Dashboard() {
-  useTitle('Dashboard');
+  useTitle('Panou principal');
   const m = useMeta();
   const p = useApi<Progress>('/api/progress');
   const engine = useApi<EngineStatus>('/api/engine/status');
@@ -31,27 +31,27 @@ export function Dashboard() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>Welcome back, {m.user.display_name}</h1>
+          <h1>Bine ai revenit, {m.user.display_name}</h1>
           <p>{m.meta.curriculum.course.title} · {m.meta.objectives.title}</p>
         </div>
-        {d.lastActivity[0] && <Link className="btn primary" to={d.lastActivity[0].url}><Icon name="play" /> Continue: {d.lastActivity[0].title}</Link>}
+        {d.lastActivity[0] && <Link className="btn primary" to={d.lastActivity[0].url}><Icon name="play" /> Continuă: {d.lastActivity[0].title}</Link>}
       </div>
 
       {engine.data && !engine.data.configured && (
-        <div className="mb"><Alert kind="warn" icon="server"><b>Lab infrastructure is not configured.</b> Lessons, quizzes and command drills work now; hands-on labs and mock exams need a Proxmox VE connection. <Link to="/docs/PROXMOX">See the setup guide</Link>{m.user.role === 'admin' && <> or <Link to="/settings">Settings</Link></>}.</Alert></div>
+        <div className="mb"><Alert kind="warn" icon="server"><b>Infrastructura de laborator nu este configurată.</b> Lecțiile, testele și exercițiile cu comenzi funcționează deja; laboratoarele practice și examenele de probă au nevoie de o conexiune la Proxmox VE. <Link to="/docs/PROXMOX">Vezi ghidul de configurare</Link>{m.user.role === 'admin' && <> sau <Link to="/settings">Setări</Link></>}.</Alert></div>
       )}
 
       <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)', alignItems: 'start' }}>
         <div className="card">
-          <div className="card-title">Exam readiness</div>
+          <div className="card-title">Pregătirea pentru examen</div>
           <div className="row" style={{ gap: 24, alignItems: 'flex-start' }}>
             <div style={{ textAlign: 'center' }}>
-              <Ring value={r.score} sub={r.cap ? `capped · raw ${r.raw}%` : 'estimated'} color={r.score >= 70 ? 'var(--ok)' : 'var(--accent)'} />
+              <Ring value={r.score} sub={r.cap ? `plafonat · brut ${r.raw}%` : 'estimat'} color={r.score >= 70 ? 'var(--ok)' : 'var(--accent)'} />
             </div>
             <div className="grow stack" style={{ gap: 7 }}>
               {r.components.map((c) => (
                 <div key={c.id}>
-                  <div className="row small"><span className="grow">{c.label}</span><span className="muted">{c.score === null ? 'no content yet' : `${c.score}%`} · w{c.weight}</span></div>
+                  <div className="row small"><span className="grow">{c.label}</span><span className="muted">{c.score === null ? 'fără conținut încă' : `${c.score}%`} · pondere {c.weight}</span></div>
                   <Bar value={c.score ?? 0} kind={scoreKind(c.score)} thin />
                 </div>
               ))}
@@ -61,8 +61,8 @@ export function Dashboard() {
         </div>
 
         <div className="card">
-          <div className="card-title">Recommended next <span className="grow" /><span className="tiny faint" style={{ textTransform: 'none', letterSpacing: 0 }}>deterministic, based on your results</span></div>
-          {d.recommendations.length === 0 ? <Empty>Nothing to recommend yet.</Empty> : (
+          <div className="card-title">Recomandări <span className="grow" /><span className="tiny faint" style={{ textTransform: 'none', letterSpacing: 0 }}>deterministe, pe baza rezultatelor tale</span></div>
+          {d.recommendations.length === 0 ? <Empty>Nicio recomandare încă.</Empty> : (
             <div className="stack" style={{ gap: 2 }}>
               {d.recommendations.slice(0, 6).map((rec) => (
                 <Link key={rec.kind + rec.ref} to={rec.url} className="list-item">
@@ -77,15 +77,15 @@ export function Dashboard() {
       </div>
 
       <div className="grid c4 mt">
-        <Stat label="Lessons completed" value={`${lessonsDone}/${written}`} sub={`${m.lessons.size - written} more planned`} to="/learn" />
-        <Stat label="Quiz accuracy" value={d.quiz.answered ? `${Math.round((d.quiz.correct / d.quiz.answered) * 100)}%` : '—'} sub={`${d.quiz.answered} answers`} />
-        <Stat label="Labs passed" value={String(d.labsPassed)} sub={`of ${m.meta.labs.length} labs`} to="/labs" />
-        <Stat label="Mock exams" value={String(d.exams.length)} sub={d.exams.length ? `last ${Math.round(d.exams[d.exams.length - 1].score)}%` : 'none taken yet'} to="/exam" />
+        <Stat label="Lecții terminate" value={`${lessonsDone}/${written}`} sub={`încă ${m.lessons.size - written} planificate`} to="/learn" />
+        <Stat label="Acuratețe la teste" value={d.quiz.answered ? `${Math.round((d.quiz.correct / d.quiz.answered) * 100)}%` : '—'} sub={`${d.quiz.answered} răspunsuri`} />
+        <Stat label="Laboratoare promovate" value={String(d.labsPassed)} sub={`din ${m.meta.labs.length}`} to="/labs" />
+        <Stat label="Examene de probă" value={String(d.exams.length)} sub={d.exams.length ? `ultimul ${Math.round(d.exams[d.exams.length - 1].score)}%` : 'niciunul încă'} to="/exam" />
       </div>
 
       <div className="grid c3 mt" style={{ alignItems: 'start' }}>
         <div className="card">
-          <div className="card-title">Weakest skills <span className="grow" /><Link to="/skills" className="tiny">all skills</Link></div>
+          <div className="card-title">Competențe cele mai slabe <span className="grow" /><Link to="/skills" className="tiny">toate competențele</Link></div>
           <div className="stack" style={{ gap: 9 }}>
             {weakest.map((s) => (
               <div key={s.id}>
@@ -97,8 +97,8 @@ export function Dashboard() {
         </div>
 
         <div className="card">
-          <div className="card-title">Recent labs <span className="grow" /><Link to="/history" className="tiny">history</Link></div>
-          {d.recentLabs.length === 0 ? <Empty>No lab checked yet. Start with a guided lab.</Empty> : (
+          <div className="card-title">Laboratoare recente <span className="grow" /><Link to="/history" className="tiny">istoric</Link></div>
+          {d.recentLabs.length === 0 ? <Empty>Niciun laborator verificat încă. Începe cu un laborator ghidat.</Empty> : (
             <div className="stack" style={{ gap: 2 }}>
               {d.recentLabs.slice(0, 5).map((a) => {
                 const lab = m.labs.get(a.ref_id);
@@ -107,7 +107,7 @@ export function Dashboard() {
                     <span className={`dot ${a.passed ? 'ok' : 'bad'}`} />
                     <div className="grow">
                       <div className="small" style={{ fontWeight: 600 }}><span className="mono">{a.ref_id}</span> {lab?.title}</div>
-                      <div className="tiny muted">{Math.round(a.score)}% · {fmtDuration(a.duration_s)} · {a.hints_used} hints{a.reboot_tested ? (a.persistence_ok ? ' · persistent ✓' : ' · persistence ✗') : ''} · {fmtAgo(a.finished_at)}</div>
+                      <div className="tiny muted">{Math.round(a.score)}% · {fmtDuration(a.duration_s)} · {a.hints_used} indicii{a.reboot_tested ? (a.persistence_ok ? ' · persistent ✓' : ' · persistență ✗') : ''} · {fmtAgo(a.finished_at)}</div>
                     </div>
                   </Link>
                 );
@@ -117,11 +117,11 @@ export function Dashboard() {
         </div>
 
         <div className="card">
-          <div className="card-title">Mock exam trend <span className="grow" /><Link to="/exam" className="tiny">simulator</Link></div>
-          {examScores.length === 0 ? <Empty>Take a mock exam to measure readiness under exam conditions.</Empty> : (
+          <div className="card-title">Evoluția la examenele de probă <span className="grow" /><Link to="/exam" className="tiny">simulator</Link></div>
+          {examScores.length === 0 ? <Empty>Dă un examen de probă ca să-ți măsori pregătirea în condiții de examen.</Empty> : (
             <>
               <Sparkline values={examScores} width={260} height={60} threshold={70} />
-              <div className="small muted" style={{ marginTop: 6 }}>Last: {Math.round(examScores[examScores.length - 1])}% · best {Math.round(Math.max(...examScores))}% · pass mark 70%</div>
+              <div className="small muted" style={{ marginTop: 6 }}>Ultimul: {Math.round(examScores[examScores.length - 1])}% · cel mai bun {Math.round(Math.max(...examScores))}% · prag 70%</div>
             </>
           )}
         </div>
@@ -129,7 +129,7 @@ export function Dashboard() {
 
       <div className="grid c2 mt" style={{ alignItems: 'start' }}>
         <div className="card">
-          <div className="card-title">Objective domains <span className="grow" /><Link to="/objectives" className="tiny">objective tracker</Link></div>
+          <div className="card-title">Domenii de obiective <span className="grow" /><Link to="/objectives" className="tiny">urmărirea obiectivelor</Link></div>
           <div className="stack" style={{ gap: 8 }}>
             {domains.map((dom) => (
               <div key={dom.id}>
@@ -140,8 +140,8 @@ export function Dashboard() {
           </div>
         </div>
         <div className="card">
-          <div className="card-title">Labs to redo</div>
-          {d.redo.length === 0 ? <Empty>Labs you fail, pass only with many hints, or lose on reboot appear here.</Empty> : (
+          <div className="card-title">Laboratoare de refăcut</div>
+          {d.redo.length === 0 ? <Empty>Aici apar laboratoarele picate, cele promovate doar cu multe indicii și cele pierdute la repornire.</Empty> : (
             <div className="stack" style={{ gap: 2 }}>
               {d.redo.slice(0, 6).map((x) => {
                 const lab = m.labs.get(x.refId);
@@ -157,7 +157,7 @@ export function Dashboard() {
           {d.recentLabs.length > 0 && (
             <>
               <div className="sep" />
-              <div className="card-title" style={{ marginBottom: 6 }}>Skill impact of your last lab</div>
+              <div className="card-title" style={{ marginBottom: 6 }}>Impactul ultimului laborator asupra competențelor</div>
               <div className="chip-list">{d.recentLabs[0].skills.map((s) => <span key={s.id} className="badge outline">{m.skills.get(s.id)?.title ?? s.id} · {s.mastery}%</span>)}</div>
             </>
           )}

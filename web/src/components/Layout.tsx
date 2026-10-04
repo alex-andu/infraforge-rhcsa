@@ -8,21 +8,21 @@ import type { ActiveInstance } from '../types.ts';
 import { StateBadge } from './ui.tsx';
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
-  { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-  { to: '/learn', label: 'Learn', icon: 'book' },
-  { to: '/labs', label: 'Labs', icon: 'flask' },
-  { to: '/troubleshooting', label: 'Troubleshooting', icon: 'wrench' },
-  { to: '/commands', label: 'Command Mastery', icon: 'terminal' },
-  { to: '/skills', label: 'Skills', icon: 'chart' },
-  { to: '/exam', label: 'Exam Simulator', icon: 'timer' },
-  { to: '/objectives', label: 'Exam Objectives', icon: 'target' },
-  { to: '/glossary', label: 'Glossary', icon: 'glossary' },
+  { to: '/', label: 'Panou principal', icon: 'dashboard', end: true },
+  { to: '/learn', label: 'Învățare', icon: 'book' },
+  { to: '/labs', label: 'Laboratoare', icon: 'flask' },
+  { to: '/troubleshooting', label: 'Depanare', icon: 'wrench' },
+  { to: '/commands', label: 'Stăpânirea comenzilor', icon: 'terminal' },
+  { to: '/skills', label: 'Competențe', icon: 'chart' },
+  { to: '/exam', label: 'Simulator de examen', icon: 'timer' },
+  { to: '/objectives', label: 'Obiectivele examenului', icon: 'target' },
+  { to: '/glossary', label: 'Glosar', icon: 'glossary' },
 ];
 const NAV2: { to: string; label: string; icon: IconName }[] = [
-  { to: '/history', label: 'Lab & Exam History', icon: 'history' },
-  { to: '/beyond', label: 'Beyond RHCSA', icon: 'sparkle' },
-  { to: '/docs', label: 'Documentation & Lab Setup', icon: 'docs' },
-  { to: '/settings', label: 'Settings', icon: 'settings' },
+  { to: '/history', label: 'Istoric laboratoare și examene', icon: 'history' },
+  { to: '/beyond', label: 'Dincolo de RHCSA', icon: 'sparkle' },
+  { to: '/docs', label: 'Documentație și configurare', icon: 'docs' },
+  { to: '/settings', label: 'Setări', icon: 'settings' },
 ];
 
 export function useTheme() {
@@ -50,7 +50,7 @@ function SearchBox() {
   return (
     <form className="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) navigate(`/search?q=${encodeURIComponent(q.trim())}`); }}>
       <Icon name="search" />
-      <input ref={ref} type="search" placeholder="Search lessons, commands, labs, errors, objectives…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+      <input ref={ref} type="search" placeholder="Caută lecții, comenzi, laboratoare, erori, obiective…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Căutare" />
       {!q && <kbd>Ctrl K</kbd>}
     </form>
   );
@@ -74,28 +74,28 @@ export function Layout({ children, onLogout }: { children: ReactNode; onLogout: 
         </Link>
         <nav className="nav">
           {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end}><Icon name={n.icon} />{n.label}</NavLink>)}
-          <div className="nav-label">More</div>
+          <div className="nav-label">Mai mult</div>
           {NAV2.map((n) => <NavLink key={n.to} to={n.to}><Icon name={n.icon} />{n.label}</NavLink>)}
         </nav>
         <div className="sidebar-foot">
           <Icon name="user" width={15} />
-          <span className="grow ellipsis">{user.display_name}{user.role === 'admin' ? ' · admin' : ''}</span>
-          <button className="btn sm ghost icon-btn" title="Sign out" aria-label="Sign out" onClick={async () => { await post('/api/auth/logout'); onLogout(); }}><Icon name="logout" /></button>
+          <span className="grow ellipsis">{user.display_name}{user.role === 'admin' ? ' · administrator' : ''}</span>
+          <button className="btn sm ghost icon-btn" title="Deconectare" aria-label="Deconectare" onClick={async () => { await post('/api/auth/logout'); onLogout(); }}><Icon name="logout" /></button>
         </div>
       </aside>
       <div className="main">
         <header className="topbar">
           <SearchBox />
           <div className="topbar-right">
-            <button className="btn ghost icon-btn" title={theme === 'dark' ? 'Light theme' : 'Dark theme'} aria-label="Toggle theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
+            <button className="btn ghost icon-btn" title={theme === 'dark' ? 'Temă luminoasă' : 'Temă întunecată'} aria-label="Schimbă tema" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
           </div>
         </header>
         {current && !inWorkspace && (
           <div className="banner">
             <Icon name={current.kind === 'exam' ? 'timer' : 'server'} width={16} />
-            <span className="grow">{current.kind === 'exam' ? 'Mock exam' : 'Lab'} <b className="mono">{current.ref_id}</b> is active{current.stage ? ` · ${current.stage}` : ''}</span>
+            <span className="grow">{current.kind === 'exam' ? 'Examenul de probă' : 'Laboratorul'} <b className="mono">{current.ref_id}</b> este activ{current.stage ? ` · ${current.stage}` : ''}</span>
             <StateBadge state={current.state} />
-            <Link className="btn sm primary" to={`/session/${current.id}`}>Open workspace</Link>
+            <Link className="btn sm primary" to={`/session/${current.id}`}>Deschide spațiul de lucru</Link>
           </div>
         )}
         <main className="content">{children}</main>

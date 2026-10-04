@@ -7,7 +7,7 @@ import { Bar, ErrorBox, Loading, scoreKind, useTitle } from '../components/ui.ts
 import { Icon } from '../components/icons.tsx';
 
 export function ObjectivesPage() {
-  useTitle('Exam Objectives');
+  useTitle('Obiectivele examenului');
   const m = useMeta();
   const p = useApi<Progress>('/api/progress');
   useHashScroll(p.data);
@@ -19,8 +19,8 @@ export function ObjectivesPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>Exam objectives</h1>
-          <p>{o.title} ({o.exam}), {o.platform}. Objective text as published by Red Hat, verified {o.verified}. <a href={o.source} target="_blank" rel="noopener noreferrer">Official objectives <Icon name="external" width={12} style={{ verticalAlign: -1 }} /></a></p>
+          <h1>Obiectivele examenului</h1>
+          <p>{o.title} ({o.exam}), {o.platform}. Textul obiectivelor este cel publicat de Red Hat (în engleză), verificat la {o.verified}. <a href={o.source} target="_blank" rel="noopener noreferrer">Obiectivele oficiale <Icon name="external" width={12} style={{ verticalAlign: -1 }} /></a></p>
           {o.note && <div className="small muted" style={{ marginTop: 6 }}><Markdown source={o.note} inline /></div>}
         </div>
       </div>
@@ -40,20 +40,20 @@ export function ObjectivesPage() {
                     <div>{ob.text}</div>
                     <div className="row wrap" style={{ gap: 5, marginTop: 5 }}>
                       {written.map((l) => <Link key={l.id} to={`/learn/${l.id}`} className="badge outline" style={{ textDecoration: 'none' }}><Icon name="book" width={11} /> {l.title}</Link>)}
-                      {lessons.filter((l) => l.planned).map((l) => <span key={l.id} className="badge outline" style={{ opacity: 0.55 }} title="planned lesson"><Icon name="clock" width={11} /> {l.title}</span>)}
+                      {lessons.filter((l) => l.planned).map((l) => <span key={l.id} className="badge outline" style={{ opacity: 0.55 }} title="lecție planificată"><Icon name="clock" width={11} /> {l.title}</span>)}
                       {labs.map((l) => <Link key={l.id} to={labUrl(l)} className={`badge ${l.mode === 'troubleshooting' ? 'bad' : 'info'} mono`} style={{ textDecoration: 'none' }}>{l.id}</Link>)}
-                      {lessons.length === 0 && labs.length === 0 && <span className="small" style={{ color: 'var(--warn)' }}>No content mapped yet</span>}
+                      {lessons.length === 0 && labs.length === 0 && <span className="small" style={{ color: 'var(--warn)' }}>Fără conținut asociat încă</span>}
                     </div>
                   </div>
                   <div className="small muted">
                     {r ? <>
-                      <div>lessons {r.lessonsDone}/{r.lessonsTotal}</div>
-                      <div>labs {r.labsPassed}/{r.labsTotal}{r.troubleTotal ? ` · trb ${r.troublePassed}/${r.troubleTotal}` : ''}</div>
-                      {r.examScore !== null && <div>exam {r.examScore}%</div>}
+                      <div>lecții {r.lessonsDone}/{r.lessonsTotal}</div>
+                      <div>laboratoare {r.labsPassed}/{r.labsTotal}{r.troubleTotal ? ` · depanare ${r.troublePassed}/${r.troubleTotal}` : ''}</div>
+                      {r.examScore !== null && <div>examen {r.examScore}%</div>}
                     </> : null}
                   </div>
                   <div>
-                    <div className="row small"><span className="grow muted">readiness</span><b>{r?.overall ?? 0}%</b></div>
+                    <div className="row small"><span className="grow muted">pregătire</span><b>{r?.overall ?? 0}%</b></div>
                     <Bar value={r?.overall ?? 0} kind={scoreKind(r?.overall ?? 0)} />
                   </div>
                 </div>

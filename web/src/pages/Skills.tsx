@@ -6,13 +6,13 @@ import type { Dimension, Progress } from '../types.ts';
 import { Bar, ErrorBox, Loading, ModeBadge, scoreKind, useTitle } from '../components/ui.tsx';
 
 const DIMS: { id: Dimension; label: string }[] = [
-  { id: 'theory', label: 'Theory' }, { id: 'commands', label: 'Commands' }, { id: 'guided', label: 'Guided' },
-  { id: 'independent', label: 'Independent' }, { id: 'troubleshooting', label: 'Troubleshoot' }, { id: 'exam', label: 'Exam' },
+  { id: 'theory', label: 'Teorie' }, { id: 'commands', label: 'Comenzi' }, { id: 'guided', label: 'Ghidat' },
+  { id: 'independent', label: 'Independent' }, { id: 'troubleshooting', label: 'Depanare' }, { id: 'exam', label: 'Examen' },
 ];
-const STATE_LABEL: Record<string, string> = { 'not-started': 'Not started', learning: 'Learning', practicing: 'Practising', proficient: 'Proficient', mastered: 'Mastered' };
+const STATE_LABEL: Record<string, string> = { 'not-started': 'Neînceput', learning: 'Învățare', practicing: 'Exersare', proficient: 'Competent', mastered: 'Stăpânit' };
 
 export function SkillsPage() {
-  useTitle('Skills');
+  useTitle('Competențe');
   const m = useMeta();
   const p = useApi<Progress>('/api/progress');
   const [open, setOpen] = useState<string | null>(null);
@@ -24,8 +24,8 @@ export function SkillsPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>Skills</h1>
-          <p>Mastery per skill across six dimensions: theory, command recall, guided labs, independent labs, troubleshooting and exam-style performance. Independent and exam work weigh most; evidence fades over time, and a dimension with no content yet does not count. The rules are documented in <Link to="/docs/MASTERY">Mastery model</Link>.</p>
+          <h1>Competențe</h1>
+          <p>Nivelul de stăpânire pe fiecare competență, în șase dimensiuni: teorie, memorarea comenzilor, laboratoare ghidate, laboratoare independente, depanare și performanță în stil de examen. Munca independentă și examenele cântăresc cel mai mult; dovezile se estompează în timp, iar o dimensiune fără conținut nu contează. Regulile sunt documentate în <Link to="/docs/MASTERY">modelul de stăpânire</Link>.</p>
         </div>
       </div>
       <div className="stack" style={{ gap: 18 }}>
@@ -47,17 +47,17 @@ export function SkillsPage() {
                     <div className="dims">
                       {DIMS.map((d) => {
                         const x = ms.dims[d.id];
-                        return <div key={d.id} className="dim" title={x.available ? `${d.label}: ${x.score ?? 0}% from ${x.evidence.toFixed(1)} evidence` : `${d.label}: no content for this skill yet`}>{d.label}<Bar value={x.available ? x.score ?? 0 : 0} kind={x.available ? scoreKind(x.score) : undefined} thin /><span className="faint">{x.available ? `${x.score ?? 0}%` : 'n/a'}</span></div>;
+                        return <div key={d.id} className="dim" title={x.available ? `${d.label}: ${x.score ?? 0}% din ${x.evidence.toFixed(1)} dovezi` : `${d.label}: încă nu există conținut pentru această competență`}>{d.label}<Bar value={x.available ? x.score ?? 0 : 0} kind={x.available ? scoreKind(x.score) : undefined} thin /><span className="faint">{x.available ? `${x.score ?? 0}%` : 'n/d'}</span></div>;
                       })}
                     </div>
                     <div style={{ fontSize: 18, fontWeight: 700, textAlign: 'right' }}>{ms.overall}%</div>
                   </button>
                   {isOpen && (
                     <div className="grid c3" style={{ padding: '4px 16px 16px', gap: 14 }}>
-                      <div><div className="tiny muted" style={{ marginBottom: 4 }}>OBJECTIVES</div>{s.objectives.map((o) => <div key={o} className="small"><Link to={`/objectives#${o}`} className="mono">{o}</Link> {m.objectives.get(o)?.text}</div>)}</div>
-                      <div><div className="tiny muted" style={{ marginBottom: 4 }}>LESSONS</div>{lessons.length ? lessons.map((l) => <div key={l.id} className="small"><Link to={`/learn/${l.id}`}>{l.title}</Link></div>) : <span className="small muted">none written yet</span>}
-                        <div className="tiny muted" style={{ margin: '10px 0 4px' }}>COMMANDS</div><div className="chip-list">{cmds.map((c) => <Link key={c.id} to={`/commands/${c.id}`} className="cmd-link">{c.name}</Link>)}</div></div>
-                      <div><div className="tiny muted" style={{ marginBottom: 4 }}>LABS</div>{labs.length ? labs.map((l) => <div key={l.id} className="row small" style={{ marginBottom: 3 }}><Link to={labUrl(l)} className="mono">{l.id}</Link><span className="grow ellipsis">{l.title}</span><ModeBadge mode={l.mode} /></div>) : <span className="small muted">none yet</span>}</div>
+                      <div><div className="tiny muted" style={{ marginBottom: 4 }}>OBIECTIVE</div>{s.objectives.map((o) => <div key={o} className="small"><Link to={`/objectives#${o}`} className="mono">{o}</Link> {m.objectives.get(o)?.text}</div>)}</div>
+                      <div><div className="tiny muted" style={{ marginBottom: 4 }}>LECȚII</div>{lessons.length ? lessons.map((l) => <div key={l.id} className="small"><Link to={`/learn/${l.id}`}>{l.title}</Link></div>) : <span className="small muted">niciuna scrisă încă</span>}
+                        <div className="tiny muted" style={{ margin: '10px 0 4px' }}>COMENZI</div><div className="chip-list">{cmds.map((c) => <Link key={c.id} to={`/commands/${c.id}`} className="cmd-link">{c.name}</Link>)}</div></div>
+                      <div><div className="tiny muted" style={{ marginBottom: 4 }}>LABORATOARE</div>{labs.length ? labs.map((l) => <div key={l.id} className="row small" style={{ marginBottom: 3 }}><Link to={labUrl(l)} className="mono">{l.id}</Link><span className="grow ellipsis">{l.title}</span><ModeBadge mode={l.mode} /></div>) : <span className="small muted">niciunul încă</span>}</div>
                     </div>
                   )}
                 </div>

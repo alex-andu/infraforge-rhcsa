@@ -4,8 +4,9 @@ import { post } from '../api.ts';
 import type { QuestionView, QuizResult } from '../types.ts';
 import { Markdown } from './Markdown.tsx';
 import { Icon } from './icons.tsx';
+import { LEVEL_LABEL } from './ui.tsx';
 
-const KIND: Record<string, string> = { concept: 'Concept', command: 'Command', output: 'Read the output', scenario: 'Scenario', order: 'Order the steps' };
+const KIND: Record<string, string> = { concept: 'Concept', command: 'Comandă', output: 'Citește rezultatul', scenario: 'Scenariu', order: 'Ordonează pașii' };
 
 function Question({ q, n, previous }: { q: QuestionView; n: number; previous?: boolean }) {
   const [choice, setChoice] = useState<string>();
@@ -36,9 +37,9 @@ function Question({ q, n, previous }: { q: QuestionView; n: number; previous?: b
   return (
     <div className="q">
       <div className="q-head">
-        <b style={{ color: 'var(--text)' }}>Q{n}</b><span className="badge outline">{KIND[q.kind] ?? q.kind}</span><span className="badge outline">{q.level}</span>
-        {q.type === 'multi' && <span className="badge info">Select {q.select}</span>}
-        {previous !== undefined && !result && <span className={`badge ${previous ? 'ok' : 'warn'}`}>{previous ? 'answered correctly before' : 'missed before'}</span>}
+        <b style={{ color: 'var(--text)' }}>Î{n}</b><span className="badge outline">{KIND[q.kind] ?? q.kind}</span><span className="badge outline">{LEVEL_LABEL[q.level as keyof typeof LEVEL_LABEL] ?? q.level}</span>
+        {q.type === 'multi' && <span className="badge info">Alege {q.select}</span>}
+        {previous !== undefined && !result && <span className={`badge ${previous ? 'ok' : 'warn'}`}>{previous ? 'răspuns corect anterior' : 'greșit anterior'}</span>}
       </div>
       {q.context && <Markdown source={q.context} />}
       <div className="q-stem"><Markdown source={q.stem} /></div>
@@ -63,7 +64,7 @@ function Question({ q, n, previous }: { q: QuestionView; n: number; previous?: b
       {q.type === 'command' && (
         <div className="row">
           <span className="mono" style={{ color: 'var(--bad)' }}>#</span>
-          <input className="mono grow" value={text} disabled={!!result} placeholder={q.placeholder ?? 'type the command'} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ready && !result) void submit(); }} spellCheck={false} autoCapitalize="off" autoComplete="off" />
+          <input className="mono grow" value={text} disabled={!!result} placeholder={q.placeholder ?? 'scrie comanda'} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ready && !result) void submit(); }} spellCheck={false} autoCapitalize="off" autoComplete="off" />
         </div>
       )}
       {q.type === 'order' && (
@@ -71,22 +72,22 @@ function Question({ q, n, previous }: { q: QuestionView; n: number; previous?: b
           {items.map((it, i) => (
             <div key={it} className="q-order-item">
               <span className="n">{i + 1}</span><span className="grow"><Markdown source={it} inline /></span>
-              {!result && <><button className="btn sm ghost icon-btn" onClick={() => move(i, -1)} aria-label="Move up" disabled={i === 0}>↑</button><button className="btn sm ghost icon-btn" onClick={() => move(i, 1)} aria-label="Move down" disabled={i === items.length - 1}>↓</button></>}
+              {!result && <><button className="btn sm ghost icon-btn" onClick={() => move(i, -1)} aria-label="Mută în sus" disabled={i === 0}>↑</button><button className="btn sm ghost icon-btn" onClick={() => move(i, 1)} aria-label="Mută în jos" disabled={i === items.length - 1}>↓</button></>}
             </div>
           ))}
         </div>
       )}
 
-      {!result && <div className="row mt" style={{ marginTop: 10 }}><button className="btn primary sm" disabled={!ready || busy} onClick={submit}>Check answer</button>{error && <span className="small" style={{ color: 'var(--bad)' }}>{error}</span>}</div>}
+      {!result && <div className="row mt" style={{ marginTop: 10 }}><button className="btn primary sm" disabled={!ready || busy} onClick={submit}>Verifică răspunsul</button>{error && <span className="small" style={{ color: 'var(--bad)' }}>{error}</span>}</div>}
       {result && (
         <div className={`q-result ${result.correct ? 'right' : 'wrong'}`}>
           <div className="row" style={{ marginBottom: 6 }}>
             <Icon name={result.correct ? 'check' : 'x'} width={16} style={{ color: result.correct ? 'var(--ok)' : 'var(--bad)' }} />
-            <b>{result.correct ? 'Correct' : 'Not quite'}</b>
+            <b>{result.correct ? 'Corect' : 'Nu chiar'}</b>
             <span className="grow" />
-            <button className="btn sm ghost" onClick={retry}>Try again</button>
+            <button className="btn sm ghost" onClick={retry}>Încearcă din nou</button>
           </div>
-          {!result.correct && q.type === 'command' && <div className="small" style={{ marginBottom: 6 }}>One accepted answer: <code className="mono">{String(result.answer)}</code></div>}
+          {!result.correct && q.type === 'command' && <div className="small" style={{ marginBottom: 6 }}>Un răspuns acceptat: <code className="mono">{String(result.answer)}</code></div>}
           {!result.correct && q.type === 'order' && <ol className="small" style={{ margin: '0 0 6px', paddingLeft: 18 }}>{(result.answer as string[]).map((x) => <li key={x}><Markdown source={x} inline /></li>)}</ol>}
           <Markdown source={result.explanation} />
         </div>
