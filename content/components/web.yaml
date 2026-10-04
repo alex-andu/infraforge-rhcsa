@@ -1,0 +1,113 @@
+# Web and network service scenario components. Scripts run as root on the target node with `set -euo pipefail`;
+# every {{param}} is replaced by a validated, shell-quoted value.
+components:
+  - id: httpd-site
+    kind: setup
+    title: Apache web site
+    description: >
+      Serves a one-page site with httpd from a document root on a TCP port. With label=true the document root and
+      port get correct SELinux labels (persistent rules); with label=false they are left as policy defaults, which is
+      how the SELinux troubleshooting scenarios start.
+    params:
+      docroot: { type: path, default: /var/www/html, description: Document root }
+      port: { type: port, default: 80 }
+      content: { type: string, default: InfraForge lab site }
+      label: { type: bool, default: true, description: Add semanage rules for a non-default docroot and port }
+      firewall: { type: bool, default: true, description: Open the port permanently in the default zone }
+      start: { type: bool, default: true, description: Enable and start httpd }
+    script: |
+      rpm -q httpd >/dev/null || { echo "httpd is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      docroot={{docroot}}; port={{port}}
+      mkdir -p "$docroot"
+      printf '%s\n' {{content}} > "$docroot/index.html"
+      conf=/etc/httpd/conf.d/infraforge-site.conf
+      rm -f "$conf"
+      if [ "$docroot" != /var/www/html ] || [ "$port" != 80 ]; then
+        {
+          [ "$port" != 80 ] && echo "Listen $port"
+          echo "<VirtualHost *:$port>"
+          echo "    DocumentRoot \"$docroot\""
+          echo "    <Directory \"$docroot\">"
+          echo "        Require all granted"
+          echo "    </Directory>"
+          echo "</VirtualHost>"
+        } > "$conf"
+      fi
+      if [ {{label}} = true ]; then
+        if [ "$docroot" != /var/www/html ]; then
+          semanage fcontext -a -t httpd_sys_content_t "$docroot(/.*)?" 2>/dev/null || semanage fcontext -m -t httpd_sys_content_t "$docroot(/.*)?"
+          restorecon -R "$docroot"
+        fi
+        if [ "$port" != 80 ] && ! semanage port -l | awk '$1=="http_port_t" && $2=="tcp"' | grep -qw "$port"; then
+          semanage port -a -t http_port_t -p tcp "$port" 2>/dev/null || semanage port -m -t http_port_t -p tcp "$port"
+        fi
+      fi
+      if [ {{firewall}} = true ] && systemctl is-active -q firewalld; then
+        if [ "$port" = 80 ]; then firewall-cmd -q --permanent --add-service=http; else firewall-cmd -q --permanent --add-port="$port/tcp"; fi
+        firewall-cmd -q --reload
+      fi
+      if [ {{start}} = true ]; then systemctl enable -q --now httpd; systemctl restart httpd; fi
+
+  - id: tcp-service
+    kind: setup
+    title: Small TCP/HTTP service
+    description: A systemd service that serves a directory over HTTP on a port (python3 http.server), used as an application endpoint.
+    params:
+      name: { type: unit, description: Unit name without .service }
+      port: { type: port }
+      directory: { type: path }
+      message: { type: string, default: InfraForge API endpoint }
+    script: |
+      name={{name}}; port={{port}}; dir={{directory}}
+      mkdir -p "$dir"
+      printf '%s\n' {{message}} > "$dir/index.html"
+      cat > "/etc/systemd/system/$name.service" <<EOF
+      [Unit]
+      Description=InfraForge lab endpoint $name
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      ExecStart=/usr/bin/python3 -m http.server $port --directory $dir
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      systemctl daemon-reload
+      systemctl enable -q --now "$name.service"
+    verify: |
+      for i in $(seq 1 20); do ss -ltnH "sport = :"{{port}} | grep -q . && exit 0; sleep 1; done; exit 1
+
+  # ------------------------------------------------------------ faults
+  - id: httpd-content-moved
+    kind: fault
+    title: Web content moved from root's home
+    description: >
+      Recreates the site's index.html in /root and moves it into the document root. mv keeps the source context
+      (admin_home_t), so httpd is denied access although the Unix permissions are fine.
+    params:
+      docroot: { type: path }
+      content: { type: string, default: InfraForge lab site }
+    script: |
+      docroot={{docroot}}
+      printf '%s\n' {{content}} > /root/index.html
+      chmod 644 /root/index.html
+      mv -f /root/index.html "$docroot/index.html"
+      semanage fcontext -d "$docroot(/.*)?" 2>/dev/null || true
+    verify: |
+      [ "$(stat -c %C {{docroot}}/index.html | cut -d: -f3)" = admin_home_t ]
+
+  - id: selinux-port-missing
+    kind: fault
+    title: Web port without SELinux label
+    description: Removes a local http_port_t label for the port (if any) and restarts httpd, which then fails to bind.
+    params:
+      port: { type: port }
+    script: |
+      port={{port}}
+      semanage port -d -t http_port_t -p tcp "$port" 2>/dev/null || true
+      systemctl enable -q httpd
+      systemctl restart httpd 2>/dev/null || true
+    verify: |
+      ! systemctl is-active -q httpd

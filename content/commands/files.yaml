@@ -1,0 +1,332 @@
+# Command reference: files, permissions, links, searching and archives.
+commands:
+  - id: ls
+    name: ls
+    group: Files & permissions
+    skills: [files, permissions, selinux]
+    objectives: [TOOLS-08, TOOLS-10, SEC-05]
+    purpose: List directory contents; with `-l` the type, permissions, link count, owner, group, size and time; with `-Z` the SELinux context.
+    syntax: ls [-l] [-a] [-d] [-Z] [-i] [-R] [PATH...]
+    options:
+      - { flag: "-l", meaning: "Long listing." }
+      - { flag: "-a", meaning: "Include hidden entries (names starting with a dot)." }
+      - { flag: "-d", meaning: "Show the directory itself, not its contents." }
+      - { flag: "-Z", meaning: "SELinux context (user:role:type:level)." }
+      - { flag: "-i", meaning: "Inode numbers (hard links share one)." }
+      - { flag: "-h", meaning: "Human-readable sizes with -l." }
+    examples:
+      - run: ls -ld /srv/devteam
+        explain: "`d` = directory, `rwxrws---` = owner rwx, group rwx with setgid (`s`), others nothing. The trailing `.` means an SELinux context exists and no ACL."
+        output: drwxrws---. 2 root devteam 6 Oct  4 10:12 /srv/devteam
+      - run: ls -Zd /var/www/html
+        explain: The type field (`httpd_sys_content_t`) is what the targeted policy checks.
+        output: system_u:object_r:httpd_sys_content_t:s0 /var/www/html
+    verify: Itself a verification tool.
+    mistakes:
+      - "`ls -l dir` lists the *contents*; add `-d` to see the directory's own permissions."
+      - "A `+` after the mode means an ACL is present and the classic bits do not tell the whole story (use `getfacl`)."
+    related: [stat, chmod, restorecon]
+    exam: "`ls -ld` and `ls -Z` are the two listings you will type most when checking permission and SELinux tasks."
+    drills:
+      - id: dir-itself
+        prompt: Show the long listing of the directory `/srv/data` itself, not its contents.
+        answers: ['ls -ld /srv/data', 'ls -dl /srv/data', 'ls -l -d /srv/data', 'ls -d -l /srv/data']
+        example: ls -ld /srv/data
+        explain: "`-d` lists the directory entry instead of descending into it."
+      - id: context
+        prompt: Show the SELinux context of the file `/var/www/html/index.html`.
+        answers: ['ls -Z /var/www/html/index.html', 'ls -lZ /var/www/html/index.html', 'ls -Zl /var/www/html/index.html', 'stat -c %C /var/www/html/index.html']
+        example: ls -Z /var/www/html/index.html
+        explain: "`-Z` adds the SELinux context column."
+
+  - id: stat
+    name: stat
+    group: Files & permissions
+    skills: [permissions, files]
+    objectives: [TOOLS-10]
+    purpose: Show every inode attribute of a file - octal and symbolic mode, owner, group, size, links, timestamps and SELinux context.
+    syntax: stat [-c FORMAT] FILE...
+    options:
+      - { flag: "-c '%a %U %G %n'", meaning: "Custom format: octal mode, owner, group, name. `%A` symbolic mode, `%C` SELinux context, `%i` inode." }
+    examples:
+      - run: stat -c '%a %A %U:%G %n' /srv/devteam /srv/dropbox
+        explain: Octal mode includes the special-bit digit, which `ls` only shows as letters.
+        output: |
+          2770 drwxrws--- root:devteam /srv/devteam
+          1777 drwxrwxrwt root:root /srv/dropbox
+    verify: Itself a verification tool.
+    mistakes:
+      - "Reading `%a` without its leading special-bit digit: `2770` and `770` are different modes."
+    related: [ls, chmod]
+    exam: "`stat -c %a` answers \"what is the octal mode?\" without converting letters in your head."
+    drills:
+      - id: octal
+        prompt: Print only the octal permission mode of `/etc/shadow`.
+        answers: ['stat -c %a /etc/shadow', 'stat -c ''%a'' /etc/shadow', 'stat -c "%a" /etc/shadow', 'stat --format=?%a /etc/shadow', 'stat --printf=?%a /etc/shadow']
+        example: stat -c %a /etc/shadow
+        explain: "`%a` is the access mode in octal."
+
+  - id: chmod
+    name: chmod
+    group: Files & permissions
+    skills: [permissions]
+    objectives: [TOOLS-10, FS-05]
+    purpose: Change permission bits, in octal (`2770`) or symbolic (`g+s`, `o-rwx`) form, including setuid, setgid and sticky.
+    syntax: chmod [-R] MODE FILE...
+    options:
+      - { flag: "u/g/o/a + - = r/w/x", meaning: "Symbolic: who (user, group, others, all), operation, bits." }
+      - { flag: "X", meaning: "Execute only for directories (and files already executable by someone) - safe with -R." }
+      - { flag: "s / t", meaning: "`u+s` setuid, `g+s` setgid, `o+t` (or `+t`) sticky." }
+      - { flag: "4/2/1 leading digit", meaning: "Octal special bits: 4 setuid, 2 setgid, 1 sticky." }
+      - { flag: "-R", meaning: "Recursive." }
+    examples:
+      - run: chmod 2770 /srv/devteam
+        explain: Setgid (new files inherit the group) + rwx for owner and group, nothing for others.
+      - run: chmod 1777 /srv/dropbox
+        explain: Everyone can create files, the sticky bit lets only owners delete or rename them.
+      - run: chmod -R g+rwX,o-rwx /srv/project
+        explain: Group gets read/write everywhere and execute on directories only; others lose everything.
+    output: "In `ls -l`, an `s` replaces `x` when setuid/setgid is set *with* execute, `S` when set *without* execute; `t`/`T` likewise for sticky."
+    verify: "`ls -ld PATH` or `stat -c %a PATH`; then test as the affected user with `su - user -c ...`."
+    mistakes:
+      - "`chmod 770` on a directory that had setgid keeps the setgid bit (GNU chmod preserves setuid/setgid on directories for short numeric modes); clear it with `chmod g-s` or a five-digit mode such as `00770`."
+      - "`chmod -R 755` makes every file executable. Use `X` or separate `find -type d/-type f` runs."
+      - "Fixing the file but not the directories above it: reading a file needs `x` on every directory in the path."
+    related: [chown, chgrp, umask, stat]
+    exam: Translate the requirement into owner/group/others first, then into digits; check special bits separately.
+    drills:
+      - id: setgid
+        prompt: Make `/srv/shared` rwx for owner and group, no access for others, with setgid. Use octal.
+        answers: ['chmod 2770 /srv/shared']
+        explain: 2 (setgid) + 7 (owner) + 7 (group) + 0 (others).
+      - id: sticky
+        prompt: Add the sticky bit to `/srv/public` without changing any other bit.
+        answers: ['chmod \+t /srv/public', 'chmod o\+t /srv/public', 'chmod a\+t /srv/public']
+        example: chmod +t /srv/public
+        explain: Symbolic mode changes only the named bit.
+      - id: others-off
+        prompt: Remove all permissions for *others* from `/srv/finance`, recursively.
+        answers: ['chmod -R o-rwx /srv/finance', 'chmod -R o= /srv/finance', 'chmod o-rwx -R /srv/finance', 'chmod --recursive o-rwx /srv/finance']
+        example: chmod -R o-rwx /srv/finance
+        explain: "`o-rwx` (or `o=`) clears the others class and leaves owner and group alone."
+
+  - id: chown
+    name: chown
+    group: Files & permissions
+    skills: [permissions]
+    objectives: [TOOLS-10, FS-05]
+    purpose: Change the owner and optionally the group of files (root only for the owner).
+    syntax: chown [-R] USER[:GROUP] FILE...
+    options:
+      - { flag: "USER:GROUP", meaning: "Set both at once. `USER:` sets the group to the user's primary group; `:GROUP` changes only the group." }
+      - { flag: "-R", meaning: "Recursive." }
+      - { flag: "--reference=FILE", meaning: "Copy owner and group from another file." }
+    examples:
+      - run: chown -R apache:apache /srv/catalog
+        explain: Hands a directory tree to the apache account.
+      - run: chown deploy:deploy /home/deploy/daily.txt
+        explain: Fix ownership after root copied a file into a user's home.
+    verify: "`ls -l` or `stat -c '%U:%G' FILE`."
+    mistakes:
+      - "Copying files as root into someone's home leaves them owned by root; the user cannot change or delete them where the directory denies it."
+    related: [chgrp, chmod]
+    exam: "`chown user:group` in one command saves a step over chown + chgrp."
+    drills:
+      - id: both
+        prompt: Make `alice` the owner and `devteam` the group of `/srv/plan.txt` in one command.
+        answers: ['chown alice:devteam /srv/plan.txt', 'chown alice\.devteam /srv/plan.txt']
+        example: chown alice:devteam /srv/plan.txt
+        explain: "`user:group` sets both (`user.group` is an older accepted form)."
+
+  - id: chgrp
+    name: chgrp
+    group: Files & permissions
+    skills: [permissions]
+    objectives: [TOOLS-10, FS-05]
+    purpose: Change the group owner of files. Non-root users can change the group to any group they belong to.
+    syntax: chgrp [-R] GROUP FILE...
+    options:
+      - { flag: "-R", meaning: "Recursive." }
+    examples:
+      - run: chgrp auditors /srv/reports /srv/reports/summary.txt
+        explain: Gives the auditors group ownership of the directory and the file, so group permissions apply to its members.
+    verify: "`ls -ld PATH`."
+    mistakes:
+      - "Changing the group but forgetting to grant group permissions (the bits still say `---` for the group)."
+    related: [chown, chmod]
+    exam: Group access problems are fixed with two commands - chgrp, then chmod g+...
+    drills:
+      - id: recursive
+        prompt: Give the group `web` ownership of `/srv/site` and everything below it.
+        answers: ['chgrp -R web /srv/site', 'chgrp --recursive web /srv/site', 'chown -R :web /srv/site']
+        example: chgrp -R web /srv/site
+        explain: "`-R` recurses; `chown -R :web` is equivalent."
+
+  - id: umask
+    name: umask
+    group: Files & permissions
+    skills: [umask]
+    objectives: [SEC-02]
+    purpose: Show or set the shell's file-creation mask - the bits removed from the defaults (666 for files, 777 for directories) when new files are created.
+    syntax: umask [-S] [MASK]
+    options:
+      - { flag: "-S", meaning: "Show the mask as the permissions that remain (`u=rwx,g=rx,o=rx`)." }
+    examples:
+      - run: umask
+        explain: RHEL 9 and 10 use 0022 for root and regular users by default (UMASK in /etc/login.defs).
+        output: "0022"
+      - run: umask 0027; touch f; mkdir d; ls -ld f d
+        explain: Files get 640 (666 minus 027), directories 750 (777 minus 027).
+        output: |
+          -rw-r-----. 1 alice alice 0 Oct  4 10:20 f
+          drwxr-x---. 2 alice alice 6 Oct  4 10:20 d
+      - run: echo 'umask 0027' >> /home/alice/.bashrc
+        explain: Persistent for one user's shells. For everyone, use a script in `/etc/profile.d/` (or UMASK in /etc/login.defs).
+    verify: "`su - USER -c umask` shows what the user gets at login."
+    mistakes:
+      - "Running `umask 027` at the prompt and calling it done: it only affects the current shell."
+      - "Expecting the umask to change existing files: it only applies at creation."
+      - "Subtracting digits for files without remembering that files never start with x: umask 0022 gives 644, not 755."
+    related: [chmod, su]
+    exam: A per-user umask goes in that user's `~/.bashrc` (read by login shells via `~/.bash_profile`); verify with `su - user -c umask`.
+    drills:
+      - id: set
+        prompt: Set the current shell's umask so new files get `rw-r-----`.
+        answers: ['umask 0?027', 'umask u=rwx,g=rx,o=']
+        example: umask 027
+        explain: 666 - 027 = 640 = rw-r-----.
+
+  - id: ln
+    name: ln
+    group: Files & permissions
+    skills: [files]
+    objectives: [TOOLS-09]
+    purpose: Create hard links (another name for the same inode) or symbolic links (a small file containing a path).
+    syntax: ln [-s] TARGET LINK_NAME
+    options:
+      - { flag: "-s", meaning: "Symbolic link. Without it, a hard link." }
+      - { flag: "-f", meaning: "Replace an existing link name." }
+    examples:
+      - run: ln -s /etc/httpd/conf/httpd.conf /root/httpd.conf
+        explain: A symbolic link; `ls -l` shows `httpd.conf -> /etc/httpd/conf/httpd.conf`.
+      - run: ln /srv/data/report.txt /srv/archive/report.txt
+        explain: A hard link; both names share one inode (`ls -i`), and the data stays until the last name is removed.
+    verify: "`ls -li` - hard links share an inode number and the link count rises; symlinks show `l` and `->`."
+    mistakes:
+      - "Hard links cannot cross file systems and cannot point to directories."
+      - "A relative symlink target is resolved relative to the link's directory, not your current directory."
+    related: [ls]
+    exam: Remember the argument order - target first, link name second.
+    drills:
+      - id: soft
+        prompt: Create a symbolic link `/root/hosts` pointing to `/etc/hosts`.
+        answers: ['ln -s /etc/hosts /root/hosts', 'ln -sf /etc/hosts /root/hosts', 'ln --symbolic /etc/hosts /root/hosts']
+        explain: Target first, then the new name.
+
+  - id: find
+    name: find
+    group: Files & permissions
+    skills: [files, permissions]
+    objectives: [TOOLS-08, FS-05]
+    purpose: Search the directory tree by name, owner, group, type, size, permissions or time, and optionally act on each match.
+    syntax: find [PATH...] [TESTS] [ACTIONS]
+    options:
+      - { flag: "-name / -iname", meaning: "Match a file name pattern (quote it)." }
+      - { flag: "-user / -group", meaning: "Owned by a user / group." }
+      - { flag: "-type f|d|l", meaning: "Regular file, directory, symlink." }
+      - { flag: "-perm -4000", meaning: "All listed bits set (here: setuid). `/MODE` = any bit set." }
+      - { flag: "-size +10M", meaning: "Larger than 10 MiB." }
+      - { flag: "-exec CMD {} \\;  /  -exec cp {} DIR \\;", meaning: "Run a command for each match." }
+    examples:
+      - run: find / -user maria -type f -exec cp -a {} /root/maria-files/ \;
+        explain: A classic task - copy every file owned by a user, preserving attributes.
+      - run: find /usr/bin -perm -4000
+        explain: Lists setuid programs.
+      - run: find /etc -name '*.conf' -size +20k 2>/dev/null
+        explain: Quoting the pattern stops the shell from expanding it in the current directory.
+    verify: Re-run the search; count with `| wc -l`.
+    mistakes:
+      - "Unquoted `-name *.conf` is expanded by the shell before find runs."
+      - "Searching `/` without `2>/dev/null` buries results in /proc permission errors."
+    related: [grep, ls]
+    exam: "`find / -user X` with `-exec cp -a` or `-exec cp --parents` is a recurring task shape."
+    drills:
+      - id: by-user
+        prompt: List every file and directory on the system owned by the user `harry`.
+        answers: ['find / -user harry', 'find / -user harry 2> ?/dev/null', 'find / -user harry -print']
+        example: find / -user harry
+        explain: "`-user` matches the owner; add `2>/dev/null` to hide permission errors."
+
+  - id: grep
+    name: grep
+    group: Text & archives
+    skills: [grep-regex, redirection]
+    objectives: [TOOLS-03, TOOLS-02]
+    purpose: Print lines that match a regular expression.
+    syntax: grep [options] PATTERN [FILE...]
+    options:
+      - { flag: "-i", meaning: "Ignore case." }
+      - { flag: "-v", meaning: "Invert: lines that do not match." }
+      - { flag: "-r / -R", meaning: "Search directories recursively." }
+      - { flag: "-E", meaning: "Extended regular expressions (`|`, `+`, `?`, `{n}` without backslashes)." }
+      - { flag: "-n / -c / -l", meaning: "Line numbers / count / only file names." }
+      - { flag: "^ $", meaning: "Anchors: start and end of line. `^$` matches empty lines." }
+    examples:
+      - run: grep -v '^#' /etc/ssh/sshd_config | grep -v '^$'
+        explain: Strip comments and empty lines to see only active settings.
+      - run: grep -E '^(root|maria):' /etc/passwd
+        explain: Extended regex alternation.
+      - run: grep 'ich' /usr/share/dict/words > /root/words.txt
+        explain: Save matches to a file, a common task shape (keep the order of the original).
+    verify: "`wc -l` on the output file and `head` to compare with the source."
+    mistakes:
+      - "Forgetting to quote patterns that contain `*`, `$` or spaces."
+      - "Using `-E` syntax without `-E` (`grep 'a|b'` searches for the literal text `a|b`)."
+    related: [find]
+    exam: Output-to-file tasks are graded on exact content; do not add headers, sort or deduplicate unless asked.
+    drills:
+      - id: no-comments
+        prompt: Show the lines of `/etc/fstab` that do **not** start with `#`.
+        answers: ['grep -v ''\^#'' /etc/fstab', 'grep -v "\^#" /etc/fstab', 'grep -v \^# /etc/fstab', 'grep -v -E ''\^#'' /etc/fstab', 'grep -Ev ''\^#'' /etc/fstab']
+        example: "grep -v '^#' /etc/fstab"
+        explain: "`-v` inverts the match; `^#` anchors the hash to the start of the line."
+
+  - id: tar
+    name: tar
+    group: Text & archives
+    skills: [archives]
+    objectives: [TOOLS-06]
+    purpose: Create, list and extract archives, optionally compressed with gzip (`z`), bzip2 (`j`) or xz (`J`).
+    syntax: tar -c|-t|-x [-z|-j|-J] -f ARCHIVE [FILES...]
+    options:
+      - { flag: "-c / -t / -x", meaning: "Create / list / extract." }
+      - { flag: "-f FILE", meaning: "Archive file name (must be followed by the name)." }
+      - { flag: "-z / -j / -J", meaning: "gzip (.tar.gz) / bzip2 (.tar.bz2) / xz (.tar.xz)." }
+      - { flag: "-v", meaning: "Verbose: list files as processed." }
+      - { flag: "-C DIR", meaning: "Change to DIR first (extract somewhere else)." }
+      - { flag: "--selinux / --acls / --xattrs", meaning: "Store or restore SELinux contexts, ACLs and extended attributes." }
+    examples:
+      - run: tar -cjf /root/etc-backup.tar.bz2 /etc
+        explain: bzip2-compressed archive of /etc. tar strips the leading `/` from member names.
+        output: "tar: Removing leading `/' from member names"
+      - run: tar -tf /root/etc-backup.tar.bz2 | head -3
+        explain: List contents; modern GNU tar detects the compression when reading.
+      - run: tar -xzf site.tar.gz -C /var/www/html
+        explain: Extract into a specific directory.
+    verify: "`tar -tf ARCHIVE` lists the members; `file ARCHIVE` shows the compression type."
+    mistakes:
+      - "Putting another option between `-f` and the file name (`-fcz x.tgz` treats `cz` oddly). Keep `f` last."
+      - "Naming a file `.tar.gz` but compressing with `-j`: graders and humans check the real format."
+    related: [find]
+    exam: Match the compression flag to the requested format and extension, then list the archive to prove it.
+    drills:
+      - id: bzip2
+        prompt: Create a bzip2-compressed archive `/root/logs.tar.bz2` of the directory `/var/log`.
+        answers: ['tar -?cjf /root/logs\.tar\.bz2 /var/log', 'tar -?jcf /root/logs\.tar\.bz2 /var/log', 'tar -?cvjf /root/logs\.tar\.bz2 /var/log', 'tar -?cjvf /root/logs\.tar\.bz2 /var/log', 'tar -c -j -f /root/logs\.tar\.bz2 /var/log', 'tar --create --bzip2 --file=/root/logs\.tar\.bz2 /var/log']
+        example: tar -cjf /root/logs.tar.bz2 /var/log
+        explain: "`c` create, `j` bzip2, `f` file name."
+      - id: gzip-extract
+        prompt: Extract the gzip archive `site.tar.gz` into `/srv/site`.
+        answers: ['tar -?xzf site\.tar\.gz -C /srv/site', 'tar -?zxf site\.tar\.gz -C /srv/site', 'tar -?xf site\.tar\.gz -C /srv/site', 'tar -?xvzf site\.tar\.gz -C /srv/site', 'tar -?xzvf site\.tar\.gz -C /srv/site', 'tar -C /srv/site -xzf site\.tar\.gz', 'tar -C /srv/site -xf site\.tar\.gz']
+        example: tar -xzf site.tar.gz -C /srv/site
+        explain: "`-C` changes the extraction directory."

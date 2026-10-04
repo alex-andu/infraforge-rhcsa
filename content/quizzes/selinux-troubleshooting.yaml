@@ -1,0 +1,100 @@
+lesson: selinux-troubleshooting
+questions:
+  - id: st-01
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SEC-05, SEC-07]
+    skills: [selinux]
+    context: |
+      ```text
+      avc:  denied  { name_bind } for  pid=2301 comm="httpd" src=8088
+        scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0 tclass=tcp_socket permissive=0
+      ```
+    stem: Which fix matches this denial?
+    options:
+      - { id: a, text: "`semanage port -a -t http_port_t -p tcp 8088`", correct: true, why: "name_bind on a tcp_socket = the port needs a type httpd may bind." }
+      - { id: b, text: "`restorecon -Rv /var/www`", why: "Not a file problem." }
+      - { id: c, text: "`firewall-cmd --add-port=8088/tcp`", why: "The firewall does not stop a local bind." }
+      - { id: d, text: "`setsebool -P httpd_can_network_connect on`", why: "That boolean covers outgoing connections, not binding a listening port." }
+    explanation: tclass=tcp_socket and name_bind point to a port label.
+
+  - id: st-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SEC-05, RUN-07]
+    skills: [selinux, logs]
+    stem: Show the SELinux denials logged in the last ten minutes.
+    answers: ['ausearch -m (AVC|avc) -ts recent', 'ausearch -ts recent -m (AVC|avc)', 'ausearch -m (AVC|avc) -ts recent -i', 'ausearch -i -m (AVC|avc) -ts recent']
+    example: ausearch -m AVC -ts recent
+    explanation: "`-ts recent` = the last 10 minutes."
+
+  - id: st-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-06]
+    skills: [selinux]
+    stem: "A denial shows `tcontext=unconfined_u:object_r:admin_home_t:s0 tclass=file` for httpd reading `/var/www/html/report.html`. What is the simplest correct fix?"
+    options:
+      - { id: a, text: "`restorecon -v /var/www/html/report.html`", correct: true, why: "/var/www already has a rule; restorecon applies it." }
+      - { id: b, text: "`semanage fcontext -a -t admin_home_t '/var/www(/.*)?'`", why: "That would mislabel all web content." }
+      - { id: c, text: "`chmod 777 report.html`", why: "DAC is not the problem." }
+      - { id: d, text: "`setsebool -P httpd_read_user_content on`", why: "Widens policy instead of fixing a mislabeled file." }
+    explanation: The file was moved from root's home and kept its label; the existing rule for /var/www gives the right type.
+
+  - id: st-04
+    type: order
+    kind: order
+    level: intermediate
+    objectives: [SEC-05, SEC-06]
+    skills: [selinux]
+    stem: Order the troubleshooting method for a service failing with SELinux enforcing.
+    items:
+      - "Check service status, permissions and firewall"
+      - "Search for AVC denials"
+      - "Identify the operation, target type and class"
+      - "Apply the persistent fix (label, port or boolean)"
+      - "Re-test with SELinux enforcing and look for new denials"
+    explanation: Rule out non-SELinux causes, read the evidence, fix the specific cause, verify.
+
+  - id: st-05
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [SEC-04, SEC-05]
+    skills: [selinux]
+    stem: Which statements are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "In permissive mode SELinux logs every access it would deny.", correct: true, why: "That is why a short permissive test can reveal all denials at once." }
+      - { id: b, text: "permissive=1 in an AVC means the access was blocked.", why: "1 means only logged." }
+      - { id: c, text: "Fixing one denial can reveal another that was not reached before.", correct: true, why: "A failed first step hides later ones." }
+      - { id: d, text: "audit2allow is the standard fix for mislabeled files.", why: "Relabel instead; audit2allow widens the policy." }
+    explanation: Denials appear one at a time in enforcing mode; re-test after every fix.
+
+  - id: st-06
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [SEC-08]
+    skills: [selinux]
+    stem: A web application must connect to a remote MariaDB server on port 3306. The AVC shows `name_connect` with `tcontext=...mysqld_port_t`. Which fix is appropriate?
+    options:
+      - { id: a, text: "`semanage port -a -t http_port_t -p tcp 3306`", why: "3306 is correctly labeled as a database port; relabeling it would break MariaDB's own policy." }
+      - { id: b, text: "`setsebool -P httpd_can_network_connect_db on`", correct: true, why: "This boolean allows httpd to connect to database ports." }
+      - { id: c, text: "`setenforce 0`", why: "Never a fix." }
+      - { id: d, text: "`restorecon -Rv /var/www`", why: "The denial is about a network connection." }
+    explanation: Legitimate optional behaviour is enabled by a boolean.
+
+  - id: st-07
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [SEC-07]
+    skills: [selinux]
+    stem: Allow sshd to listen on TCP port **2222** by labeling the port.
+    answers: ['semanage port -a -t ssh_port_t -p tcp 2222', 'semanage port -a -p tcp -t ssh_port_t 2222', 'semanage port --add --type ssh_port_t --proto tcp 2222']
+    example: semanage port -a -t ssh_port_t -p tcp 2222
+    explanation: sshd_t may bind ports of type ssh_port_t.

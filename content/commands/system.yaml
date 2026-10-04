@@ -1,0 +1,405 @@
+# Command reference: services, boot, logs, processes, scheduling, tuning and time.
+commands:
+  - id: systemctl
+    name: systemctl
+    group: Services & boot
+    skills: [systemd, boot]
+    objectives: [DEPLOY-02, RUN-09, NET-03, DEPLOY-03, RUN-01, RUN-02]
+    purpose: Control systemd - start, stop and enable units, read their state, change targets, reboot and power off.
+    syntax: systemctl COMMAND [UNIT...]
+    options:
+      - { flag: "start / stop / restart / reload UNIT", meaning: "Change the running state now (not at boot)." }
+      - { flag: "enable / disable UNIT [--now]", meaning: "Start / do not start at boot (creates or removes `.wants` symlinks). `--now` also starts or stops it." }
+      - { flag: "status UNIT", meaning: "Loaded/enabled state, active state, main PID, recent log lines." }
+      - { flag: "is-active / is-enabled / is-failed", meaning: "One-word answers, ideal for checks and scripts." }
+      - { flag: "mask / unmask", meaning: "Link the unit to /dev/null so it cannot be started at all, even manually or as a dependency." }
+      - { flag: "daemon-reload", meaning: "Re-read unit files and generators (needed after editing units or /etc/fstab)." }
+      - { flag: "get-default / set-default TARGET", meaning: "Read / change the boot target." }
+      - { flag: "isolate TARGET", meaning: "Switch the running system to a target now." }
+      - { flag: "--failed, list-units, list-unit-files", meaning: "Overviews of units." }
+      - { flag: "reboot / poweroff", meaning: "Clean reboot or shutdown." }
+    examples:
+      - run: systemctl enable --now httpd
+        explain: Running now and at every boot - the usual exam requirement.
+        output: Created symlink '/etc/systemd/system/multi-user.target.wants/httpd.service' → '/usr/lib/systemd/system/httpd.service'.
+      - run: systemctl status sshd
+        explain: "The `Loaded:` line shows enablement (`enabled; preset: enabled`), `Active:` the runtime state."
+        output: |
+          ● sshd.service - OpenSSH server daemon
+               Loaded: loaded (/usr/lib/systemd/system/sshd.service; enabled; preset: enabled)
+               Active: active (running) since Sun 2026-10-04 10:00:12 UTC; 2h ago
+             Main PID: 912 (sshd)
+      - run: systemctl set-default multi-user.target
+        explain: Text-mode boot from now on.
+      - run: systemctl --failed
+        explain: The first command to run on a machine that "is not working".
+    verify: "`systemctl is-active UNIT; systemctl is-enabled UNIT`, and for targets `systemctl get-default`. The real proof is a reboot."
+    mistakes:
+      - "`systemctl start` without `enable`: the service is gone after the next reboot."
+      - "Editing a unit or /etc/fstab and forgetting `systemctl daemon-reload`."
+      - "`systemctl isolate` changes the running system only; it does not change the default target."
+      - "Masking when the task says disable: a masked unit cannot be started even by hand."
+    related: [journalctl, ss, ps]
+    exam: Every service task has two halves - running now and enabled at boot. `enable --now` covers both.
+    drills:
+      - id: enable-now
+        prompt: Start `chronyd` now and make it start at every boot, in one command.
+        answers: ['systemctl enable --now chronyd(\.service)?', 'systemctl --now enable chronyd(\.service)?']
+        example: systemctl enable --now chronyd
+        explain: "`enable --now` = enable + start."
+      - id: default-target
+        prompt: Make the system boot into the text-mode multi-user target by default.
+        answers: ['systemctl set-default multi-user(\.target)?']
+        example: systemctl set-default multi-user.target
+        explain: "`set-default` rewrites `/etc/systemd/system/default.target`."
+      - id: failed
+        prompt: List all units that are in the failed state.
+        answers: ['systemctl --failed', 'systemctl list-units --failed', 'systemctl list-units --state=failed', 'systemctl --state=failed']
+        example: systemctl --failed
+        explain: The quickest overview of what went wrong at boot.
+
+  - id: journalctl
+    name: journalctl
+    group: Services & boot
+    skills: [logs, systemd]
+    objectives: [RUN-07, RUN-08]
+    purpose: Read the systemd journal - every message from the kernel, services and syslog, indexed and filterable.
+    syntax: journalctl [-u UNIT] [-b [N]] [-p PRIORITY] [--since TIME] [-f] [-x] [-e]
+    options:
+      - { flag: "-u UNIT", meaning: "Only messages from one unit." }
+      - { flag: "-b / -b -1", meaning: "This boot / the previous boot (previous boots need a persistent journal)." }
+      - { flag: "-p err", meaning: "Priority err and more severe (emerg, alert, crit, err)." }
+      - { flag: "--since / --until", meaning: "Time filters: `--since '10 min ago'`, `--since today`, `--since '2026-10-04 09:00'`." }
+      - { flag: "-f", meaning: "Follow new messages (like tail -f)." }
+      - { flag: "-x / -e", meaning: "Add explanations / jump to the end." }
+      - { flag: "--list-boots", meaning: "Boots stored in the journal." }
+      - { flag: "_COMM= / _PID= / _UID=", meaning: "Field matches, for example `_COMM=sshd`." }
+    examples:
+      - run: journalctl -u inventory-agent -b --no-pager | tail -5
+        explain: The unit's messages from this boot - the first place to look when a service fails.
+        output: "Oct 04 10:05:01 servera systemd[1]: inventory-agent.service: Unable to locate executable '/usr/local/bin/inventory-agent': Permission denied"
+      - run: journalctl -p err -b
+        explain: Every error since boot, from any source.
+      - run: journalctl --list-boots
+        explain: More than one entry means the journal persists across reboots.
+        output: |
+          IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY
+           -1 5c0d3e6f0a2b4c1d9e8f7a6b5c4d3e2f Sat 2026-10-03 08:00:01 UTC Sat 2026-10-03 22:10:44 UTC
+            0 1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6 Sun 2026-10-04 09:58:12 UTC Sun 2026-10-04 12:01:03 UTC
+    verify: "Persistent journal: `/var/log/journal/` exists and `journalctl --list-boots` shows previous boots after a reboot."
+    mistakes:
+      - "Expecting `-b -1` to work on a machine whose journal is only in /run (volatile)."
+      - "To make the journal persistent, create `/var/log/journal` or set `Storage=persistent` in a drop-in such as `/etc/systemd/journald.conf.d/persistent.conf`, then restart systemd-journald."
+    related: [systemctl, ausearch]
+    exam: "`journalctl -u UNIT` after every failed start. For \"preserve journals\", set Storage=persistent and restart systemd-journald."
+    drills:
+      - id: unit
+        prompt: Show the journal messages of the `sshd` unit for the current boot only.
+        answers: ['journalctl -u sshd(\.service)? -b', 'journalctl -b -u sshd(\.service)?', 'journalctl -bu sshd(\.service)?', 'journalctl --unit=?sshd(\.service)? -b', 'journalctl -b 0 -u sshd(\.service)?', 'journalctl -u sshd(\.service)? -b 0']
+        example: journalctl -u sshd -b
+        explain: "`-u` filters by unit, `-b` by boot."
+      - id: errors
+        prompt: Show all messages of priority **err** or higher since the system booted.
+        answers: ['journalctl -p err -b', 'journalctl -b -p err', 'journalctl -p 3 -b', 'journalctl -b -p 3', 'journalctl -p err -b 0', 'journalctl --priority=err -b']
+        example: journalctl -p err -b
+        explain: Priorities are emerg(0) alert(1) crit(2) err(3) warning(4) notice(5) info(6) debug(7).
+
+  - id: ps
+    name: ps
+    group: Processes
+    skills: [processes, selinux]
+    objectives: [RUN-04, SEC-05]
+    purpose: Snapshot of running processes - owner, PID, CPU and memory use, command, and SELinux domain with `-Z`.
+    syntax: ps aux | ps -ef | ps -eo FIELDS --sort=-FIELD | ps -eZ
+    options:
+      - { flag: "aux", meaning: "BSD style: all processes with user, %CPU, %MEM, state, command." }
+      - { flag: "-ef", meaning: "System V style: UID, PID, PPID, start time, command." }
+      - { flag: "-eo pid,user,%cpu,%mem,comm --sort=-%cpu", meaning: "Choose columns and sort descending by CPU." }
+      - { flag: "-Z / axZ", meaning: "Add the SELinux context (domain) column." }
+    examples:
+      - run: ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu | head -5
+        explain: The top CPU consumers.
+        output: |2
+              PID USER     %CPU %MEM COMMAND
+             2210 maria    98.7  0.1 sha1sum
+              912 root      0.3  0.4 sshd
+      - run: ps -eZ | grep httpd
+        explain: Web server processes run in the `httpd_t` domain.
+        output: system_u:system_r:httpd_t:s0           1702 ?        00:00:00 httpd
+    verify: Itself a verification tool; `top` gives a live view.
+    mistakes:
+      - "`ps aux | grep name` also matches the grep process itself; use `pgrep -a name` instead."
+    related: [kill, nice]
+    exam: Find the process by resource use with `ps --sort` or `top`, then act on its PID.
+    drills:
+      - id: domain
+        prompt: Show all processes with their SELinux context.
+        answers: ['ps -eZ', 'ps axZ', 'ps -efZ', 'ps auxZ', 'ps -Ze', 'ps Zax', 'ps -e -Z']
+        example: ps -eZ
+        explain: "`-Z` adds the context column; `-e` selects every process."
+
+  - id: kill
+    name: kill / pkill
+    group: Processes
+    skills: [processes]
+    objectives: [RUN-04]
+    purpose: Send a signal to processes by PID (`kill`) or by name, user or terminal (`pkill`, `killall`).
+    syntax: kill [-SIGNAL] PID... | pkill [-SIGNAL] [-u USER] PATTERN
+    options:
+      - { flag: "-15 / -TERM", meaning: "Default: ask the process to terminate cleanly." }
+      - { flag: "-9 / -KILL", meaning: "Kill immediately; the process cannot clean up. Last resort." }
+      - { flag: "-1 / -HUP", meaning: "Hang up; many daemons reload their configuration." }
+      - { flag: "-l", meaning: "List signal names." }
+      - { flag: "pkill -u USER", meaning: "Signal every process of a user." }
+    examples:
+      - run: kill 2210
+        explain: Sends SIGTERM to PID 2210.
+      - run: pkill -u maria sha1sum
+        explain: Kills maria's sha1sum processes only.
+    verify: "`ps -p PID` or `pgrep -a NAME` returns nothing afterwards."
+    mistakes:
+      - "Reaching for `-9` first: services lose the chance to flush data and remove lock files."
+    related: [ps, nice]
+    exam: Identify by resource use, terminate with SIGTERM, escalate to SIGKILL only if it ignores TERM.
+    drills:
+      - id: term
+        prompt: Ask process **4242** to terminate cleanly.
+        answers: ['kill 4242', 'kill -15 4242', 'kill -TERM 4242', 'kill -SIGTERM 4242', 'kill -s TERM 4242']
+        explain: SIGTERM (15) is kill's default signal.
+
+  - id: nice
+    name: nice / renice
+    group: Processes
+    skills: [processes]
+    objectives: [RUN-05]
+    purpose: Start a process with a scheduling priority (`nice`) or change the priority of a running one (`renice`). Nice values go from -20 (most favoured) to 19 (least).
+    syntax: nice -n N COMMAND | renice -n N -p PID
+    options:
+      - { flag: "-n N", meaning: "Niceness. Positive = lower priority. Only root may set negative values or lower an existing value." }
+      - { flag: "renice -p PID / -u USER", meaning: "Target a process or all processes of a user." }
+    examples:
+      - run: nice -n 15 tar -czf /root/big.tgz /srv
+        explain: Runs a heavy job without stealing CPU time from interactive work.
+      - run: renice -n 5 -p 2210
+        explain: Lowers the priority of a running process.
+        output: "2210 (process ID) old priority 0, new priority 5"
+      - run: ps -o pid,ni,comm -p 2210
+        explain: The NI column shows the nice value.
+    verify: "`ps -o pid,ni,comm -p PID` or the NI column in `top`."
+    mistakes:
+      - "Confusing direction: a *higher* nice value means a *lower* priority."
+    related: [ps, kill]
+    exam: Read whether the task wants the process to get more (negative) or less (positive) CPU.
+    drills:
+      - id: renice
+        prompt: Change the nice value of the running process **2210** to **10**.
+        answers: ['renice -n 10 -p 2210', 'renice -n 10 2210', 'renice 10 -p 2210', 'renice 10 2210', 'renice -n 10 --pid 2210']
+        example: renice -n 10 -p 2210
+        explain: renice changes a running process; nice only applies when starting one.
+
+  - id: ss
+    name: ss
+    group: Services & boot
+    skills: [systemd, selinux, firewalld]
+    objectives: [RUN-09]
+    purpose: Show sockets - which programs listen on which ports and addresses.
+    syntax: ss [-t] [-u] [-l] [-n] [-p]
+    options:
+      - { flag: "-t / -u", meaning: "TCP / UDP." }
+      - { flag: "-l", meaning: "Listening sockets only." }
+      - { flag: "-n", meaning: "Numeric ports and addresses (no name lookups)." }
+      - { flag: "-p", meaning: "Show the owning process (root needed for other users' processes)." }
+    examples:
+      - run: ss -tlnp
+        explain: Every TCP listener with its process.
+        output: |
+          State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process
+          LISTEN 0      128          0.0.0.0:22        0.0.0.0:*     users:(("sshd",pid=912,fd=3))
+          LISTEN 0      511                *:80              *:*     users:(("httpd",pid=1702,fd=4))
+    verify: Itself a verification tool. Listening locally does not mean reachable remotely - the firewall decides that.
+    mistakes:
+      - "Assuming a service listens because it is active: check the port, it may be bound to 127.0.0.1 only."
+    related: [systemctl, firewall-cmd, curl]
+    exam: After changing a service's port, `ss -tlnp` proves it actually listens there.
+    drills:
+      - id: listeners
+        prompt: List all listening TCP sockets with numeric ports and the owning processes.
+        answers: ['ss -tlnp', 'ss -tnlp', 'ss -ltnp', 'ss -lntp', 'ss -plnt', 'ss -pltn', 'ss -nltp', 'ss -ntlp', 'ss -tlpn', 'ss -lptn']
+        example: ss -tlnp
+        explain: t = TCP, l = listening, n = numeric, p = process.
+
+  - id: free
+    name: free
+    group: Processes
+    skills: [swap, processes]
+    objectives: [STOR-06, RUN-04]
+    purpose: Show RAM and swap totals, usage and availability.
+    syntax: free [-h|-m]
+    options:
+      - { flag: "-h / -m", meaning: "Human-readable / MiB." }
+    examples:
+      - run: free -h
+        explain: "`available` is what applications can still get; the Swap line grows when you add swap space."
+        output: |2
+                         total        used        free      shared  buff/cache   available
+          Mem:           1.7Gi       412Mi       1.0Gi       8.0Mi       380Mi       1.3Gi
+          Swap:          2.0Gi          0B       2.0Gi
+    verify: Itself a verification tool; `swapon --show` lists each swap area.
+    mistakes:
+      - "Reading `free` as \"unused memory is wasted\": the kernel uses idle RAM as cache, which is why `available` matters."
+    related: [swapon, mkswap]
+    exam: Check the Swap total before and after adding swap.
+    drills:
+      - id: human
+        prompt: Show memory and swap usage in human-readable units.
+        answers: ['free -h', 'free --human']
+        explain: "`-h` picks suitable units automatically."
+
+  - id: crontab
+    name: crontab / at
+    group: Scheduling
+    skills: [scheduling]
+    objectives: [DEPLOY-01]
+    purpose: Schedule recurring jobs per user with cron (`crontab`), or one-off jobs with `at`. systemd timers are the third option.
+    syntax: crontab [-u USER] -e|-l|-r | at TIME
+    options:
+      - { flag: "-e / -l / -r", meaning: "Edit / list / remove the crontab." }
+      - { flag: "-u USER", meaning: "Work on another user's crontab (root)." }
+      - { flag: "min hour day-of-month month day-of-week command", meaning: "The five time fields; `*` any, `*/5` every 5, `1-5` ranges, `1,3` lists. Day 0 and 7 are Sunday." }
+      - { flag: "at now + 5 minutes / atq / atrm N", meaning: "Queue, list and remove one-off jobs (needs atd running)." }
+    examples:
+      - run: crontab -u natasha -e
+        explain: "Add `23 14 * * * /bin/echo hello` to run at 14:23 every day as natasha."
+      - run: crontab -l -u natasha
+        explain: Show the user's jobs.
+        output: "23 14 * * * /bin/echo hello"
+      - run: echo 'tar -czf /root/etc.tgz /etc' | at now + 1 hour
+        explain: One-off job; `atq` lists it.
+    verify: "`crontab -l -u USER`; the cron daemon (`crond`) must be enabled and running. For at, `atq`."
+    mistakes:
+      - "Writing a user crontab line into /etc/crontab or /etc/cron.d/ without the extra user field those files require."
+      - "Mixing up day-of-week and day-of-month positions."
+    related: [systemctl]
+    exam: Read the schedule twice - minute first, hour second. `*/2` in the minute field means every two minutes, not twice an hour.
+    drills:
+      - id: list
+        prompt: As root, list the crontab of the user `natasha`.
+        answers: ['crontab -l -u natasha', 'crontab -u natasha -l']
+        explain: "`-u` selects the user, `-l` lists."
+
+  - id: tuned-adm
+    name: tuned-adm
+    group: Services & boot
+    skills: [tuning]
+    objectives: [RUN-06]
+    purpose: Inspect and switch tuned performance profiles (sets of kernel and device settings for a workload).
+    syntax: tuned-adm active | list | recommend | profile NAME | off
+    options:
+      - { flag: "active", meaning: "The profile in use." }
+      - { flag: "recommend", meaning: "The profile tuned suggests for this hardware (for example virtual-guest in a VM)." }
+      - { flag: "profile NAME", meaning: "Switch profile; persists across reboots." }
+    examples:
+      - run: tuned-adm recommend
+        explain: On a virtual machine this is normally `virtual-guest`.
+        output: virtual-guest
+      - run: tuned-adm profile virtual-guest && tuned-adm active
+        explain: Apply and confirm.
+        output: "Current active profile: virtual-guest"
+    verify: "`tuned-adm active`; the `tuned` service must be enabled and running."
+    mistakes:
+      - "Setting a profile while tuned is stopped or disabled: it will not be applied after reboot."
+    related: [systemctl]
+    exam: "\"Set the recommended profile\" means run `tuned-adm recommend` first, then apply exactly that name."
+    drills:
+      - id: recommend
+        prompt: Show which tuned profile is recommended for this system.
+        answers: ['tuned-adm recommend']
+        explain: tuned detects the platform (bare metal, VM) and suggests a profile.
+
+  - id: chronyc
+    name: chronyc
+    group: Services & boot
+    skills: [time]
+    objectives: [DEPLOY-04]
+    purpose: Query the chronyd NTP client - which time sources it uses and whether the clock is synchronised. Servers are configured in `/etc/chrony.conf`.
+    syntax: chronyc sources [-v] | chronyc tracking
+    options:
+      - { flag: "sources -v", meaning: "Configured sources with state; `^*` marks the one in use." }
+      - { flag: "tracking", meaning: "Offset and synchronisation details." }
+    examples:
+      - run: chronyc sources
+        explain: "After adding `server time.lab.example iburst` to /etc/chrony.conf and restarting chronyd."
+        output: |
+          MS Name/IP address         Stratum Poll Reach LastRx Last sample
+          ===============================================================================
+          ^* time.lab.example              2   6    17    12   +105us[ +210us] +/-   18ms
+      - run: timedatectl
+        explain: "`System clock synchronized: yes` and `NTP service: active` confirm the client works."
+    verify: "`chronyc sources` shows the configured server, `timedatectl` shows synchronized: yes."
+    mistakes:
+      - "Editing /etc/chrony.conf without restarting chronyd."
+      - "Leaving the default `pool` line when the task says to use only one server."
+    related: [systemctl]
+    exam: Configure, restart chronyd, enable it, and confirm with `chronyc sources`.
+    drills:
+      - id: sources
+        prompt: List the time sources chronyd is using.
+        answers: ['chronyc sources', 'chronyc sources -v', 'chronyc -n sources']
+        explain: "`^*` marks the selected source."
+
+  - id: grubby
+    name: grubby
+    group: Services & boot
+    skills: [boot]
+    objectives: [DEPLOY-06]
+    purpose: Change boot loader entries (kernel arguments, default kernel) on RHEL's BLS-based GRUB configuration.
+    syntax: grubby --info=ALL | --default-kernel | --set-default=KERNEL | --update-kernel=ALL --args="..." | --remove-args="..."
+    options:
+      - { flag: "--info=ALL", meaning: "Show every boot entry with its kernel arguments." }
+      - { flag: "--default-kernel", meaning: "Path of the default kernel." }
+      - { flag: "--update-kernel=ALL --args=ARGS", meaning: "Add kernel arguments to all entries (persistent)." }
+      - { flag: "--remove-args=ARGS", meaning: "Remove kernel arguments." }
+    examples:
+      - run: grubby --update-kernel=ALL --args="audit=1"
+        explain: Adds a kernel argument to every installed kernel.
+      - run: grubby --info=DEFAULT | grep args
+        explain: Verify the arguments of the default entry.
+        output: args="ro crashkernel=1G-4G:192M,4G-64G:256M,64G-:512M rhgb quiet audit=1"
+    verify: "`grubby --info=DEFAULT`, then reboot and read `/proc/cmdline`."
+    mistakes:
+      - "Editing kernel arguments in the GRUB menu at boot: that change lasts for one boot only."
+      - "Changing GRUB_TIMEOUT in /etc/default/grub without regenerating: run `grub2-mkconfig -o /boot/grub2/grub.cfg`."
+    related: [systemctl]
+    exam: "Persistent kernel argument = `grubby --update-kernel=ALL --args=...`. GRUB menu settings = /etc/default/grub + grub2-mkconfig."
+    drills:
+      - id: args
+        prompt: Add the kernel argument `quiet` to every boot entry.
+        answers: ['grubby --update-kernel=ALL --args=quiet', 'grubby --update-kernel=ALL --args=["'']quiet["'']', 'grubby --update-kernel ALL --args quiet']
+        example: grubby --update-kernel=ALL --args=quiet
+        explain: "`--update-kernel=ALL` targets every entry."
+
+  - id: hostnamectl
+    name: hostnamectl
+    group: Networking
+    skills: [name-resolution]
+    objectives: [NET-02]
+    purpose: Show or set the system host name (written to /etc/hostname, persistent).
+    syntax: hostnamectl [hostname [NAME]] | hostnamectl set-hostname NAME
+    options:
+      - { flag: "set-hostname NAME / hostname NAME", meaning: "Set the static host name." }
+    examples:
+      - run: hostnamectl set-hostname servera.lab.example
+        explain: Persistent immediately; new shells show the new name in the prompt.
+      - run: hostnamectl
+        explain: Shows static host name, OS, kernel and virtualization.
+    verify: "`hostname`, `cat /etc/hostname`."
+    mistakes:
+      - "Using the `hostname NAME` command: it changes the running name only and is lost at reboot."
+    related: [nmcli, getent]
+    exam: Always use hostnamectl, then check /etc/hostname.
+    drills:
+      - id: set
+        prompt: Set the host name permanently to `node1.example.com`.
+        answers: ['hostnamectl set-hostname node1\.example\.com', 'hostnamectl hostname node1\.example\.com', 'nmcli general hostname node1\.example\.com']
+        example: hostnamectl set-hostname node1.example.com
+        explain: hostnamectl writes /etc/hostname.

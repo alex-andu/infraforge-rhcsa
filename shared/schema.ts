@@ -213,7 +213,7 @@ export const Topology = z.object({
 
 const guidedStep = z.object({
   title: z.string(),
-  explain: md,
+  explain: md.optional(),
   command: z.string().optional(),
   expected: z.string().optional(),
   why: md.optional(),

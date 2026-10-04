@@ -1,0 +1,386 @@
+# Command reference: disks, partitions, file systems, mounts, swap and NFS.
+commands:
+  - id: lsblk
+    name: lsblk
+    group: Disks & file systems
+    skills: [block-devices]
+    objectives: [STOR-01]
+    purpose: Tree of block devices - disks, partitions, LVM volumes - with sizes, types, file systems and mount points.
+    syntax: lsblk [-f] [-o COLUMNS] [DEVICE]
+    options:
+      - { flag: "-f", meaning: "File system type, label, UUID and mount point." }
+      - { flag: "-o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS", meaning: "Choose columns." }
+      - { flag: "-p", meaning: "Full device paths." }
+    examples:
+      - run: lsblk
+        explain: An empty disk has no children and no mount point - the one you are allowed to use.
+        output: |
+          NAME          MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+          sda             8:0    0   20G  0 disk
+          ├─sda1          8:1    0    1G  0 part /boot
+          └─sda2          8:2    0   19G  0 part
+            ├─rhel-root 253:0    0   17G  0 lvm  /
+            └─rhel-swap 253:1    0    2G  0 lvm  [SWAP]
+          sdb             8:16   0    5G  0 disk
+      - run: lsblk -f /dev/sdb
+        explain: Shows the file systems, labels and UUIDs on one disk.
+    verify: Itself a verification tool.
+    mistakes:
+      - "Assuming the new disk is `/dev/sdb` (or `vdb`): names depend on the controller. Read lsblk every time."
+    related: [blkid, parted, findmnt]
+    exam: Run lsblk before and after every storage change; it shows the whole picture in one screen.
+    drills:
+      - id: fs
+        prompt: Show all block devices with their file system types, labels and UUIDs.
+        answers: ['lsblk -f', 'lsblk --fs']
+        explain: "`-f` adds the file system columns."
+
+  - id: blkid
+    name: blkid
+    group: Disks & file systems
+    skills: [block-devices, fstab]
+    objectives: [STOR-05]
+    purpose: Print the signatures on block devices - file system TYPE, LABEL, UUID, and on GPT the PARTLABEL and PARTUUID.
+    syntax: blkid [-s TAG] [-o value] [DEVICE...]
+    options:
+      - { flag: "-s UUID -o value", meaning: "Print only the UUID value - ideal inside `$(...)` when writing fstab." }
+    examples:
+      - run: blkid /dev/sdb1
+        explain: The UUID is the file system's, not the partition's (that is PARTUUID).
+        output: '/dev/sdb1: LABEL="archive" UUID="5d1c7e0a-3f4b-4c2d-9e8f-1a2b3c4d5e6f" BLOCK_SIZE="512" TYPE="xfs" PARTLABEL="archive" PARTUUID="a1b2c3d4-..."'
+      - run: echo "UUID=$(blkid -s UUID -o value /dev/sdb1) /archive xfs defaults 0 0" >> /etc/fstab
+        explain: Write an fstab entry without copying a UUID by hand.
+    verify: Compare the UUID in /etc/fstab with blkid's output.
+    mistakes:
+      - "Using `PARTUUID=` when the task says UUID (both work in fstab, but they are different identifiers)."
+      - "Re-running mkfs changes the UUID: update fstab afterwards."
+    related: [lsblk, mount, findmnt]
+    exam: Use `$(blkid -s UUID -o value DEV)` to avoid UUID typos - the most common cause of a failed boot.
+    drills:
+      - id: uuid-only
+        prompt: Print only the UUID value of `/dev/vdb1`.
+        answers: ['blkid -s UUID -o value /dev/vdb1', 'blkid -o value -s UUID /dev/vdb1', 'lsblk -no UUID /dev/vdb1', 'lsblk -n -o UUID /dev/vdb1']
+        example: blkid -s UUID -o value /dev/vdb1
+        explain: "`-s UUID` selects the tag, `-o value` prints it bare."
+
+  - id: parted
+    name: parted
+    group: Disks & file systems
+    skills: [partitions]
+    objectives: [STOR-01, STOR-06]
+    purpose: Create and delete partitions and partition tables (GPT or MBR). Changes are written immediately.
+    syntax: parted [-s] DEVICE [COMMAND ...]
+    options:
+      - { flag: "-s", meaning: "Script mode: no questions (and no safety prompts)." }
+      - { flag: "mklabel gpt", meaning: "New, empty GPT table (destroys existing partitions)." }
+      - { flag: "mkpart NAME [FSTYPE] START END", meaning: "On GPT the first word is the partition name. FSTYPE only sets a type hint (for example linux-swap); it does not format." }
+      - { flag: "unit MiB print [free]", meaning: "Show partitions (and free space) in MiB." }
+      - { flag: "rm N", meaning: "Delete partition N." }
+      - { flag: "set N lvm on", meaning: "Mark partition N as Linux LVM." }
+    examples:
+      - run: parted -s /dev/sdb mklabel gpt mkpart archive 1MiB 1025MiB
+        explain: A GPT label and a 1 GiB partition starting at 1 MiB (aligned).
+      - run: parted /dev/sdb unit MiB print free
+        explain: Where the free space is - needed before adding a partition next to existing ones.
+        output: |
+          Number  Start    End      Size     File system  Name     Flags
+                  0.02MiB  1.00MiB  0.98MiB  Free Space
+           1      1.00MiB  1025MiB  1024MiB  xfs          archive
+                  1025MiB  5120MiB  4095MiB  Free Space
+      - run: udevadm settle
+        explain: Wait until udev has created the new /dev nodes before formatting them.
+    verify: "`parted DEV unit MiB print` and `lsblk DEV`."
+    mistakes:
+      - "Using `MB`/`GB` (decimal) when the task means MiB/GiB: 1GB is 953.7MiB."
+      - "Running `mklabel` on a disk that already has partitions you were supposed to keep."
+      - "Picking the wrong disk. Check lsblk; the system disk has /boot and LVM on it."
+    related: [lsblk, mkfs, mkswap, pvcreate]
+    exam: "Use MiB units, start at the end of the previous partition, and check `print free` before adding to a disk that is not empty. fdisk and gdisk are equally valid tools."
+    drills:
+      - id: label
+        prompt: Write a new GPT partition table on `/dev/vdb` without being asked to confirm.
+        answers: ['parted -s /dev/vdb mklabel gpt', 'parted /dev/vdb -s mklabel gpt', 'parted --script /dev/vdb mklabel gpt']
+        example: parted -s /dev/vdb mklabel gpt
+        explain: "`-s` runs non-interactively."
+      - id: mkpart
+        prompt: On `/dev/vdb` (GPT), create a partition named `data` from 1MiB to 513MiB, without prompts.
+        answers: ['parted -s /dev/vdb mkpart data 1MiB 513MiB', 'parted -s /dev/vdb mkpart data xfs 1MiB 513MiB', 'parted -s /dev/vdb mkpart data ext4 1MiB 513MiB', 'parted --script /dev/vdb mkpart data 1MiB 513MiB']
+        example: parted -s /dev/vdb mkpart data 1MiB 513MiB
+        explain: On GPT, mkpart takes a name, an optional type hint, a start and an end.
+
+  - id: mkfs
+    name: mkfs.xfs / mkfs.ext4 / mkfs.vfat
+    group: Disks & file systems
+    skills: [filesystems]
+    objectives: [FS-01]
+    purpose: Create a file system on a partition or logical volume. Each type has its own tool; `mkfs -t TYPE` calls it.
+    syntax: mkfs.xfs [-L LABEL] DEV | mkfs.ext4 [-L LABEL] DEV | mkfs.vfat [-n LABEL] DEV
+    options:
+      - { flag: "mkfs.xfs -L LABEL", meaning: "XFS, RHEL's default. Labels up to 12 characters. Can grow, never shrink." }
+      - { flag: "mkfs.ext4 -L LABEL", meaning: "ext4. Can grow and shrink (shrink only unmounted)." }
+      - { flag: "mkfs.vfat -n LABEL", meaning: "VFAT (dosfstools). Label with `-n`, readable by most operating systems; no Unix ownership or permissions." }
+      - { flag: "-f (xfs) / -F (ext4)", meaning: "Overwrite an existing signature." }
+      - { flag: "xfs_admin -L / e2label / fatlabel", meaning: "Change the label of an existing XFS (unmounted) / ext4 / VFAT file system." }
+    examples:
+      - run: mkfs.xfs -L archive /dev/sdb1
+        explain: XFS with a label.
+      - run: mkfs.ext4 /dev/vgdata/lvlogs
+        explain: ext4 on a logical volume.
+      - run: mkfs.vfat -n TRANSFER /dev/sdb3
+        explain: VFAT labels are traditionally upper case.
+    verify: "`blkid DEV` shows TYPE and LABEL."
+    mistakes:
+      - "Formatting the wrong device - mkfs does not ask. Check lsblk first."
+      - "Using `-L` with mkfs.vfat (that is not the label option; use `-n`)."
+    related: [blkid, mount, parted, lvcreate]
+    exam: Read the requested type and label carefully; graders check both.
+    drills:
+      - id: xfs-label
+        prompt: Create an XFS file system labeled `backups` on `/dev/vdc1`.
+        answers: ['mkfs\.xfs -L backups /dev/vdc1', 'mkfs -t xfs -L backups /dev/vdc1', 'mkfs\.xfs -f -L backups /dev/vdc1']
+        example: mkfs.xfs -L backups /dev/vdc1
+        explain: "`-L` sets the XFS label."
+      - id: vfat
+        prompt: Create a VFAT file system on `/dev/vdb3`.
+        answers: ['mkfs\.vfat /dev/vdb3', 'mkfs -t vfat /dev/vdb3', 'mkfs\.fat /dev/vdb3', 'mkdosfs /dev/vdb3']
+        example: mkfs.vfat /dev/vdb3
+        explain: mkfs.vfat comes from dosfstools.
+
+  - id: mount
+    name: mount
+    group: Disks & file systems
+    skills: [filesystems, fstab, nfs]
+    objectives: [FS-01, FS-02, STOR-05]
+    purpose: Attach a file system to a directory. With `-a` it mounts everything in /etc/fstab that is not mounted yet - the safe test of fstab.
+    syntax: mount [-t TYPE] [-o OPTIONS] SOURCE DIR | mount -a | mount DIR
+    options:
+      - { flag: "-t xfs|ext4|vfat|nfs", meaning: "File system type (usually detected for local devices)." }
+      - { flag: "-o ro,noexec,...", meaning: "Mount options." }
+      - { flag: "-a", meaning: "Mount all fstab entries (except noauto)." }
+      - { flag: "UUID=... / LABEL=...", meaning: "Identify the source by UUID or label." }
+      - { flag: "-o remount,rw /", meaning: "Change options of a mounted file system - for example make / writable in emergency mode." }
+    examples:
+      - run: mount UUID=5d1c7e0a-3f4b-4c2d-9e8f-1a2b3c4d5e6f /archive
+        explain: Manual mount by UUID.
+      - run: mount -t nfs serverb:/exports/projects /mnt/projects
+        explain: NFS mount; NFSv4 is negotiated by default on RHEL.
+      - run: systemctl daemon-reload && mount -a
+        explain: After editing fstab - regenerate mount units, then mount everything.
+    verify: "`findmnt DIR` or `df -hT DIR`."
+    mistakes:
+      - "Mounting over a non-empty directory hides its files (they come back after umount)."
+      - "Testing fstab with a reboot instead of `mount -a`."
+    related: [umount, findmnt, blkid, df]
+    exam: After every fstab edit - `findmnt --verify`, `systemctl daemon-reload`, `mount -a`.
+    drills:
+      - id: all
+        prompt: Mount every file system listed in /etc/fstab that is not mounted yet.
+        answers: ['mount -a', 'mount --all']
+        explain: The safe way to test fstab without rebooting.
+      - id: nfs
+        prompt: Mount the NFS export `nas:/data` on `/mnt/data`.
+        answers: ['mount nas:/data /mnt/data', 'mount -t nfs nas:/data /mnt/data', 'mount -t nfs4 nas:/data /mnt/data']
+        example: mount -t nfs nas:/data /mnt/data
+        explain: NFS sources are written `server:/path`.
+
+  - id: umount
+    name: umount
+    group: Disks & file systems
+    skills: [filesystems]
+    objectives: [FS-01, FS-02]
+    purpose: Detach a mounted file system, by mount point or device.
+    syntax: umount DIR|DEVICE
+    options:
+      - { flag: "-l", meaning: "Lazy: detach now, clean up when no longer busy (last resort)." }
+    examples:
+      - run: umount /mnt/projects
+        explain: Fails with "target is busy" if a process uses it.
+      - run: 'lsof +f -- /mnt/projects   # or: fuser -vm /mnt/projects'
+        explain: Find the process that keeps it busy - often your own shell's current directory.
+    verify: "`findmnt DIR` prints nothing."
+    mistakes:
+      - "Running umount while `cd`'d inside the mount point."
+    related: [mount, findmnt]
+    exam: "`cd /` before unmounting."
+    drills:
+      - id: basic
+        prompt: Unmount the file system mounted on `/data`.
+        answers: ['umount /data']
+        explain: Note the spelling - umount, not unmount.
+
+  - id: findmnt
+    name: findmnt
+    group: Disks & file systems
+    skills: [filesystems, fstab]
+    objectives: [FS-01, STOR-05]
+    purpose: Show mounted file systems as a tree, look up one mount point, and **verify /etc/fstab** before a reboot.
+    syntax: findmnt [DIR] | findmnt --verify [--verbose] | findmnt -s
+    options:
+      - { flag: "--verify", meaning: "Parse fstab and check every entry: sources exist, targets exist, types known." }
+      - { flag: "-s", meaning: "Show fstab entries instead of mounted ones." }
+      - { flag: "-o SOURCE,TARGET,FSTYPE,OPTIONS", meaning: "Columns." }
+    examples:
+      - run: findmnt /archive
+        explain: Source, type and options of one mount.
+        output: |
+          TARGET   SOURCE    FSTYPE OPTIONS
+          /archive /dev/sdb1 xfs    rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,noquota
+      - run: findmnt --verify --verbose
+        explain: Errors marked [E] would break the next boot.
+        output: |
+          /srv/records
+             [E] unreachable source: UUID=5d1c7e0a-3f4b-4c2d-9e8f-1a2b3c4d5e6e
+             [E] target does not exist
+          0 parse errors, 2 errors, 0 warnings
+    verify: Itself a verification tool.
+    mistakes:
+      - "Skipping --verify and discovering the error in emergency mode."
+    related: [mount, blkid, df]
+    exam: "`findmnt --verify` is the one command that makes fstab edits safe."
+    drills:
+      - id: verify
+        prompt: Check /etc/fstab for errors without mounting anything.
+        answers: ['findmnt --verify', 'findmnt --verify --verbose', 'findmnt -x', 'findmnt --verify -v']
+        example: findmnt --verify
+        explain: It reports unreachable sources, missing targets and unknown types.
+
+  - id: df
+    name: df
+    group: Disks & file systems
+    skills: [filesystems, lvm]
+    objectives: [FS-01, FS-04]
+    purpose: Size, usage and free space of mounted file systems.
+    syntax: df [-h] [-T] [PATH...]
+    options:
+      - { flag: "-h", meaning: "Human-readable sizes." }
+      - { flag: "-T", meaning: "Show the file system type." }
+    examples:
+      - run: df -hT /srv/content
+        explain: After `lvextend -r` the Size column grows; without -r, only the LV grows.
+        output: |
+          Filesystem                Type  Size  Used Avail Use% Mounted on
+          /dev/mapper/vgweb-lvcontent xfs   1.8G   48M  1.7G   3% /srv/content
+    verify: Itself a verification tool.
+    mistakes:
+      - "Comparing `lvs` and `df` sizes and forgetting that file system metadata takes some space."
+    related: [lvextend, xfs-growfs, findmnt]
+    exam: Check df after every resize - the file system size is what the user sees.
+    drills:
+      - id: types
+        prompt: Show mounted file systems with their types in human-readable sizes.
+        answers: ['df -hT', 'df -Th', 'df -h -T', 'df -T -h']
+        example: df -hT
+        explain: "`-T` adds the type column."
+
+  - id: mkswap
+    name: mkswap
+    group: Disks & file systems
+    skills: [swap]
+    objectives: [STOR-06]
+    purpose: Write a swap signature to a partition, logical volume or file.
+    syntax: mkswap [-L LABEL] DEVICE
+    options:
+      - { flag: "-L LABEL", meaning: "Swap label." }
+    examples:
+      - run: mkswap /dev/sdc2
+        explain: Prints the new swap area's UUID - use it in fstab.
+        output: |
+          Setting up swapspace version 1, size = 768 MiB (805302272 bytes)
+          no label, UUID=8c2f1a3e-7d4b-4e1f-a2b3-c4d5e6f7a8b9
+    verify: "`blkid DEV` shows TYPE=\"swap\"."
+    mistakes:
+      - "Forgetting that mkswap only prepares the area; swapon activates it and fstab makes it permanent."
+    related: [swapon, free, parted, lvcreate]
+    exam: mkswap, fstab entry with type swap, `swapon -a`, `swapon --show`.
+    drills:
+      - id: basic
+        prompt: Initialise `/dev/vdb2` as swap space.
+        answers: ['mkswap /dev/vdb2']
+        explain: Then activate it with swapon.
+
+  - id: swapon
+    name: swapon / swapoff
+    group: Disks & file systems
+    skills: [swap]
+    objectives: [STOR-06]
+    purpose: Activate or deactivate swap areas; `swapon -a` activates every swap entry in /etc/fstab.
+    syntax: swapon [-a] [--show] [DEVICE] | swapoff DEVICE
+    options:
+      - { flag: "-a", meaning: "Activate all swap entries in fstab (tests your fstab line)." }
+      - { flag: "--show", meaning: "Active swap areas with size, use and priority." }
+      - { flag: "-p PRIO / pri=N in fstab", meaning: "Priority: higher is used first." }
+    examples:
+      - run: echo "UUID=$(blkid -s UUID -o value /dev/sdc2) none swap defaults 0 0" >> /etc/fstab && swapon -a
+        explain: Persistent entry, activated through fstab so the entry itself is tested.
+      - run: swapon --show
+        explain: The new area appears next to the system's swap LV.
+        output: |
+          NAME      TYPE      SIZE USED PRIO
+          /dev/dm-1 partition   2G   0B   -2
+          /dev/sdc2 partition 768M   0B   -3
+    verify: "`swapon --show` and `free -h` (Swap total)."
+    mistakes:
+      - "`swapon /dev/sdc2` works now, but without an fstab entry it is gone after reboot."
+      - "Writing a mount point other than `none` (or `swap`) in the fstab line."
+    related: [mkswap, free]
+    exam: Activate with `swapon -a` (not by device name) so a broken fstab line shows up immediately.
+    drills:
+      - id: show
+        prompt: Show all active swap areas.
+        answers: ['swapon --show', 'swapon -s', 'cat /proc/swaps', 'swapon --summary']
+        example: swapon --show
+        explain: "`--show` prints a table of active swap areas."
+
+  - id: xfs-growfs
+    name: xfs_growfs
+    group: LVM
+    skills: [lvm, filesystems]
+    objectives: [FS-04]
+    purpose: Grow a mounted XFS file system to fill its (enlarged) device. XFS cannot be shrunk.
+    syntax: xfs_growfs MOUNTPOINT
+    options: []
+    examples:
+      - run: xfs_growfs /srv/content
+        explain: Needed when the LV was extended without `-r`.
+        output: data blocks changed from 153600 to 460800
+      - run: resize2fs /dev/vgdata/lvlogs
+        explain: The ext4 equivalent (works online when growing).
+    verify: "`df -h MOUNTPOINT` shows the new size."
+    mistakes:
+      - "Passing the device instead of the mount point on older versions; the mount point always works."
+    related: [lvextend, df]
+    exam: "`lvextend -r` calls the right resize tool for you; remember xfs_growfs and resize2fs for when it was forgotten."
+    drills:
+      - id: grow
+        prompt: Grow the XFS file system mounted on `/data` to fill its logical volume.
+        answers: ['xfs_growfs /data', 'xfs_growfs -d /data']
+        example: xfs_growfs /data
+        explain: XFS grows online using the mount point.
+
+  - id: showmount
+    name: showmount
+    group: Network storage
+    skills: [nfs, autofs]
+    objectives: [FS-02]
+    purpose: Ask an NFS server's mount daemon which directories it exports (nfs-utils). NFSv4-only servers without mountd do not answer.
+    syntax: showmount -e [--no-headers] SERVER
+    options:
+      - { flag: "-e", meaning: "Export list." }
+      - { flag: "--no-headers", meaning: "Omit the \"Export list for ...\" line." }
+    examples:
+      - run: showmount -e serverb
+        explain: Each line is an exported directory and the clients allowed.
+        output: |
+          Export list for serverb:
+          /exports/projects *
+          /exports/archive  *
+    verify: Mount one of the exports and read a file.
+    mistakes:
+      - "Assuming an export is missing because showmount fails: the firewall may block mountd/rpc-bind, or the server is NFSv4-only. Try mounting `server:/` and browse."
+    related: [mount]
+    exam: Discover the export path before writing fstab or autofs maps.
+    drills:
+      - id: exports
+        prompt: List the NFS exports of `nas`.
+        answers: ['showmount -e nas', 'showmount --exports nas']
+        explain: "`-e` asks mountd for the export list."

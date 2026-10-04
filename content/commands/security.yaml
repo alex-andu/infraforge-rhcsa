@@ -1,0 +1,353 @@
+# Command reference: firewalld and SELinux.
+commands:
+  - id: firewall-cmd
+    name: firewall-cmd
+    group: Firewall
+    skills: [firewalld]
+    objectives: [SEC-01, NET-04]
+    purpose: Configure firewalld - zones, services, ports and sources, in the runtime configuration (now) and the permanent configuration (after reload and reboot).
+    syntax: firewall-cmd [--zone=ZONE] [--permanent] ACTION
+    options:
+      - { flag: "--state", meaning: "Is firewalld running." }
+      - { flag: "--get-default-zone / --get-active-zones", meaning: "Which zone applies by default, and which zones are bound to which interfaces or sources." }
+      - { flag: "--list-all [--zone=Z]", meaning: "Everything a zone allows." }
+      - { flag: "--add-service=NAME / --remove-service=NAME", meaning: "Predefined service (ports defined in /usr/lib/firewalld/services/NAME.xml)." }
+      - { flag: "--add-port=PORT/PROTO / --remove-port=...", meaning: "A raw port or range, for example `8443/tcp` or `5000-5010/udp`." }
+      - { flag: "--permanent", meaning: "Change the saved configuration only. Not active until `--reload`." }
+      - { flag: "--reload", meaning: "Load the permanent configuration into the runtime (runtime-only rules are lost)." }
+      - { flag: "--runtime-to-permanent", meaning: "Save the current runtime configuration as permanent." }
+      - { flag: "--get-services / --info-service=NAME", meaning: "Available services / what one opens." }
+      - { flag: "--add-source=CIDR --zone=Z", meaning: "Traffic from a source network uses that zone." }
+    examples:
+      - run: firewall-cmd --permanent --add-service=http && firewall-cmd --reload
+        explain: Permanent change, then load it. Both halves of the requirement in two commands.
+        output: |
+          success
+          success
+      - run: firewall-cmd --list-all
+        explain: Services and ports allowed in the default zone.
+        output: |
+          public (default, active)
+            target: default
+            interfaces: eth0
+            services: dhcpv6-client http ssh
+            ports: 8443/tcp
+      - run: firewall-cmd --info-service=nfs
+        explain: Shows the port(s) a predefined service opens.
+        output: |
+          nfs
+            ports: 2049/tcp
+    verify: "`firewall-cmd --list-all` and `firewall-cmd --permanent --list-all` must agree; test from another host with curl or nc."
+    mistakes:
+      - "Only `--permanent`, no `--reload`: nothing changes until the next reboot."
+      - "Only runtime: works now, gone after reload or reboot."
+      - "Opening a port when the task asks for a service (or the reverse): graders check what was asked."
+      - "Removing `ssh` from the zone over an SSH session."
+      - "Stopping firewalld to \"test\" and forgetting to start it again."
+    related: [ss, curl, systemctl]
+    exam: "Use `--permanent` + `--reload` for everything, then compare runtime and permanent `--list-all`."
+    drills:
+      - id: service
+        prompt: Permanently allow the predefined `https` service in the default zone (do not reload yet).
+        answers: ['firewall-cmd --permanent --add-service=?https', 'firewall-cmd --add-service=?https --permanent']
+        example: firewall-cmd --permanent --add-service=https
+        explain: "`--permanent` changes the saved configuration; follow it with `--reload`."
+      - id: port
+        prompt: Permanently allow TCP port **8080** in the default zone (do not reload yet).
+        answers: ['firewall-cmd --permanent --add-port=?8080/tcp', 'firewall-cmd --add-port=?8080/tcp --permanent']
+        example: firewall-cmd --permanent --add-port=8080/tcp
+        explain: Ports always carry a protocol.
+      - id: reload
+        prompt: Apply the permanent firewalld configuration to the running firewall.
+        answers: ['firewall-cmd --reload']
+        explain: Reload replaces the runtime configuration with the permanent one.
+
+  - id: getenforce
+    name: getenforce
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-04]
+    purpose: Print the current SELinux mode - Enforcing, Permissive or Disabled.
+    syntax: getenforce
+    options: []
+    examples:
+      - run: getenforce
+        explain: The running mode only; the boot mode is in /etc/selinux/config.
+        output: Enforcing
+    verify: Itself a verification tool.
+    mistakes:
+      - "Assuming the boot mode equals the running mode. Check `sestatus` or /etc/selinux/config as well."
+    related: [setenforce, sestatus]
+    exam: Check it at the start of every SELinux task.
+    drills:
+      - id: mode
+        prompt: Print the current SELinux mode.
+        answers: ['getenforce']
+        explain: One word - Enforcing, Permissive or Disabled.
+
+  - id: setenforce
+    name: setenforce
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-04]
+    purpose: Switch the running system between enforcing (1) and permissive (0). Not persistent - the boot mode is `SELINUX=` in /etc/selinux/config.
+    syntax: setenforce 1|0|Enforcing|Permissive
+    options: []
+    examples:
+      - run: setenforce 1
+        explain: Enforcing now.
+      - run: sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+        explain: Enforcing at boot.
+    verify: "`getenforce` and `grep ^SELINUX= /etc/selinux/config`."
+    mistakes:
+      - "Changing only one of the two (runtime or config)."
+      - "Using permissive as a fix. It is a diagnostic: if the problem disappears in permissive, find the denial and fix the label, port or boolean."
+      - "setenforce cannot enable SELinux on a system booted with it disabled; that needs a config change, a reboot and a relabel."
+    related: [getenforce, sestatus]
+    exam: Mode tasks have two halves - setenforce and /etc/selinux/config.
+    drills:
+      - id: enforcing
+        prompt: Switch the running system to enforcing mode.
+        answers: ['setenforce 1', 'setenforce Enforcing', 'setenforce enforcing']
+        explain: 1 = enforcing, 0 = permissive.
+
+  - id: sestatus
+    name: sestatus
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-04]
+    purpose: Detailed SELinux status - enabled or not, policy name, current mode and the mode from the config file.
+    syntax: sestatus [-v] [-b]
+    options:
+      - { flag: "-b", meaning: "Also list booleans." }
+    examples:
+      - run: sestatus
+        explain: Compare "Current mode" with "Mode from config file".
+        output: |
+          SELinux status:                 enabled
+          SELinuxfs mount:                /sys/fs/selinux
+          Loaded policy name:             targeted
+          Current mode:                   enforcing
+          Mode from config file:          enforcing
+          Policy MLS status:              enabled
+    verify: Itself a verification tool.
+    mistakes: []
+    related: [getenforce, setenforce]
+    exam: One command proves both halves of a mode task.
+    drills:
+      - id: status
+        prompt: Show SELinux status including the mode configured for the next boot.
+        answers: ['sestatus', 'sestatus -v']
+        explain: "\"Mode from config file\" is what the next boot uses."
+
+  - id: semanage
+    name: semanage
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-05, SEC-06, SEC-07, SEC-08]
+    purpose: Change persistent SELinux policy settings - file-context rules (`fcontext`), port labels (`port`), booleans (`boolean`) and more. Package policycoreutils-python-utils.
+    syntax: semanage fcontext|port|boolean -l | -a | -d | -m ...
+    options:
+      - { flag: "fcontext -a -t TYPE 'REGEX'", meaning: "Add a file-context rule; `'/dir(/.*)?'` covers the directory and everything below. Apply with restorecon." }
+      - { flag: "fcontext -l [-C]", meaning: "List rules (`-C` only local customisations)." }
+      - { flag: "port -a -t TYPE -p tcp|udp PORT", meaning: "Label a port, for example `http_port_t` for a web server or `ssh_port_t` for sshd." }
+      - { flag: "port -m -t TYPE -p tcp PORT", meaning: "Modify a port that already has another type." }
+      - { flag: "port -l", meaning: "List port labels." }
+      - { flag: "boolean -l", meaning: "Booleans with current and default value and a description." }
+    examples:
+      - run: semanage fcontext -a -t httpd_sys_content_t '/srv/catalog(/.*)?' && restorecon -Rv /srv/catalog
+        explain: Persistent rule, then apply it to existing files.
+      - run: semanage port -a -t http_port_t -p tcp 8088
+        explain: Allows web server domains to bind port 8088.
+      - run: semanage port -l | grep -w http_port_t
+        explain: Ports web servers may use by default.
+        output: http_port_t                    tcp      80, 81, 443, 488, 8008, 8009, 8443, 9000
+      - run: semanage fcontext -l | grep '/var/www'
+        explain: Find the rule (and the type) a standard location uses - a good template for custom paths.
+    verify: "`semanage fcontext -l -C` and `semanage port -l -C` show your local changes; `matchpathcon PATH` shows the type a path should get."
+    mistakes:
+      - "Forgetting the quotes around the regular expression, or writing `/srv/catalog/*` instead of `'/srv/catalog(/.*)?'`."
+      - "Adding the fcontext rule and not running restorecon: existing files keep their old label."
+      - "`semanage port -a` on a port that is already defined for another type fails with \"already defined\" - use `-m`."
+    related: [restorecon, getsebool, setsebool, ausearch]
+    exam: "Look up an example in the man pages without internet: `man semanage-fcontext` and `man semanage-port` contain these exact command shapes."
+    drills:
+      - id: fcontext
+        prompt: Add a persistent rule giving `/web` and everything below it the type `httpd_sys_content_t`.
+        answers: ['semanage fcontext -a -t httpd_sys_content_t [''"]?/web\(/\.\*\)\?[''"]?', 'semanage fcontext --add --type httpd_sys_content_t [''"]?/web\(/\.\*\)\?[''"]?', 'semanage fcontext -a -t httpd_sys_content_t "/web\(/\.\*\)\?"']
+        example: semanage fcontext -a -t httpd_sys_content_t '/web(/.*)?'
+        explain: "Then run `restorecon -Rv /web` to apply it."
+      - id: port
+        prompt: Allow the web server to listen on TCP port **82** by labeling the port.
+        answers: ['semanage port -a -t http_port_t -p tcp 82', 'semanage port -a -p tcp -t http_port_t 82', 'semanage port --add --type http_port_t --proto tcp 82']
+        example: semanage port -a -t http_port_t -p tcp 82
+        explain: Web server domains may bind ports labeled http_port_t.
+
+  - id: restorecon
+    name: restorecon
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-06]
+    purpose: Reset file labels to what the policy's file-context rules say they should be.
+    syntax: restorecon [-R] [-v] [-n] [-F] PATH...
+    options:
+      - { flag: "-R", meaning: "Recursive." }
+      - { flag: "-v", meaning: "Show every change." }
+      - { flag: "-n", meaning: "Dry run: report, do not change." }
+      - { flag: "-F", meaning: "Force: also reset the user/role parts." }
+    examples:
+      - run: restorecon -Rv /var/www/html
+        explain: Fixes files that were moved in with the wrong label.
+        output: Relabeled /var/www/html/index.html from unconfined_u:object_r:admin_home_t:s0 to unconfined_u:object_r:httpd_sys_content_t:s0
+      - run: matchpathcon /srv/portal/index.html
+        explain: What restorecon would set (libselinux-utils).
+        output: "/srv/portal/index.html\tsystem_u:object_r:var_t:s0"
+    verify: "`ls -Z PATH` shows the expected type; `restorecon -Rnv PATH` prints nothing when every label already matches."
+    mistakes:
+      - "Running restorecon on a custom path without a semanage fcontext rule: it applies the default (often `var_t` or `default_t`), which is not what you need."
+      - "Using `mv` from a home directory: mv keeps the source label; cp creates a new file with the destination's label."
+    related: [semanage, ls, chcon]
+    exam: "restorecon fixes labels for paths the policy already knows (like /var/www/html). For new paths, semanage fcontext first."
+    drills:
+      - id: recursive
+        prompt: Restore the default SELinux labels of `/var/www` and everything below it, showing each change.
+        answers: ['restorecon -Rv /var/www/?', 'restorecon -vR /var/www/?', 'restorecon -R -v /var/www/?', 'restorecon -v -R /var/www/?', 'restorecon -rv /var/www/?']
+        example: restorecon -Rv /var/www
+        explain: "`-R` recursive, `-v` verbose."
+
+  - id: chcon
+    name: chcon
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-05]
+    purpose: Change a file's SELinux label directly. Temporary - the next restorecon or relabel resets it to the policy rule.
+    syntax: chcon [-R] -t TYPE PATH | chcon --reference=REF PATH
+    options:
+      - { flag: "-t TYPE", meaning: "Set only the type." }
+      - { flag: "--reference=FILE", meaning: "Copy the label of another file." }
+    examples:
+      - run: chcon -t httpd_sys_content_t /srv/test.html
+        explain: Quick experiment to confirm a label is the problem - then make it permanent with semanage fcontext.
+    verify: "`ls -Z PATH`; then `restorecon -nv PATH` shows that it would be reverted."
+    mistakes:
+      - "Using chcon as the final fix: graders and future relabels check the policy rule, not the current label."
+    related: [semanage, restorecon]
+    exam: Prefer semanage fcontext + restorecon whenever the task says "persistent" or "survive a relabel".
+    drills:
+      - id: type
+        prompt: Temporarily give `/srv/a.html` the type `httpd_sys_content_t`.
+        answers: ['chcon -t httpd_sys_content_t /srv/a\.html', 'chcon --type=?httpd_sys_content_t /srv/a\.html']
+        example: chcon -t httpd_sys_content_t /srv/a.html
+        explain: "`-t` changes only the type field."
+
+  - id: getsebool
+    name: getsebool
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-08]
+    purpose: Show the current value of SELinux booleans (on/off switches built into the policy).
+    syntax: getsebool BOOLEAN | getsebool -a
+    options:
+      - { flag: "-a", meaning: "All booleans." }
+    examples:
+      - run: getsebool -a | grep httpd_enable_homedirs
+        explain: Find a boolean by name.
+        output: httpd_enable_homedirs --> off
+      - run: semanage boolean -l | grep httpd_enable_homedirs
+        explain: Adds (current, default) values and a description.
+        output: httpd_enable_homedirs   (off  ,  off)  Allow httpd to enable homedirs
+    verify: Itself a verification tool.
+    mistakes: []
+    related: [setsebool, semanage]
+    exam: "When you do not know the boolean's name, `semanage boolean -l | grep KEYWORD` searches the descriptions too."
+    drills:
+      - id: all
+        prompt: List all SELinux booleans with their current values.
+        answers: ['getsebool -a', 'semanage boolean -l']
+        explain: "`getsebool -a` prints `name --> on|off`."
+
+  - id: setsebool
+    name: setsebool
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-08]
+    purpose: Change an SELinux boolean. With `-P` the value is written to the policy and survives reboots.
+    syntax: setsebool [-P] BOOLEAN on|off
+    options:
+      - { flag: "-P", meaning: "Persistent." }
+    examples:
+      - run: setsebool -P httpd_enable_homedirs on
+        explain: Lets httpd serve ~/public_html directories, permanently.
+    verify: "`semanage boolean -l | grep NAME` shows `(on , on)` - current and boot value."
+    mistakes:
+      - "Forgetting `-P`: the value reverts at reboot."
+    related: [getsebool, semanage]
+    exam: Always `-P` unless the task explicitly asks for a temporary change.
+    drills:
+      - id: persistent
+        prompt: Persistently turn on the boolean `httpd_can_network_connect`.
+        answers: ['setsebool -P httpd_can_network_connect (on|1|true)', 'setsebool -P httpd_can_network_connect=(on|1|true)']
+        example: setsebool -P httpd_can_network_connect on
+        explain: "`-P` makes it survive reboots."
+
+  - id: ausearch
+    name: ausearch
+    group: SELinux
+    skills: [selinux, logs]
+    objectives: [SEC-05, RUN-07]
+    purpose: Search the audit log (/var/log/audit/audit.log), for example for SELinux AVC denials.
+    syntax: ausearch -m AVC [-ts recent|today|boot|TIME] [-c COMM] [-i]
+    options:
+      - { flag: "-m AVC", meaning: "Only access vector cache messages (SELinux denials)." }
+      - { flag: "-ts recent|today|boot", meaning: "Start time; `recent` = last 10 minutes." }
+      - { flag: "-c COMM", meaning: "Only events from one command name, for example httpd." }
+      - { flag: "-i", meaning: "Interpret numeric fields (UIDs, syscalls) as names." }
+    examples:
+      - run: ausearch -m AVC -ts recent
+        explain: "Read `denied { action }`, `scontext` (who), `tcontext` (what) and `tclass` (file, tcp_socket...)."
+        output: 'type=AVC msg=audit(1759572000.123:412): avc:  denied  { name_bind } for  pid=2301 comm="httpd" src=8088 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0 tclass=tcp_socket permissive=0'
+    verify: After a fix, `ausearch -m AVC -ts recent` shows no new denials for the service.
+    mistakes:
+      - "Concluding SELinux is not involved because nothing appears in the journal: AVCs are in the audit log."
+      - "Some denials are silenced by dontaudit rules; `semodule -DB` temporarily disables them (Beyond RHCSA)."
+    related: [sealert, semanage, journalctl]
+    exam: An AVC tells you which of the three fixes you need - a file label (tclass=file/dir), a port label (name_bind, tcp_socket) or a boolean.
+    drills:
+      - id: recent
+        prompt: Show SELinux denials from the last ten minutes.
+        answers: ['ausearch -m (AVC|avc) -ts recent', 'ausearch -ts recent -m (AVC|avc)', 'ausearch -m (AVC|avc),USER_AVC -ts recent']
+        example: ausearch -m AVC -ts recent
+        explain: "`recent` means the last 10 minutes."
+
+  - id: sealert
+    name: sealert
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-05]
+    purpose: "Explain SELinux denials in plain language with suggested fixes (setroubleshoot-server package). The journal often shows `For complete SELinux messages run: sealert -l <id>`."
+    syntax: sealert -a /var/log/audit/audit.log | sealert -l ID
+    options:
+      - { flag: "-a FILE", meaning: "Analyse every denial in a log file." }
+      - { flag: "-l ID", meaning: "Show one alert by its id." }
+    examples:
+      - run: sealert -a /var/log/audit/audit.log
+        explain: Each alert lists likely causes ordered by confidence, with commands.
+        output: |
+          SELinux is preventing /usr/sbin/httpd from name_bind access on the tcp_socket port 8088.
+          *****  Plugin bind_ports (92.2 confidence) suggests   ************************
+          If you want to allow /usr/sbin/httpd to bind to network port 8088
+          Then you need to modify the port type.
+          Do
+          # semanage port -a -t PORT_TYPE -p tcp 8088
+              where PORT_TYPE is one of the following: http_cache_port_t, http_port_t, ...
+    verify: Re-test the service after applying the suggested fix.
+    mistakes:
+      - "Blindly running the lowest-confidence suggestion (often audit2allow, which creates a custom policy module). Read the top suggestion first."
+    related: [ausearch, semanage]
+    exam: If setroubleshoot-server is installed, sealert gives you the exact semanage command to type.
+    drills:
+      - id: analyse
+        prompt: Analyse all SELinux denials in the audit log with explanations.
+        answers: ['sealert -a /var/log/audit/audit\.log']
+        example: sealert -a /var/log/audit/audit.log
+        explain: "`-a` analyses a whole log file."

@@ -184,7 +184,7 @@ export function recommendations(content: Content, ev: Evidence, skills: Map<stri
   const skillTitle = (s: string) => content.skillIndex.get(s)?.title ?? s;
   const labsFor = (skill: string, modes: string[]) => [...content.labs.values()].filter((l) => modes.includes(l.mode) && (l.skills.includes(skill) || l.tasks.some((t) => t.skills.includes(skill))));
 
-  if (active) out.push({ priority: 100, kind: 'resume', ref: active.refId, title: active.kind === 'exam' ? `Return to mock exam ${active.refId}` : `Return to ${labTitle(active.refId)}`, url: active.kind === 'exam' ? `/exam/session/${active.id}` : `/labs/${active.refId}`, reason: 'You have a running environment; finish or destroy it before it expires.' });
+  if (active) out.push({ priority: 100, kind: 'resume', ref: active.refId, title: active.kind === 'exam' ? `Return to mock exam ${active.refId}` : `Return to ${labTitle(active.refId)}`, url: `/session/${active.id}`, reason: 'You have a running environment; finish or destroy it before it expires.' });
 
   // Repeated troubleshooting failures in one skill.
   const trbFails = new Map<string, number>();
@@ -199,7 +199,7 @@ export function recommendations(content: Content, ev: Evidence, skills: Map<stri
   // Persistence failures.
   const persistFails = recent.filter((a) => a.rebootTested && a.persistenceOk === false);
   if (persistFails.length >= 2) {
-    const l = content.lessons.get('persistent-mounts-fstab') ?? content.lessons.get('exam-strategy');
+    const l = content.lessons.get('persistent-mounts-swap');
     if (l) out.push({ priority: 88, kind: 'lesson', ref: l.meta.id, title: `Review ${l.meta.title}`, url: `/learn/${l.meta.id}`, reason: `${persistFails.length} recent attempts worked before the reboot but not after it. Configuration must survive a reboot on the exam.` });
   }
 

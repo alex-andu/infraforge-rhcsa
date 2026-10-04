@@ -64,9 +64,20 @@ export async function buildApp(deps: AppDeps) {
       return { user: s.user };
     } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
   });
+  // Brute-force guard: 5 failed sign-ins for one account from one address lock that pair for 5 minutes.
+  const failures = new Map<string, { n: number; until: number }>();
   app.post<{ Body: { username: string; password: string } }>('/api/auth/login', async (req, reply) => {
+    const key = `${req.ip}|${String(req.body?.username ?? '').toLowerCase()}`;
+    const f = failures.get(key);
+    if (f && f.until > Date.now()) return reply.code(429).send({ error: 'Too many failed sign-ins. Try again in a few minutes.' });
     const s = login(db, String(req.body?.username ?? ''), String(req.body?.password ?? ''), cfg.config.server.session_ttl_hours);
-    if (!s) return reply.code(401).send({ error: 'Wrong username or password.' });
+    if (!s) {
+      const n = (f && f.until > Date.now() - 15 * 60000 ? f.n : 0) + 1;
+      failures.set(key, { n, until: n >= 5 ? Date.now() + 5 * 60000 : Date.now() });
+      if (failures.size > 10000) failures.clear();
+      return reply.code(401).send({ error: 'Wrong username or password.' });
+    }
+    failures.delete(key);
     setCookie(reply, s.sid);
     return { user: s.user };
   });

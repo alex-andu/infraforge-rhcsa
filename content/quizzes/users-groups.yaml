@@ -1,0 +1,119 @@
+lesson: users-groups
+questions:
+  - id: ug-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [USERS-01]
+    skills: [users]
+    stem: A user account is deleted without `-r`. A month later a new user receives the same UID. What happens to the old home directory?
+    options:
+      - { id: a, text: "It is deleted automatically when the UID is reused.", why: "Nothing deletes files when a UID is reassigned." }
+      - { id: b, text: "The new user becomes its owner, because ownership is stored as the number.", correct: true, why: "Inodes store the UID; the name is only looked up for display." }
+      - { id: c, text: "It stays owned by the old name.", why: "The old name no longer exists - files store numbers, not names." }
+      - { id: d, text: "It becomes owned by root.", why: "Ownership never changes by itself." }
+    explanation: Files carry numeric owners. Deleting an account without `-r` leaves its files with a UID that the next account using that number silently inherits. Use `userdel -r` and look for leftovers with `find / -nouser`.
+
+  - id: ug-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [USERS-03]
+    skills: [groups]
+    stem: The existing user `nadia` must also become a member of the group `finance`, keeping all her current groups. Type the command.
+    answers: ['usermod -aG finance nadia', 'usermod -a -G finance nadia', 'usermod -G finance -a nadia', 'gpasswd -a nadia finance', 'gpasswd --add nadia finance']
+    example: usermod -aG finance nadia
+    explanation: "`-a` appends to the supplementary group list. `gpasswd -a nadia finance` is equivalent."
+
+  - id: ug-03
+    type: single
+    kind: output
+    level: foundation
+    objectives: [USERS-03]
+    skills: [groups]
+    context: |
+      ```console
+      $ id sam
+      uid=1504(sam) gid=1504(sam) groups=1504(sam),10(wheel),3000(operators)
+      ```
+    stem: Which group will own a new file that sam creates in his home directory?
+    options:
+      - { id: a, text: "`sam`", correct: true, why: "gid= shows the primary group, which new files receive." }
+      - { id: b, text: "`wheel`", why: "wheel is supplementary; it grants access but does not set file ownership." }
+      - { id: c, text: "`operators`", why: "Supplementary groups do not decide the group of new files (only a setgid directory would)." }
+      - { id: d, text: "All three", why: "A file has exactly one group owner." }
+    explanation: The primary group (`gid=`) owns new files, unless the directory has the setgid bit, in which case the directory's group is inherited.
+
+  - id: ug-04
+    type: command
+    kind: command
+    level: foundation
+    objectives: [USERS-01]
+    skills: [users]
+    stem: Create the user `harry` with UID **2010** and the login shell `/sbin/nologin`.
+    answers: ['(?=.*\s-u 2010(\s|$))(?=.*\s-s /(usr/)?sbin/nologin(\s|$))useradd( -[us] \S+){2} harry']
+    example: useradd -u 2010 -s /sbin/nologin harry
+    explanation: Options can come in either order; `-u` sets the UID and `-s` the shell.
+
+  - id: ug-05
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [USERS-01]
+    skills: [users]
+    stem: A contractor must not be able to log in any more, by password **or** SSH key, but their files and account must stay. Which change achieves that?
+    options:
+      - { id: a, text: "`usermod -L contractor`", why: "Locking only blocks password authentication; SSH keys still work." }
+      - { id: b, text: "`usermod -s /sbin/nologin contractor`", correct: true, why: "Every interactive login - console, SSH with password or key, su - starts the shell, which refuses." }
+      - { id: c, text: "`passwd -d contractor`", why: "That removes the password, which can make logins *easier* on some services." }
+      - { id: d, text: "`userdel contractor`", why: "The account must stay." }
+    explanation: "A nologin shell blocks every interactive login method. An account expiry date (`usermod -e 1` / `chage -E 0`) is another way that also blocks key logins."
+
+  - id: ug-06
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [USERS-01, USERS-03]
+    skills: [users, groups]
+    stem: Which statements about `useradd maria` on RHEL are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "A group named `maria` is created and becomes her primary group.", correct: true, why: "RHEL uses user private groups." }
+      - { id: b, text: "The account has no usable password until one is set.", correct: true, why: "useradd stores a locked password (`!!`)." }
+      - { id: c, text: "maria is added to the wheel group.", why: "No supplementary groups are added unless you pass -G." }
+      - { id: d, text: "Her UID is always 1000.", why: "The next free UID at or above UID_MIN is used." }
+    explanation: useradd creates the private group, the passwd/shadow entries with a locked password, and the home directory from /etc/skel.
+
+  - id: ug-07
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [USERS-03]
+    skills: [groups]
+    context: |
+      ```console
+      # id -Gn maria
+      maria operators wheel
+      # usermod -G audit maria
+      ```
+    stem: What are maria's groups now?
+    options:
+      - { id: a, text: "maria operators wheel audit", why: "That would need -a." }
+      - { id: b, text: "maria audit", correct: true, why: "-G without -a sets the supplementary list exactly; the primary group stays." }
+      - { id: c, text: "audit", why: "The primary group maria is not affected by -G." }
+      - { id: d, text: "The command fails without -a.", why: "It succeeds - that is the danger." }
+    explanation: "`-G` alone replaces the supplementary groups. operators and wheel are gone; use `usermod -aG` to add."
+
+  - id: ug-08
+    type: order
+    kind: order
+    level: foundation
+    objectives: [USERS-01, USERS-03]
+    skills: [users, groups]
+    stem: Put the onboarding steps in a working order for "create group `ops` (GID 3100) and user `kim` (UID 2100) who is a member of ops, then prove it".
+    items:
+      - "groupadd -g 3100 ops"
+      - "useradd -u 2100 -G ops kim"
+      - "passwd kim"
+      - "id kim"
+    explanation: The group must exist before useradd can reference it; the password makes the account usable; id proves the result.

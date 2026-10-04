@@ -1,0 +1,66 @@
+id: FW-01
+title: Open and close services with firewalld
+version: 1
+mode: independent
+level: intermediate
+minutes: 30
+summary: Allow a web service and an application port permanently, remove an unneeded service, and verify from another machine.
+story: |
+  servera hosts the company website (Apache on port 80) and an API endpoint on port 8443. Both run, but nobody
+  can reach them from the network. The security review also flagged the web console service as exposed.
+objectives: [SEC-01, NET-04]
+skills: [firewalld]
+commands: [firewall-cmd, ss, curl]
+learning:
+  - Inspect the active zone and its services and ports
+  - Add a predefined service and a port, runtime and permanent
+  - Remove a service without locking yourself out
+  - Verify reachability from another host, not only from the server itself
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Web and API server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Client }
+setup:
+  - { node: servera, component: httpd-site, with: { content: Welcome to the InfraForge website, firewall: false } }
+  - { node: servera, component: tcp-service, with: { name: api-endpoint, port: 8443, directory: /srv/api, message: API OK } }
+tasks:
+  - id: web
+    title: Website reachable
+    description: The website on servera must be reachable from the lab network on port 80, now and after a reboot. Use the predefined firewalld service for HTTP.
+    skills: [firewalld]
+    checks:
+      - { type: firewall_service, node: servera, service: http }
+      - { type: tcp_reachable, host: servera, port: 80, from: serverb }
+
+  - id: api
+    title: API port reachable
+    description: TCP port **8443** on servera must be reachable from the lab network, now and after a reboot.
+    skills: [firewalld]
+    checks:
+      - { type: firewall_port, node: servera, port: 8443, protocol: tcp }
+      - { type: tcp_reachable, host: servera, port: 8443, from: serverb }
+
+  - id: cockpit
+    title: Close the web console
+    description: Remove the `cockpit` service from servera's default zone, runtime and permanent. SSH must stay allowed and firewalld must keep running.
+    skills: [firewalld]
+    checks:
+      - { type: firewall_service, node: servera, service: cockpit, allowed: false }
+      - { type: firewall_service, node: servera, service: ssh }
+      - { type: firewall_running, node: servera }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  firewall-cmd --get-active-zones
+  firewall-cmd --list-all
+  firewall-cmd --permanent --add-service=http
+  firewall-cmd --permanent --add-port=8443/tcp
+  firewall-cmd --permanent --remove-service=cockpit
+  firewall-cmd --reload
+  firewall-cmd --list-all
+  ```
+  From serverb: `curl http://servera/` and `curl http://servera:8443/`.
+
+  `--permanent` writes the zone file but does not touch the running firewall; `--reload` applies it. Rules added
+  without `--permanent` work immediately and vanish at the next reload or reboot.
+tags: [firewalld, zones]

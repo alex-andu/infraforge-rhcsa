@@ -70,7 +70,7 @@ function TaskCard({ t, n, isExam, isGuided, hints, onHint, mark, onMark, result,
               {t.steps.map((s, i) => (
                 <div key={i} className="step">
                   <div className="step-title">Step {i + 1}: {s.title}</div>
-                  <Markdown source={s.explain} />
+                  {s.explain && <Markdown source={s.explain} />}
                   {s.command && <Markdown source={'```bash\n' + s.command + '\n```'} />}
                   {s.expected && <><div className="tiny muted">Expected output</div><Markdown source={'```text\n' + s.expected + '\n```'} /></>}
                   {s.why && <div className="why"><Markdown source={`**Why:** ${s.why}`} /></div>}

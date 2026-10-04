@@ -1,0 +1,89 @@
+# Command reference: software management.
+commands:
+  - id: dnf
+    name: dnf
+    group: Software
+    skills: [dnf]
+    objectives: [SW-01, SW-02, DEPLOY-05]
+    purpose: Install, update and remove RPM packages with dependency resolution, from configured repositories or local files, and inspect repositories.
+    syntax: dnf [options] COMMAND [PACKAGE...]
+    options:
+      - { flag: "install / remove / update", meaning: "Change packages (`install ./file.rpm` for a local file)." }
+      - { flag: "search / info / provides FILE", meaning: "Find packages, show details, find which package ships a file or command." }
+      - { flag: "repolist [-v] / repoinfo", meaning: "Enabled repositories." }
+      - { flag: "config-manager --add-repo URL", meaning: "Write a .repo file for a repository URL (dnf-plugins-core)." }
+      - { flag: "-y", meaning: "Answer yes." }
+      - { flag: "history / history undo N", meaning: "Transactions and rollback." }
+    examples:
+      - run: |
+          cat > /etc/yum.repos.d/lab.repo <<'REPO'
+          [baseos]
+          name=Lab BaseOS
+          baseurl=http://repo.lab.example/rhel10/BaseOS
+          enabled=1
+          gpgcheck=1
+          gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+
+          [appstream]
+          name=Lab AppStream
+          baseurl=http://repo.lab.example/rhel10/AppStream
+          enabled=1
+          gpgcheck=1
+          gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+          REPO
+        explain: A repository definition written by hand - section id, name, baseurl, enabled, gpgcheck.
+      - run: dnf repolist
+        explain: Both repositories must be listed before installing.
+        output: |
+          repo id                     repo name
+          appstream                   Lab AppStream
+          baseos                      Lab BaseOS
+      - run: dnf provides '*/semanage'
+        explain: Which package contains a command (here policycoreutils-python-utils).
+    verify: "`dnf repolist`, `rpm -q PACKAGE`."
+    mistakes:
+      - "A typo in `baseurl` only shows up when dnf tries to download metadata: run `dnf repolist` right after writing the file."
+      - "`gpgcheck=1` without a reachable `gpgkey`: installs fail with a GPG error. Use the key the task gives you (or gpgcheck=0 only when the task says so)."
+    related: [rpm]
+    exam: Write the .repo file, `dnf repolist`, then install. Do not register lab machines with subscription-manager unless told to.
+    drills:
+      - id: install
+        prompt: Install the package `httpd` without being asked to confirm.
+        answers: ['dnf -y install httpd', 'dnf install -y httpd', 'dnf install httpd -y', 'yum -y install httpd', 'yum install -y httpd']
+        example: dnf install -y httpd
+        explain: "`-y` answers the confirmation prompt."
+      - id: provides
+        prompt: Find out which package provides the file `/usr/sbin/semanage`.
+        answers: ['dnf provides /usr/sbin/semanage', 'dnf whatprovides /usr/sbin/semanage', 'yum provides /usr/sbin/semanage', 'rpm -qf /usr/sbin/semanage']
+        example: dnf provides /usr/sbin/semanage
+        explain: "`dnf provides` searches repository metadata; `rpm -qf` only works if it is already installed."
+
+  - id: rpm
+    name: rpm
+    group: Software
+    skills: [dnf]
+    objectives: [SW-02, DEPLOY-05]
+    purpose: Query the RPM database and package files - what is installed, which files a package owns, which package owns a file.
+    syntax: rpm -q[a|i|l|c|d|f] [PACKAGE|FILE]
+    options:
+      - { flag: "-q NAME", meaning: "Is it installed (and which version)." }
+      - { flag: "-qa", meaning: "All installed packages." }
+      - { flag: "-qi / -ql / -qc / -qd", meaning: "Info / files / config files / documentation of a package." }
+      - { flag: "-qf FILE", meaning: "Which installed package owns FILE." }
+      - { flag: "-qp FILE.rpm", meaning: "Query a package file that is not installed." }
+    examples:
+      - run: rpm -qc openssh-server
+        explain: The configuration files of a package - a quick way to find where to edit.
+      - run: rpm -qd chrony
+        explain: Its documentation under /usr/share/doc, available offline on the exam.
+    verify: Itself a verification tool.
+    mistakes:
+      - "Installing with `rpm -i`: dependencies are not resolved. Use `dnf install ./file.rpm`."
+    related: [dnf]
+    exam: "`rpm -qd PACKAGE` and `rpm -qc PACKAGE` lead you to documentation and config files without internet."
+    drills:
+      - id: owner
+        prompt: Find which installed package owns the file `/etc/chrony.conf`.
+        answers: ['rpm -qf /etc/chrony\.conf', 'dnf provides /etc/chrony\.conf']
+        example: rpm -qf /etc/chrony.conf
+        explain: "`-qf` = query file."

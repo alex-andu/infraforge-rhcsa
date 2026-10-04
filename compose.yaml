@@ -1,0 +1,17 @@
+# docker compose up -d   (or: podman compose up -d)
+# Needs ./infraforge.config.yaml (copy from infraforge.config.example.yaml) and ./.env with PVE_TOKEN_SECRET=...
+services:
+  infraforge:
+    build: .
+    image: infraforge-rhcsa
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file: .env
+    volumes:
+      - ./infraforge.config.yaml:/config/infraforge.config.yaml:ro
+      - infraforge-data:/data
+    # The server must reach the lab VMs on TCP 22. If the lab network is only reachable from the host,
+    # replace "ports" with:  network_mode: host
+volumes:
+  infraforge-data:

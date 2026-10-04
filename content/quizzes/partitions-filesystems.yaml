@@ -1,0 +1,95 @@
+lesson: partitions-filesystems
+questions:
+  - id: pf-01
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [STOR-01]
+    skills: [partitions]
+    stem: A disk already holds partition 1 with data. You must add a 512 MiB partition without touching it. Which first step is correct?
+    options:
+      - { id: a, text: "`parted -s /dev/sdb mklabel gpt`", why: "That writes a new, empty table - partition 1 is lost." }
+      - { id: b, text: "`parted /dev/sdb unit MiB print free`", correct: true, why: "Find the free gap first, then mkpart inside it." }
+      - { id: c, text: "`mkfs.xfs /dev/sdb`", why: "That would format the whole disk." }
+      - { id: d, text: "`wipefs -a /dev/sdb`", why: "Destroys the partition table signatures." }
+    explanation: Non-destructive changes start by reading the current layout and free space.
+
+  - id: pf-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [STOR-01]
+    skills: [partitions]
+    stem: On the GPT disk `/dev/vdb`, create a partition named `data` that starts at 1MiB and is exactly **2 GiB** large, without prompts.
+    answers: ['parted -s /dev/vdb mkpart data (xfs |ext4 )?1MiB 2049MiB', 'parted --script /dev/vdb mkpart data (xfs |ext4 )?1MiB 2049MiB', 'parted /dev/vdb -s mkpart data (xfs |ext4 )?1MiB 2049MiB']
+    example: parted -s /dev/vdb mkpart data 1MiB 2049MiB
+    explanation: 2 GiB = 2048 MiB, so the end is 1 + 2048 = 2049MiB.
+
+  - id: pf-03
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [FS-01]
+    skills: [filesystems]
+    stem: Which file system on RHEL can be grown online but **never** shrunk?
+    options:
+      - { id: a, text: "XFS", correct: true, why: "xfs_growfs grows it; there is no shrink." }
+      - { id: b, text: "ext4", why: "ext4 can shrink offline with resize2fs." }
+      - { id: c, text: "VFAT", why: "Not the answer; resizing VFAT is not a standard RHEL operation at all." }
+      - { id: d, text: "swap", why: "Swap is not a file system you resize." }
+    explanation: Plan XFS sizes with growth in mind; shrinking means backup, recreate, restore.
+
+  - id: pf-04
+    type: command
+    kind: command
+    level: foundation
+    objectives: [FS-01]
+    skills: [filesystems]
+    stem: Create a VFAT file system with the label `SHARED` on `/dev/sdc1`.
+    answers: ['mkfs\.vfat -n SHARED /dev/sdc1', 'mkfs -t vfat -n SHARED /dev/sdc1', 'mkfs\.fat -n SHARED /dev/sdc1', 'mkdosfs -n SHARED /dev/sdc1']
+    example: mkfs.vfat -n SHARED /dev/sdc1
+    explanation: VFAT labels use `-n`, not `-L`.
+
+  - id: pf-05
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [STOR-01]
+    skills: [partitions]
+    stem: Why should partition sizes be given in MiB rather than MB in parted?
+    options:
+      - { id: a, text: "MB is not accepted by parted.", why: "It is accepted - as decimal megabytes." }
+      - { id: b, text: "MB is decimal (10^6 bytes); MiB is binary (2^20). Requirements in MiB/GiB need binary units.", correct: true, why: "1 GB = 953.7 MiB." }
+      - { id: c, text: "MiB aligns partitions to cylinders.", why: "Alignment comes from the start offset (1MiB)." }
+      - { id: d, text: "There is no difference.", why: "About 5% at gigabyte scale." }
+    explanation: Use binary units to hit sizes exactly and start the first partition at 1MiB.
+
+  - id: pf-06
+    type: multi
+    kind: concept
+    level: foundation
+    objectives: [STOR-01, FS-01]
+    skills: [block-devices, filesystems]
+    stem: Which statements are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "Running mkfs again on a file system gives it a new UUID.", correct: true, why: "Each mkfs writes a new identity; update fstab." }
+      - { id: b, text: "`parted mkpart data xfs 1MiB 1025MiB` creates an XFS file system.", why: "The type is only a hint; run mkfs.xfs." }
+      - { id: c, text: "Device names like /dev/sdb may change between boots.", correct: true, why: "They follow discovery order." }
+      - { id: d, text: "GPT supports at most four primary partitions.", why: "That is MBR." }
+    explanation: Partitioning and formatting are separate steps; refer to file systems by UUID or label.
+
+  - id: pf-07
+    type: order
+    kind: order
+    level: foundation
+    objectives: [STOR-01, FS-01]
+    skills: [partitions, filesystems]
+    stem: Order the steps to put a new XFS file system on a blank disk and use it.
+    items:
+      - "lsblk"
+      - "parted -s /dev/sdb mklabel gpt"
+      - "parted -s /dev/sdb mkpart data 1MiB 1025MiB"
+      - "mkfs.xfs /dev/sdb1"
+      - "mount /dev/sdb1 /data"
+    explanation: Identify, label, partition, format, mount (then make it persistent in fstab).

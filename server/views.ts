@@ -65,7 +65,7 @@ function tasksView(env: Env, facts: Facts, opts: { steps: boolean; hints: boolea
     title: t.title,
     points: t.points,
     description: resolveFactsLenient(t.description, facts),
-    steps: opts.steps ? t.steps.map((s) => ({ ...s, command: s.command && resolveFactsLenient(s.command, facts), expected: s.expected && resolveFactsLenient(s.expected, facts), verify: s.verify && resolveFactsLenient(s.verify, facts), explain: resolveFactsLenient(s.explain, facts) })) : [],
+    steps: opts.steps ? t.steps.map((s) => ({ ...s, command: s.command && resolveFactsLenient(s.command, facts), expected: s.expected && resolveFactsLenient(s.expected, facts), verify: s.verify && resolveFactsLenient(s.verify, facts), explain: s.explain && resolveFactsLenient(s.explain, facts) })) : [],
     hintCount: opts.hints ? t.hints.length : 0,
     checkCount: t.checks.length,
     checkGroups: [...new Set(t.checks.map(CHECK_GROUP))],

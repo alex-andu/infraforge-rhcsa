@@ -1,0 +1,114 @@
+lesson: lvm
+questions:
+  - id: lv-01
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [STOR-04]
+    skills: [lvm]
+    stem: A volume group has a PE size of 16 MiB. How large is a logical volume created with `lvcreate -l 40`?
+    options:
+      - { id: a, text: "40 MiB", why: "-l counts extents, not MiB." }
+      - { id: b, text: "160 MiB", why: "That would be 4 MiB extents." }
+      - { id: c, text: "640 MiB", correct: true, why: "40 × 16 MiB." }
+      - { id: d, text: "40 GiB", why: "Not related to GiB." }
+    explanation: "`-l` allocates extents; multiply by the VG's PE size."
+
+  - id: lv-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [STOR-03]
+    skills: [lvm]
+    stem: Create the volume group `vgapp` from `/dev/sdb1` and `/dev/sdc1` with a physical extent size of 32 MiB.
+    answers: ['vgcreate -s ?32[Mm] vgapp /dev/sdb1 /dev/sdc1', 'vgcreate vgapp -s ?32[Mm] /dev/sdb1 /dev/sdc1', 'vgcreate --physicalextentsize 32[Mm] vgapp /dev/sdb1 /dev/sdc1', 'vgcreate -s ?32MiB vgapp /dev/sdb1 /dev/sdc1']
+    example: vgcreate -s 32M vgapp /dev/sdb1 /dev/sdc1
+    explanation: "`-s` sets the extent size at creation."
+
+  - id: lv-03
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [FS-04]
+    skills: [lvm, filesystems]
+    stem: Grow `vgapp/lvdata` **by** 1 GiB and grow its file system in the same command.
+    answers: ['lvextend -r -L ?\+1[Gg] vgapp/lvdata', 'lvextend -L ?\+1[Gg] -r vgapp/lvdata', 'lvextend -rL ?\+1[Gg] vgapp/lvdata', 'lvextend -r -L ?\+1024[Mm] vgapp/lvdata', 'lvextend -L ?\+1024[Mm] -r vgapp/lvdata', 'lvextend -r -L ?\+1[Gg] /dev/vgapp/lvdata', 'lvextend -L ?\+1[Gg] -r /dev/vgapp/lvdata', 'lvextend --resizefs -L ?\+1[Gg] vgapp/lvdata', 'lvextend -r -L ?\+1G /dev/mapper/vgapp-lvdata']
+    example: lvextend -r -L +1G vgapp/lvdata
+    explanation: "`+` makes the size relative; `-r` resizes the file system."
+
+  - id: lv-04
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [FS-04]
+    skills: [lvm, filesystems]
+    context: |
+      ```console
+      # lvs vgweb/lvcontent
+        LV        VG    Attr       LSize
+        lvcontent vgweb -wi-ao---- 1.76g
+      # df -h /srv/content
+      Filesystem                   Size  Used Avail Use% Mounted on
+      /dev/mapper/vgweb-lvcontent  596M  580M   16M  98% /srv/content
+      ```
+    stem: The file system is XFS. What fixes the mismatch?
+    options:
+      - { id: a, text: "`xfs_growfs /srv/content`", correct: true, why: "Grows XFS to fill the already extended LV, online." }
+      - { id: b, text: "`resize2fs /dev/vgweb/lvcontent`", why: "That is for ext file systems." }
+      - { id: c, text: "`lvextend -L 1.76g vgweb/lvcontent`", why: "The LV already has that size." }
+      - { id: d, text: "Unmount, mkfs.xfs, mount", why: "Destroys the data." }
+    explanation: The LV was extended without -r; grow the file system separately.
+
+  - id: lv-05
+    type: order
+    kind: order
+    level: intermediate
+    objectives: [STOR-02, STOR-03, FS-04]
+    skills: [lvm]
+    stem: The VG `vgweb` is full. Order the steps to grow `vgweb/lvcontent` using the new disk `/dev/sdc`.
+    items:
+      - "pvcreate /dev/sdc"
+      - "vgextend vgweb /dev/sdc"
+      - "lvextend -r -L 1800M vgweb/lvcontent"
+      - "lvs vgweb; df -h /srv/content"
+    explanation: New PV, add it to the VG, grow LV and file system, verify both layers.
+
+  - id: lv-06
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [STOR-04, STOR-06]
+    skills: [lvm, swap]
+    stem: Which statements are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "An XFS file system on an LV can be grown while mounted.", correct: true, why: "xfs_growfs works online." }
+      - { id: b, text: "An XFS file system can be shrunk with lvreduce -r.", why: "XFS cannot shrink." }
+      - { id: c, text: "A logical volume can be used as swap after mkswap.", correct: true, why: "RHEL's own swap is an LV." }
+      - { id: d, text: "`-L 500M` adds 500 MiB to an existing LV.", why: "Without + it is an absolute size." }
+    explanation: Grow online with -r; swap LVs need mkswap and an fstab line.
+
+  - id: lv-07
+    type: command
+    kind: command
+    level: foundation
+    objectives: [STOR-04]
+    skills: [lvm]
+    stem: Create a logical volume named `lvswap` of **1 GiB** in `vgdata`.
+    answers: ['lvcreate -n lvswap -L ?1[Gg] vgdata', 'lvcreate -L ?1[Gg] -n lvswap vgdata', 'lvcreate -n lvswap -L ?1024[Mm] vgdata', 'lvcreate -L ?1024[Mm] -n lvswap vgdata', 'lvcreate --name lvswap --size 1[Gg] vgdata', 'lvcreate vgdata -n lvswap -L ?1[Gg]']
+    example: lvcreate -n lvswap -L 1G vgdata
+    explanation: Then `mkswap /dev/vgdata/lvswap`, an fstab swap line and `swapon -a`.
+
+  - id: lv-08
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [STOR-04]
+    skills: [lvm, fstab]
+    stem: You must delete the LV `vgdata/lvold`, mounted on /old and listed in fstab. Which order is safe?
+    options:
+      - { id: a, text: "lvremove, then umount, then edit fstab", why: "lvremove refuses an open LV; and order matters for the boot." }
+      - { id: b, text: "umount /old, remove the fstab line, lvremove vgdata/lvold", correct: true, why: "Stop using it, remove persistence, then delete." }
+      - { id: c, text: "Remove the fstab line, reboot, lvremove", why: "Unnecessary reboot." }
+      - { id: d, text: "vgremove vgdata", why: "Deletes every LV in the VG." }
+    explanation: Remove top-down and never leave an fstab line pointing to a deleted LV.

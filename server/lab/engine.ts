@@ -255,6 +255,8 @@ export class LabEngine {
         ipconfig0: `ip=${row.ip}/${prefixOf(net.cidr)},gw=${net.gateway}`,
         nameserver: net.dns.join(' '),
         searchdomain: net.domain,
+        // Clones are not registered with Red Hat: an automatic package upgrade on first boot can only fail or stall.
+        ciupgrade: 0,
         net0: nicSpec,
       };
       for (let i = 1; i < nics; i++) params[`net${i}`] = nicSpec;

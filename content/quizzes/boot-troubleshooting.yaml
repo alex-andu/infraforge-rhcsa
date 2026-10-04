@@ -1,0 +1,110 @@
+lesson: boot-troubleshooting
+questions:
+  - id: bt-01
+    type: command
+    kind: command
+    level: foundation
+    objectives: [DEPLOY-03]
+    skills: [boot]
+    stem: Make the server boot into the text-mode multi-user target by default.
+    answers: ['systemctl set-default multi-user(\.target)?']
+    example: systemctl set-default multi-user.target
+    explanation: "`set-default` rewrites the default.target symlink; it does not change the running system."
+
+  - id: bt-02
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-02]
+    skills: [boot]
+    stem: What is the difference between `systemctl isolate multi-user.target` and `systemctl set-default multi-user.target`?
+    options:
+      - { id: a, text: "isolate switches the running system now; set-default changes the target for future boots.", correct: true, why: "Two separate actions; use both if you want both." }
+      - { id: b, text: "They do the same thing.", why: "isolate does not touch default.target." }
+      - { id: c, text: "isolate requires a reboot.", why: "It acts immediately." }
+      - { id: d, text: "set-default switches now and at every boot.", why: "It only changes the symlink." }
+    explanation: Runtime versus persistent, as everywhere in RHCSA.
+
+  - id: bt-03
+    type: order
+    kind: order
+    level: intermediate
+    objectives: [RUN-03]
+    skills: [boot]
+    stem: Order the steps to reset a lost root password with rd.break, after appending rd.break to the kernel line and pressing Ctrl+X.
+    items:
+      - "mount -o remount,rw /sysroot"
+      - "chroot /sysroot"
+      - "passwd root"
+      - "touch /.autorelabel"
+      - "exit (leave the chroot)"
+      - "exit (continue the boot)"
+    explanation: Writable root, enter it, change the password, request a relabel, then continue.
+
+  - id: bt-04
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-03]
+    skills: [boot, selinux]
+    stem: After a root password reset, the system boots but nobody can log in, not even root with the new password. SELinux is enforcing. What was most likely skipped?
+    options:
+      - { id: a, text: "touch /.autorelabel", correct: true, why: "/etc/shadow kept a wrong context and logins cannot read it." }
+      - { id: b, text: "setenforce 0 in the rd.break shell", why: "Never the fix, and it would not persist anyway." }
+      - { id: c, text: "systemctl daemon-reload", why: "Unrelated to the password file." }
+      - { id: d, text: "grub2-mkconfig", why: "The boot loader was not changed." }
+    explanation: Request a relabel (or restore the context of /etc/shadow); do not disable SELinux.
+
+  - id: bt-05
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [STOR-05, RUN-02]
+    skills: [boot, fstab]
+    stem: The server stops in emergency mode because of a wrong fstab entry. You log in with the root password and `vi /etc/fstab` cannot save the file. What do you run first?
+    options:
+      - { id: a, text: "mount -o remount,rw /", correct: true, why: "In emergency mode the root file system may still be read-only." }
+      - { id: b, text: "setenforce 0", why: "SELinux is not what blocks the write." }
+      - { id: c, text: "systemctl isolate multi-user.target", why: "The broken mount would fail again." }
+      - { id: d, text: "chroot /sysroot", why: "That is for the rd.break shell, not emergency mode." }
+    explanation: Remount read-write, fix the line, daemon-reload, mount -a, then systemctl default.
+
+  - id: bt-06
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-02]
+    skills: [boot]
+    stem: At the GRUB menu you edit the entry. What do you append to the `linux` line to boot into rescue mode once?
+    answers: ['systemd\.unit=rescue(\.target)?']
+    example: systemd.unit=rescue.target
+    explanation: Then Ctrl+X boots with the edited line, for this boot only.
+
+  - id: bt-07
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [RUN-01, RUN-07]
+    skills: [boot, logs]
+    stem: Which statements are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "`journalctl -b -1` shows the previous boot only if the journal is persistent.", correct: true, why: "The default /run/log/journal is lost at reboot." }
+      - { id: b, text: "Rescue mode does not ask for a password.", why: "Both rescue and emergency mode ask for root's password." }
+      - { id: c, text: "`shutdown -r +10` reboots in 10 minutes and can be cancelled with `shutdown -c`.", correct: true, why: "Scheduled shutdowns can be cancelled." }
+      - { id: d, text: "Emergency mode mounts all file systems from fstab.", why: "It provides only the root file system." }
+    explanation: Persist the journal to read earlier boots; emergency mode is the smallest target.
+
+  - id: bt-08
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [RUN-03]
+    skills: [boot]
+    stem: You booted with `systemd.unit=emergency.target`, but the console prints "Cannot open access to console, the root account is locked". What now?
+    options:
+      - { id: a, text: "Reboot and use rd.break (or init=/bin/bash) to stop before systemd asks for a password.", correct: true, why: "Those shells do not need the root password." }
+      - { id: b, text: "Press Control-D until it opens a shell.", why: "It continues the boot, which brings you back." }
+      - { id: c, text: "Boot with selinux=0.", why: "SELinux is not the reason, and disabling it is never the fix." }
+      - { id: d, text: "Use rescue.target instead.", why: "Rescue mode needs the same root password." }
+    explanation: Emergency and rescue mode need a usable root password; an initramfs or init shell does not.

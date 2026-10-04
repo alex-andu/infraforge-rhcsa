@@ -1,0 +1,32 @@
+[Unit]
+Description=InfraForge RHCSA training platform
+Documentation=file:///opt/infraforge-rhcsa/docs/INSTALL.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=infraforge
+Group=infraforge
+WorkingDirectory=/opt/infraforge-rhcsa
+Environment=NODE_ENV=production
+Environment=INFRAFORGE_CONFIG=/opt/infraforge-rhcsa/infraforge.config.yaml
+# PVE_TOKEN_SECRET (and PVE_CONSOLE_PASSWORD) live only here, mode 0600, owned by root.
+EnvironmentFile=/etc/infraforge-rhcsa.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning --import tsx server/main.ts
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/infraforge-rhcsa/data
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,8 +1,61 @@
 # InfraForge RHCSA
 
 Hands-on preparation platform for the **Red Hat Certified System Administrator (EX200)** exam on
-**Red Hat Enterprise Linux 10**: deep lessons, real RHEL 10 lab VMs on Proxmox VE, a browser terminal,
-state-based grading with reboot/persistence checks, troubleshooting scenarios, command mastery,
-skill tracking and practical mock exams.
+**Red Hat Enterprise Linux 10**. Learners read deep lessons, drill commands, and practise on real RHEL 10 virtual
+machines that InfraForge creates on Proxmox VE. Labs are graded on the final **state** of the machines, after a
+reboot where the task demands persistence, never on the commands typed.
 
-Work in progress. See [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+## What is in V1
+
+| Area | Contents |
+|---|---|
+| Curriculum | 15 modules mapped to the official RHEL 10 EX200 objectives; 14 full lessons (theory, diagrams, annotated output, verification, common mistakes, "Why did this fail?", exam focus, cheat sheet) |
+| Practice | 107 quiz questions, 78 commands with examples and drills, 96 glossary terms with hover definitions |
+| Labs | 15 labs on real VMs: USR-01, PERM-01, SYS-01, NET-01, SSH-01, FW-01, SEL-01, SEL-TRB-01, STG-01, STG-05, LVM-01, LVM-02, NFS-01, AUTOFS-01, TRB-01, in guided, assisted, independent and troubleshooting modes |
+| Mock exam | Practice exam 1: 17 tasks on two VMs, 150 minutes, no hints, graded after a reboot |
+| Grading | 67 state check types (users, permissions, services, SELinux, firewalld, networking, storage, LVM, NFS, autofs, scripts…) with live and post-reboot passes |
+| Analytics | six-dimension skill mastery, objective readiness, capped exam readiness, deterministic recommendations ([MASTERY](docs/MASTERY.md)) |
+| Workspace | tasks, browser terminal per VM (and optional serial console), topology and status, progressive hints, Reset, Check, Check with reboot |
+
+Content that goes beyond EX200 is marked **Beyond RHCSA**. The curriculum is written against Red Hat's published
+objectives and does not use exam dumps.
+
+## Quick start
+
+```bash
+npm ci
+npm run build
+cp infraforge.config.example.yaml infraforge.config.yaml   # Proxmox endpoint, pool, template VMIDs, lab network
+export PVE_TOKEN_SECRET='…'                                # never in a file in this repository
+npm start                                                  # http://localhost:8080
+```
+
+Lessons, quizzes, drills and the glossary work immediately. Labs and mock exams need Proxmox VE and a prepared
+RHEL 10 template; until both are configured, the app says exactly what is missing instead of starting anything.
+
+## Documentation
+
+| Guide | For |
+|---|---|
+| [INSTALL](docs/INSTALL.md) | running the server (source, systemd, Docker/Podman, HTTPS) |
+| [PROXMOX](docs/PROXMOX.md) | pool, least-privilege API token, lab network, console user |
+| [RHEL_TEMPLATE](docs/RHEL_TEMPLATE.md) | building the RHEL 10 template, subscription rules, repository mirror |
+| [LAB_AUTHORING](docs/LAB_AUTHORING.md) | writing labs, exams, lessons and quizzes |
+| [CHECKS](docs/CHECKS.md) | grading model and every check type |
+| [FAULTS](docs/FAULTS.md) | setup components and fault injectors |
+| [MASTERY](docs/MASTERY.md) | how mastery, readiness and recommendations are computed |
+| [SECURITY](docs/SECURITY.md) | secrets, isolation, least privilege |
+| [BACKUP](docs/BACKUP.md) | backup, restore and upgrades |
+
+The same guides are readable inside the app under **Documentation & Lab Setup**.
+
+## Development
+
+```bash
+npm run dev               # API on :8080 with reload, Vite on :5173
+npm run content:check     # validate all content and cross-references
+npm test                  # unit tests + rendering of every lab's scripts and checks (bash -n)
+IFR_IT=1 npm test         # also the lab lifecycle against a local sshd and a Proxmox test double
+```
+
+Stack: Node 22, TypeScript, Fastify, SQLite (`node:sqlite`), ssh2, React 19, xterm.js, Vite, Vitest.

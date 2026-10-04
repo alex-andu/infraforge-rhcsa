@@ -1,0 +1,164 @@
+id: USR-01
+title: Users, groups and privileged access
+version: 1
+mode: guided
+level: foundation
+minutes: 35
+summary: Create a team's accounts with exact UIDs and groups, set a password policy, delegate root access with a sudoers drop-in, and remove a departed user.
+story: |
+  You are onboarding the operations team on **servera**. HR sent the account requests below. The previous
+  administrator also left an account for a contractor who no longer works here.
+objectives: [USERS-01, USERS-02, USERS-03, USERS-04]
+skills: [users, groups, passwords, sudo]
+commands: [useradd, usermod, userdel, groupadd, passwd, chage, visudo, id, getent]
+learning:
+  - Create users with a fixed UID, comment, shell and supplementary group
+  - Tell primary and supplementary groups apart and add memberships without removing existing ones
+  - Set a password non-interactively and configure password aging per user
+  - Delegate root privileges to a group with a validated sudoers drop-in
+  - Remove a user together with its home directory
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Team server }
+setup:
+  - component: local-users
+    with: { users: olduser }
+tasks:
+  - id: operators-group
+    title: Create the operators group
+    description: Create the group `operators` with GID **3000**.
+    skills: [groups]
+    steps:
+      - title: Create the group with an explicit GID
+        explain: |
+          `groupadd` creates a group in `/etc/group` (and `/etc/gshadow`). Without `-g` the next free GID is
+          used; the requirement fixes it at 3000, so pass it explicitly.
+        command: groupadd -g 3000 operators
+        why: Fixed IDs matter when files are shared between machines (NFS) or restored from backups.
+      - title: Verify
+        explain: '`getent` queries every configured account source, so it shows exactly what the system sees.'
+        command: getent group operators
+        expected: 'operators:x:3000:'
+    checks:
+      - { type: group_exists, group: operators, gid: 3000 }
+
+  - id: create-maria
+    title: Create user maria
+    description: |
+      Create the user `maria` with:
+      - UID **2001**
+      - comment (GECOS) `Maria Lopez`
+      - login shell `/bin/bash`
+      - supplementary membership in `operators`
+    skills: [users, groups]
+    steps:
+      - title: Create the account with all attributes at once
+        explain: |
+          `-u` sets the UID, `-c` the comment, `-s` the shell and `-G` the **supplementary** groups. Her primary
+          group is a new private group `maria`, created automatically (user private groups).
+        command: useradd -u 2001 -c "Maria Lopez" -s /bin/bash -G operators maria
+      - title: Check identity and groups
+        explain: '`id` lists the UID, the primary group (gid=) and every supplementary group (groups=).'
+        command: id maria
+        expected: uid=2001(maria) gid=2001(maria) groups=2001(maria),3000(operators)
+        why: If the account already existed, you would add the group with `usermod -aG operators maria`; without `-a`, `-G` replaces all supplementary groups.
+    checks:
+      - { type: user_exists, user: maria, uid: 2001, comment: Maria Lopez, shell: /bin/bash }
+      - { type: group_member, user: maria, group: operators }
+
+  - id: service-account
+    title: Create a non-interactive service account
+    description: Create the account `backup-svc` with the login shell `/sbin/nologin`, so it can own files and run services but nobody can log in with it.
+    skills: [users]
+    steps:
+      - title: Create the account with a nologin shell
+        explain: '`/sbin/nologin` prints a polite refusal and exits, so interactive logins (console, SSH, su) fail.'
+        command: useradd -s /sbin/nologin backup-svc
+      - title: Verify the shell field
+        explain: The seventh field of the passwd entry is the login shell.
+        command: getent passwd backup-svc
+        expected: backup-svc:x:2002:2002::/home/backup-svc:/sbin/nologin
+        verify: su - backup-svc
+    checks:
+      - { type: user_exists, user: backup-svc, shell: /sbin/nologin }
+
+  - id: password-policy
+    title: Password and aging for maria
+    description: |
+      Set maria's password to `Forge-Lab-2026`. Her password must be changed at least every **90** days,
+      not more often than every **7** days, with a warning **14** days before it expires.
+    skills: [passwords]
+    steps:
+      - title: Set the password non-interactively
+        explain: |
+          `passwd --stdin` reads the new password from standard input (RHEL-specific). Interactive `passwd maria`
+          works just as well. Single quotes keep the shell from interpreting any special characters.
+        command: echo 'Forge-Lab-2026' | passwd --stdin maria
+        expected: 'passwd: all authentication tokens updated successfully.'
+      - title: Configure aging
+        explain: '`chage -M` is the maximum age, `-m` the minimum age, `-W` the warning period, all in days.'
+        command: chage -M 90 -m 7 -W 14 maria
+      - title: Verify
+        command: chage -l maria
+        expected: |
+          Minimum number of days between password change		: 7
+          Maximum number of days between password change		: 90
+          Number of days of warning before password expires	: 14
+        why: Changes to /etc/login.defs only apply to accounts created later; existing accounts need chage.
+    checks:
+      - { type: password_matches, user: maria, password: Forge-Lab-2026 }
+      - { type: password_aging, user: maria, max_days: 90, min_days: 7, warn_days: 14 }
+
+  - id: sudo-operators
+    title: Give operators root access through sudo
+    description: |
+      Members of `operators` may run **any command as root** with sudo (they type their own password). Put the
+      rule in its own file under `/etc/sudoers.d/`, never in `/etc/sudoers` itself.
+    skills: [sudo]
+    steps:
+      - title: Write a drop-in with visudo
+        explain: |
+          `visudo -f` edits a sudoers file with a lock and checks the syntax before saving. `%` marks a group.
+          The rule reads: members of operators, on all hosts, as any user, may run all commands.
+        command: visudo -f /etc/sudoers.d/operators
+        expected: '%operators ALL=(ALL) ALL'
+        why: A syntax error in a sudoers file can lock everyone out of sudo; visudo refuses to save a broken file.
+      - title: Validate all sudoers files and list maria's rights
+        command: visudo -c && sudo -l -U maria
+        expected: |
+          /etc/sudoers: parsed OK
+          /etc/sudoers.d/operators: parsed OK
+          User maria may run the following commands on servera:
+              (ALL) ALL
+    checks:
+      - { type: sudo_privilege, user: maria, all: true, nopasswd: false }
+      - { type: sudoers_valid }
+
+  - id: remove-olduser
+    title: Remove the departed contractor
+    description: Delete the account `olduser` **and** its home directory.
+    skills: [users]
+    steps:
+      - title: Delete account, home and mail spool
+        explain: '`userdel -r` removes the passwd/shadow/group entries, the home directory and the mail spool.'
+        command: userdel -r olduser
+        why: Without -r the home directory stays behind, owned by a numeric UID that a future user may receive.
+      - title: Verify
+        command: getent passwd olduser; ls -ld /home/olduser
+        expected: 'ls: cannot access ''/home/olduser'': No such file or directory'
+    checks:
+      - { type: user_absent, user: olduser, home_removed: true }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  groupadd -g 3000 operators
+  useradd -u 2001 -c "Maria Lopez" -s /bin/bash -G operators maria
+  useradd -s /sbin/nologin backup-svc
+  echo 'Forge-Lab-2026' | passwd --stdin maria
+  chage -M 90 -m 7 -W 14 maria
+  echo '%operators ALL=(ALL) ALL' > /etc/sudoers.d/operators
+  chmod 440 /etc/sudoers.d/operators
+  visudo -c
+  userdel -r olduser
+  ```
+tags: [users, sudo, chage]

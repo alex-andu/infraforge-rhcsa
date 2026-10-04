@@ -1,0 +1,143 @@
+id: SEL-01
+title: SELinux modes, file contexts and booleans
+version: 1
+mode: guided
+level: intermediate
+minutes: 45
+summary: Return SELinux to enforcing for good, label a custom web root with a persistent rule, set a boolean persistently and read process contexts.
+story: |
+  A colleague "fixed" a web problem on servera by switching SELinux to permissive. The catalog site in
+  `/srv/catalog` only works because nothing is enforced. Put SELinux back in charge and fix the real problem.
+objectives: [SEC-04, SEC-05, SEC-06, SEC-08]
+skills: [selinux]
+commands: [getenforce, setenforce, sestatus, semanage, restorecon, ls, ps, getsebool, setsebool, curl]
+learning:
+  - Switch between enforcing and permissive now and at boot
+  - Read file and process contexts with -Z
+  - Add a persistent file-context rule with semanage fcontext and apply it with restorecon
+  - Change a boolean persistently with setsebool -P
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Web server }
+setup:
+  - component: httpd-site
+    with: { docroot: /srv/catalog, content: InfraForge product catalog, label: false }
+faults:
+  - component: selinux-permissive
+tasks:
+  - id: enforcing
+    title: SELinux enforcing, now and at boot
+    description: SELinux must be in **enforcing** mode now and after every reboot.
+    skills: [selinux]
+    steps:
+      - title: See the current and configured modes
+        explain: |
+          `getenforce` shows the running mode. `sestatus` also shows the mode from the config file
+          ("Mode from config file") that the next boot will use.
+        command: sestatus
+        expected: |
+          SELinux status:                 enabled
+          Current mode:                   permissive
+          Mode from config file:          permissive
+      - title: Switch the running system
+        explain: '`setenforce 1` switches to enforcing immediately. It does not survive a reboot.'
+        command: setenforce 1
+      - title: Make it persistent
+        explain: The boot-time mode is the `SELINUX=` line in /etc/selinux/config.
+        command: sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+        why: Switching from disabled to enforcing would need a full relabel; permissive to enforcing does not.
+      - title: Verify
+        command: getenforce; grep ^SELINUX= /etc/selinux/config
+        expected: |
+          Enforcing
+          SELINUX=enforcing
+    checks:
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: web-context
+    title: Label the catalog web root persistently
+    description: |
+      With SELinux enforcing, `http://localhost/` on servera returns **403 Forbidden**. Give `/srv/catalog`
+      and everything below it the type `httpd_sys_content_t` through a **persistent policy rule**, so a full
+      relabel keeps it. The site must answer **200**.
+    skills: [selinux]
+    steps:
+      - title: Reproduce and look at the labels
+        explain: |
+          `ls -Z` shows the context `user:role:type:level`. Only the **type** matters for targeted policy.
+          Everything under `/srv` gets `var_t` by default, a type httpd is not allowed to read.
+        command: curl -s -o /dev/null -w '%{http_code}\n' http://localhost/; ls -Zd /srv/catalog /srv/catalog/index.html
+        expected: |
+          403
+          unconfined_u:object_r:var_t:s0 /srv/catalog
+          unconfined_u:object_r:var_t:s0 /srv/catalog/index.html
+      - title: Confirm SELinux is the cause
+        explain: Denials are logged as AVC records in the audit log. `ausearch -m AVC -ts recent` lists the recent ones.
+        command: ausearch -m AVC -ts recent | grep httpd | tail -2
+        expected: 'type=AVC msg=audit(...): avc:  denied  { getattr } for  pid=2345 comm="httpd" path="/srv/catalog/index.html" scontext=system_u:system_r:httpd_t:s0 tcontext=unconfined_u:object_r:var_t:s0 tclass=file permissive=0'
+      - title: Add a persistent rule
+        explain: |
+          `semanage fcontext -a` adds a rule to the local policy: paths matching the regular expression get the
+          type. `(/.*)?` matches the directory itself and everything below it.
+        command: semanage fcontext -a -t httpd_sys_content_t '/srv/catalog(/.*)?'
+      - title: Apply the rule to existing files
+        explain: The rule only describes the desired label. `restorecon` applies it (`-R` recursive, `-v` shows changes).
+        command: restorecon -Rv /srv/catalog
+        expected: Relabeled /srv/catalog from unconfined_u:object_r:var_t:s0 to unconfined_u:object_r:httpd_sys_content_t:s0
+        why: '`chcon` would also change the label, but the next relabel or restorecon would undo it.'
+      - title: Verify
+        command: curl -s http://localhost/
+        expected: InfraForge product catalog
+    checks:
+      - { type: selinux_default_type, path: /srv/catalog/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, path: /srv/catalog, setype: httpd_sys_content_t, recursive: true }
+      - { type: http, url: http://localhost/, status: 200, body_regex: product catalog }
+
+  - id: boolean
+    title: Allow httpd to reach a database
+    description: The catalog will soon query a remote database. Turn on the boolean **`httpd_can_network_connect_db`** persistently.
+    skills: [selinux]
+    steps:
+      - title: Find the boolean
+        explain: '`getsebool -a` lists all booleans; `semanage boolean -l` adds a description and the default.'
+        command: getsebool -a | grep httpd_can_network
+        expected: |
+          httpd_can_network_connect --> off
+          httpd_can_network_connect_db --> off
+      - title: Set it persistently
+        explain: '`-P` writes the value into the policy so it survives reboots. Without -P, only the running value changes.'
+        command: setsebool -P httpd_can_network_connect_db on
+      - title: Verify
+        command: semanage boolean -l | grep httpd_can_network_connect_db
+        expected: httpd_can_network_connect_db (on   ,   on)  Allow httpd to can network connect db
+        why: The two values are (current, default at boot). Both must be on.
+    checks:
+      - { type: selinux_boolean, name: httpd_can_network_connect_db, value: true }
+
+  - id: process-context
+    title: Read a process context
+    description: Write the SELinux **type** of the running httpd processes (only the type, for example `xyz_t`) into `/root/httpd-type.txt`.
+    skills: [selinux]
+    steps:
+      - title: Show process contexts
+        explain: '`ps -Z` (or `ps -eZ`) adds the LABEL column. All httpd workers run in the same domain.'
+        command: ps -eZ | grep httpd | head -3
+        expected: |
+          system_u:system_r:httpd_t:s0     2301 ?        00:00:00 httpd
+          system_u:system_r:httpd_t:s0     2302 ?        00:00:00 httpd
+      - title: Save the type
+        command: echo httpd_t > /root/httpd-type.txt
+    checks:
+      - { type: output_file, path: /root/httpd-type.txt, reference: "ps -C httpd -o label= | cut -d: -f3 | sort -u" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  setenforce 1
+  sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+  semanage fcontext -a -t httpd_sys_content_t '/srv/catalog(/.*)?'
+  restorecon -Rv /srv/catalog
+  curl http://localhost/
+  setsebool -P httpd_can_network_connect_db on
+  ps -C httpd -o label= | cut -d: -f3 | sort -u > /root/httpd-type.txt
+  ```
+tags: [selinux, semanage, restorecon, booleans]

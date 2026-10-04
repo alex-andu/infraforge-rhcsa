@@ -1,0 +1,83 @@
+id: STG-05
+title: Add swap and a labeled file system without losing data
+version: 1
+mode: assisted
+level: intermediate
+minutes: 40
+summary: Add a partition next to existing data, turn it into persistent swap, and mount a new file system by its label.
+story: |
+  **{{servera.disk2}}** already holds production data mounted at `/appdata`. The server needs more swap and a
+  place for backups. You may not disturb the existing partition or its data.
+objectives: [STOR-06, STOR-05, STOR-01, FS-01]
+skills: [partitions, swap, fstab, filesystems]
+commands: [lsblk, parted, mkswap, swapon, free, mkfs, blkid, findmnt]
+prerequisites: [STG-01]
+learning:
+  - Add a partition after an existing one without touching it
+  - Create and activate swap, and make it persistent
+  - Mount a file system by LABEL
+  - Verify fstab before any reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Database server }
+setup:
+  - component: data-partition
+    with: { disk: "{{servera.disk2}}", size_mib: 1024, fstype: xfs, fs_label: appdata, mountpoint: /appdata, seed: "Production data: do not delete" }
+tasks:
+  - id: new-partition
+    title: A second partition next to the data
+    description: Add a partition of **768 MiB** on `{{servera.disk2}}` after the existing one. The existing partition, its file system and `/appdata` must stay intact.
+    skills: [partitions]
+    hints:
+      - "`lsblk {{servera.disk2}}` and `parted {{servera.disk2}} unit MiB print free` show where the existing partition ends and where free space starts."
+      - Start the new partition where the first one ends; parted only writes the partition table entry, the existing data is not touched.
+      - "`parted -s {{servera.disk2}} mkpart swap linux-swap 1025MiB 1793MiB` then `udevadm settle`."
+    checks:
+      - { type: partition, disk: "{{servera.disk2}}", number: 2, min_mib: 740, max_mib: 800 }
+      - { type: file_contains, path: /appdata/IMPORTANT.txt, pattern: "Production data", fixed: true, label: The existing data in /appdata is intact }
+      - { type: mount, mountpoint: /appdata, fstype: xfs }
+
+  - id: swap
+    title: Persistent swap
+    description: Use the new 768 MiB partition as **additional** swap space, active now and at every boot. Keep any existing swap.
+    skills: [swap, fstab]
+    hints:
+      - Swap needs a signature (like a file system) before it can be activated.
+      - "`mkswap` writes it, `swapon` activates it, `swapon --show` and `free -m` confirm it."
+      - "For boot, the fstab entry has the mount point `none` (or `swap`) and the type `swap`: `UUID=... none swap defaults 0 0`."
+      - "`mkswap {{servera.disk2}}2; echo \"UUID=$(blkid -s UUID -o value {{servera.disk2}}2) none swap defaults 0 0\" >> /etc/fstab; swapon -a`"
+    checks:
+      - { type: swap, device: "{{servera.disk2}}2", active: true, in_fstab: true }
+
+  - id: backups
+    title: Backup file system mounted by label
+    description: On **{{servera.disk3}}**, create a 1 GiB partition with an **XFS** file system labeled **`backups`**, and mount it at `/backups` now and at boot **by its label**.
+    skills: [filesystems, fstab]
+    hints:
+      - The disk is blank, so it needs a partition table first.
+      - "`mkfs.xfs -L backups` sets the label; `blkid` shows it."
+      - "In fstab, `LABEL=backups` replaces `UUID=...` in the first field."
+      - "`echo 'LABEL=backups /backups xfs defaults 0 0' >> /etc/fstab; mkdir /backups; findmnt --verify; systemctl daemon-reload; mount -a`"
+    checks:
+      - { type: filesystem, device: "{{servera.disk3}}1", fstype: xfs, fs_label: backups }
+      - { type: mount, mountpoint: /backups, fstype: xfs }
+      - { type: fstab, mountpoint: /backups, by: label, fstype: xfs }
+      - { type: fstab_valid }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  parted {{servera.disk2}} unit MiB print free
+  parted -s {{servera.disk2}} mkpart swap linux-swap 1025MiB 1793MiB
+  udevadm settle
+  mkswap {{servera.disk2}}2
+  echo "UUID=$(blkid -s UUID -o value {{servera.disk2}}2) none swap defaults 0 0" >> /etc/fstab
+  swapon -a && swapon --show
+
+  parted -s {{servera.disk3}} mklabel gpt mkpart backups 1MiB 1025MiB
+  udevadm settle
+  mkfs.xfs -L backups {{servera.disk3}}1
+  mkdir /backups
+  echo 'LABEL=backups /backups xfs defaults 0 0' >> /etc/fstab
+  findmnt --verify && systemctl daemon-reload && mount -a
+  ```
+tags: [swap, parted, label, fstab]

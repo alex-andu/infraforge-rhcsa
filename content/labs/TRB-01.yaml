@@ -1,0 +1,90 @@
+id: TRB-01
+title: A mount that would break the next boot
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 35
+summary: A file system stopped mounting after a change, and /etc/fstab now contains an entry that would drop the server into emergency mode at the next reboot. Find every fault from evidence and fix it.
+story: |
+  During last night's maintenance on servera, someone "tidied up" /etc/fstab. Since then `/srv/records` is
+  empty, `mount -a` prints errors, and the on-call engineer is afraid to reboot.
+objectives: [STOR-05, FS-01, RUN-07]
+skills: [fstab, filesystems, block-devices, logs]
+commands: [findmnt, mount, blkid, lsblk, journalctl, systemctl]
+prerequisites: [STG-01]
+learning:
+  - Validate /etc/fstab with findmnt --verify before rebooting
+  - Match fstab entries against real UUIDs and file system types with blkid
+  - Recognise what systemd does at boot with a failed local mount (emergency mode)
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Records server }
+setup:
+  - component: data-partition
+    with: { disk: "{{servera.disk1}}", size_mib: 1024, fstype: xfs, fs_label: records, mountpoint: /srv/records, seed: "Customer records archive 2019-2026" }
+faults:
+  - component: fstab-broken-entry
+    with: { mountpoint: /srv/records, wrong_type: ext4 }
+tasks:
+  - id: fix-mount
+    title: /srv/records mounts at boot again
+    description: |
+      `/srv/records` must be mounted from its original file system (with its data) and configured in /etc/fstab
+      **by UUID** so that servera boots cleanly. Prove it with **Check with reboot**.
+    skills: [fstab, filesystems, block-devices]
+    hints:
+      - Never reboot to test fstab. `findmnt --verify --verbose` checks every entry against reality.
+      - Compare the UUID and the type in the fstab entry with what `blkid` reports for the disks.
+      - There is more than one thing wrong with the entry - and something it needs is missing from the file system tree.
+      - "Fix the UUID and the type (xfs) in /etc/fstab, `mkdir /srv/records`, then `systemctl daemon-reload; mount -a`."
+    checks:
+      - { type: fstab_valid }
+      - { type: fstab, mountpoint: /srv/records, by: uuid, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: mount, mountpoint: /srv/records, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: file_contains, path: /srv/records/IMPORTANT.txt, pattern: Customer records archive, fixed: true, label: The records are back }
+diagnosis:
+  symptom: "`/srv/records` is not mounted, `mount -a` fails, and a reboot is considered risky."
+  causes:
+    - The fstab entry points to a device or UUID that does not exist
+    - The file system type in fstab does not match the file system on disk
+    - The mount point directory is missing
+    - The file system itself is damaged
+    - Mount options are invalid
+  inspect:
+    - { run: findmnt --verify --verbose, look_for: "`[E] unreachable source: UUID=...`, a missing target directory, and the type" }
+    - { run: "blkid; lsblk -f", look_for: "The real UUID and TYPE of the partition labeled records" }
+    - { run: "grep records /etc/fstab", look_for: The fstab line - compare it character by character with blkid }
+    - { run: "ls -ld /srv/records", look_for: No such file or directory }
+  evidence: |
+    `findmnt --verify` reports the source UUID as unreachable and the target as missing. `blkid` shows the
+    partition labeled `records` is **xfs** with a UUID that differs from fstab in one character, and fstab says
+    **ext4**.
+  root_cause: |
+    Three faults in one entry: a mistyped UUID (the device cannot be found), the wrong file system type (after
+    fixing the UUID, the mount would fail with "wrong fs type"), and the mount point directory was deleted. At boot,
+    systemd treats a failed local mount from fstab as fatal (no `nofail`) and stops in **emergency mode**.
+  fix: |
+    ```bash
+    blkid {{servera.disk1}}1
+    vim /etc/fstab                # UUID=<real uuid> /srv/records xfs defaults 0 0
+    mkdir -p /srv/records
+    findmnt --verify
+    systemctl daemon-reload
+    mount -a
+    ```
+  verify: "`findmnt --verify` reports no errors, `findmnt /srv/records` shows the xfs file system, the data is there, and **Check with reboot** confirms the server comes back with it mounted."
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  findmnt --verify --verbose
+  blkid {{servera.disk1}}1
+  sed -n '/records/p' /etc/fstab
+  # correct UUID and type in /etc/fstab, for example:
+  #   UUID=3f1e...  /srv/records  xfs  defaults  0 0
+  mkdir -p /srv/records
+  findmnt --verify && systemctl daemon-reload && mount -a
+  ls /srv/records
+  ```
+  If a server does stop in emergency mode because of fstab: log in with the root password on the console,
+  `mount -o remount,rw /`, fix /etc/fstab, `systemctl daemon-reload`, then `systemctl default` or reboot.
+tags: [fstab, emergency, findmnt, blkid]

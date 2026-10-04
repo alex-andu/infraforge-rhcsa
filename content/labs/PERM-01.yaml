@@ -1,0 +1,114 @@
+id: PERM-01
+title: Shared directories, special bits and default permissions
+version: 1
+mode: assisted
+level: intermediate
+minutes: 40
+summary: Build a collaborative directory with setgid, a sticky drop box, fix a permission problem for an audit group, and set a user's default umask.
+story: |
+  The development team (`alice`, `bob`) needs a shared workspace, everyone needs a drop box, and the auditors
+  (`dave`) cannot read the quarterly report. `carol` works in another department and must not see the team's
+  files. All accounts exist already.
+objectives: [TOOLS-10, FS-05, SEC-02]
+skills: [permissions, umask]
+commands: [chmod, chown, chgrp, ls, stat, umask, id]
+prerequisites: [USR-01]
+learning:
+  - Read and set ugo/rwx permissions in octal and symbolic form
+  - Use setgid on directories so new files inherit the group
+  - Use the sticky bit so users can only delete their own files
+  - Diagnose a permission problem along the whole path, not only on the file
+  - Make a umask persistent for one user
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Team file server }
+setup:
+  - component: local-users
+    with: { users: alice bob, group: devteam }
+  - component: local-users
+    with: { users: carol }
+  - component: local-users
+    with: { users: dave, group: auditors }
+  - component: file-content
+    with: { path: /srv/reports/summary.txt, content: "Q3 audit summary: all controls passed.", mode: "0600", dir_mode: "0700" }
+tasks:
+  - id: team-dir
+    title: Shared team directory
+    description: |
+      Create `/srv/devteam`:
+      - owner `root`, group `devteam`
+      - members of `devteam` can create, read and change files in it; nobody else has any access
+      - files created inside automatically belong to the group `devteam`
+    skills: [permissions]
+    hints:
+      - Three requirements map to three things to set - ownership, the rwx bits for each class, and one special bit.
+      - The special bit that makes new files inherit the directory's group is set-group-ID (setgid) on the directory.
+      - In octal the special bits form a leading digit - 4 setuid, 2 setgid, 1 sticky. Group rwx, others nothing.
+      - "`mkdir /srv/devteam; chgrp devteam /srv/devteam; chmod 2770 /srv/devteam`"
+    checks:
+      - { type: path_exists, path: /srv/devteam, kind: dir }
+      - { type: owner, path: /srv/devteam, user: root, group: devteam }
+      - { type: mode, path: /srv/devteam, mode: "2770" }
+      - { type: command, as_user: carol, run: "test -d /srv/devteam && ! ls /srv/devteam >/dev/null 2>&1", label: carol cannot list /srv/devteam }
+
+  - id: drop-box
+    title: Drop box for everyone
+    description: |
+      Create `/srv/dropbox` where **every** user can list, create and read files, but users can delete or rename
+      only their own files (the behaviour of `/tmp`).
+    skills: [permissions]
+    hints:
+      - Look at how /tmp is configured with `ls -ld /tmp`.
+      - The sticky bit on a directory restricts deletion and renaming to the file owner (and root).
+      - "`chmod 1777 /srv/dropbox` (or `chmod a+rwx,+t`)."
+    checks:
+      - { type: path_exists, path: /srv/dropbox, kind: dir }
+      - { type: mode, path: /srv/dropbox, mode: "1777" }
+
+  - id: audit-access
+    title: Let the auditors read the report
+    description: |
+      Members of `auditors` must be able to read `/srv/reports/summary.txt`. Nobody else except root may read
+      it. Do not change who owns the file.
+    skills: [permissions]
+    hints:
+      - Test as the user who has the problem - `su - dave -c 'cat /srv/reports/summary.txt'` - and read the error.
+      - To read a file you need read on the file **and** execute (search) on every directory in its path.
+      - Give the auditors group ownership (group, not user) of the directory and the file, then grant group permissions.
+      - "`chgrp auditors /srv/reports /srv/reports/summary.txt; chmod 750 /srv/reports; chmod 640 /srv/reports/summary.txt`"
+    checks:
+      - { type: command, as_user: dave, run: cat /srv/reports/summary.txt, stdout_regex: Q3 audit summary, label: dave (auditors) can read the report }
+      - { type: command, as_user: carol, run: cat /srv/reports/summary.txt, expect_exit: 1, label: carol cannot read the report }
+      - { type: owner, path: /srv/reports/summary.txt, user: root }
+
+  - id: alice-umask
+    title: Private-by-default files for alice
+    description: Files that `alice` creates must, by default, get no permissions at all for *others*, and group members may read but not write them. Make it permanent for her login shells (umask `0027`).
+    skills: [umask]
+    hints:
+      - The umask removes permission bits from the defaults (666 for files, 777 for directories).
+      - A `umask` typed at the prompt is lost when the shell exits. Login shells read `~/.bash_profile`, which sources `~/.bashrc`.
+      - "`echo 'umask 0027' >> /home/alice/.bashrc`, then check with `su - alice -c umask`."
+    checks:
+      - { type: umask, user: alice, value: "0027" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  mkdir /srv/devteam
+  chgrp devteam /srv/devteam
+  chmod 2770 /srv/devteam
+
+  mkdir /srv/dropbox
+  chmod 1777 /srv/dropbox
+
+  chgrp auditors /srv/reports /srv/reports/summary.txt
+  chmod 750 /srv/reports
+  chmod 640 /srv/reports/summary.txt
+  su - dave -c 'cat /srv/reports/summary.txt'
+
+  echo 'umask 0027' >> /home/alice/.bashrc
+  su - alice -c umask
+  ```
+  The report was unreadable for two reasons: the file was `0600` and the directory `0700`. Fixing only the file
+  is the classic mistake: without `x` on `/srv/reports`, nobody but root can reach anything inside it.
+tags: [permissions, setgid, sticky, umask]

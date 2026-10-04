@@ -49,7 +49,7 @@ export interface LessonResponse {
 export interface TopologyNode { name: string; template: string; role: string; templateTitle: string; disks: { size_gib: number }[]; nics: number; terminal: boolean; cpu?: number; memory_mib?: number }
 export interface TaskView {
   id: string; title: string; points?: number; description: string;
-  steps: { title: string; explain: string; command?: string; expected?: string; why?: string; verify?: string }[];
+  steps: { title: string; explain?: string; command?: string; expected?: string; why?: string; verify?: string }[];
   hintCount: number; checkCount: number; checkGroups: string[]; objectives?: string[]; skills?: string[];
 }
 export interface LabView {

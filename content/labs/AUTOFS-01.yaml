@@ -1,0 +1,52 @@
+id: AUTOFS-01
+title: On-demand home directories with autofs
+version: 1
+mode: independent
+level: advanced
+minutes: 35
+summary: Configure an indirect autofs map with a wildcard so remote directories mount on first access.
+story: |
+  Remote users' directories live on serverb under `/exports/homes/<name>`. On servera they must appear as
+  `/remote/<name>` when someone accesses them, and unmount when unused. New users must work without changing the
+  configuration.
+objectives: [FS-03, FS-02]
+skills: [autofs, nfs]
+commands: [systemctl, showmount, mount]
+prerequisites: [NFS-01]
+learning:
+  - Write a master map entry and an indirect map
+  - Use the * key and & substitution for many directories
+  - Enable autofs and verify by accessing the path
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: NFS client }
+    - { name: serverb, template: rhel10-rhcsa-base, role: NFS server (managed for you), terminal: false }
+setup:
+  - { node: serverb, component: nfs-export, with: { dir: /exports/homes, subdirs: alice bob, message: Remote homes on serverb } }
+tasks:
+  - id: automount
+    title: /remote/<name> mounts on demand
+    description: |
+      On servera, accessing **`/remote/<name>`** must mount **`serverb:/exports/homes/<name>`** (NFS, read-write)
+      for any `<name>`. The configuration must survive a reboot. Do not use /etc/fstab for these mounts.
+    skills: [autofs]
+    checks:
+      - { type: autofs_mount, path: /remote/alice, fstype: nfs }
+      - { type: file_contains, path: /remote/alice/WELCOME, pattern: Remote home of alice, fixed: true, label: /remote/alice shows alice's files }
+      - { type: autofs_mount, path: /remote/bob, fstype: nfs }
+      - { type: service, unit: autofs, active: true, enabled: true }
+      - { type: command, run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/remote'", label: /remote is not configured in /etc/fstab }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  rpm -q autofs || dnf install -y autofs
+  echo '/remote /etc/auto.remote' > /etc/auto.master.d/remote.autofs
+  echo '* -rw,sync serverb:/exports/homes/&' > /etc/auto.remote
+  systemctl enable --now autofs
+  ls /remote/alice          # first access mounts it
+  findmnt /remote/alice
+  ```
+  The master map line names the parent directory autofs manages (`/remote`) and the map file. In the map,
+  `*` matches any key looked up under `/remote` and `&` is replaced by that key. `/remote` stays empty in `ls`
+  until a name is accessed (add `--ghost`/`browse` only for known keys).
+tags: [autofs, nfs, indirect-map]

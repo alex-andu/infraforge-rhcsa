@@ -1,0 +1,81 @@
+id: NET-01
+title: Static IPv4 and IPv6 with NetworkManager
+version: 1
+mode: assisted
+level: intermediate
+minutes: 40
+summary: Configure a second interface with a persistent static IPv4 and IPv6 address using nmcli, and add local name resolution, without touching the management interface.
+story: |
+  servera got a second network interface, **{{servera.nic2}}**, for a storage network. Give it static addresses
+  so serverb can reach it on {{servera.spare_ip2}}. The first interface ({{servera.nic1}}) is your management
+  link: leave it alone, or you will lose the session.
+objectives: [NET-01, NET-02, NET-03]
+skills: [networkmanager, ip-addressing, name-resolution]
+commands: [nmcli, ip, getent, ping]
+learning:
+  - Create a NetworkManager connection profile bound to one interface with a static IPv4 address
+  - Add a static IPv6 address to the same profile
+  - Activate a profile and verify the kernel state with ip
+  - Resolve a name locally with /etc/hosts and verify with getent
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-network, role: Server with a second NIC }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Peer on the lab network }
+tasks:
+  - id: ipv4
+    title: Static IPv4 on the second interface
+    description: |
+      Create a NetworkManager connection named **`lab-static`** for interface **`{{servera.nic2}}`** with:
+      - IPv4 address **`{{servera.spare_ip2}}/{{lab.prefix}}`**, method manual, **no gateway**
+      - connects automatically at boot
+
+      Activate it. serverb must be able to reach servera on that address.
+    skills: [networkmanager, ip-addressing]
+    hints:
+      - "`nmcli device status` shows each interface and the profile it uses. NetworkManager may have created an automatic \"Wired connection\" for the new NIC."
+      - Profiles are created with `nmcli connection add`; the properties are `type`, `ifname`, `con-name`, `ipv4.addresses` and `ipv4.method`.
+      - "`nmcli connection add type ethernet ifname {{servera.nic2}} con-name lab-static ipv4.method manual ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}}`"
+      - "Then `nmcli connection up lab-static` and check with `ip -br addr show {{servera.nic2}}`."
+    checks:
+      - { type: nm_connection, name: lab-static, device: "{{servera.nic2}}", method4: manual, address4: "{{servera.spare_ip2}}/{{lab.prefix}}", autoconnect: true }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "{{servera.spare_ip2}}/{{lab.prefix}}" }
+      - { type: tcp_reachable, host: "{{servera.spare_ip2}}", port: 22, from: serverb, label: "serverb reaches servera on {{servera.spare_ip2}}" }
+
+  - id: ipv6
+    title: Static IPv6 on the same profile
+    description: Add the IPv6 address **`fd00:1f::10/64`** (method manual) to the `lab-static` profile and make it active.
+    skills: [networkmanager, ip-addressing]
+    hints:
+      - IPv6 settings live in the `ipv6.*` properties of the same profile.
+      - Modify the profile, then re-activate it - a modified profile is not applied until it is brought up again.
+      - "`nmcli connection modify lab-static ipv6.method manual ipv6.addresses fd00:1f::10/64 && nmcli connection up lab-static`"
+    checks:
+      - { type: nm_connection, name: lab-static, method6: manual, address6: fd00:1f::10/64 }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: fd00:1f::10/64 }
+
+  - id: hosts
+    title: Local name for the file server
+    description: On servera, the name **`files.{{lab.domain}}`** (and the short name `files`) must resolve to **`{{serverb.ip}}`** without any DNS server.
+    skills: [name-resolution]
+    hints:
+      - The resolver reads /etc/hosts before DNS (see the hosts line in /etc/nsswitch.conf).
+      - "Format: address first, then the canonical name, then aliases."
+      - "`echo '{{serverb.ip}} files.{{lab.domain}} files' >> /etc/hosts`, verify with `getent hosts files`."
+    checks:
+      - { type: resolves, name: "files.{{lab.domain}}", address: "{{serverb.ip}}" }
+      - { type: resolves, name: files, address: "{{serverb.ip}}" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  nmcli device status
+  nmcli connection add type ethernet ifname {{servera.nic2}} con-name lab-static \
+      ipv4.method manual ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}} \
+      ipv6.method manual ipv6.addresses fd00:1f::10/64 connection.autoconnect yes
+  nmcli connection up lab-static
+  ip -br address show {{servera.nic2}}
+  echo '{{serverb.ip}} files.{{lab.domain}} files' >> /etc/hosts
+  getent hosts files
+  ```
+  If NetworkManager created "Wired connection 2" for the NIC, you can delete it (`nmcli connection delete
+  "Wired connection 2"`) so only one profile claims the interface.
+tags: [nmcli, ipv6, hosts]

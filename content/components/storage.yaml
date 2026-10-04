@@ -1,0 +1,99 @@
+components:
+  - id: data-partition
+    kind: setup
+    title: Existing data partition
+    description: >
+      Writes a GPT label on a blank disk, creates one partition of the given size with a file system and label,
+      mounts it persistently by UUID and stores a file with known content. Used where the learner must work around
+      existing data without destroying it.
+    params:
+      disk: { type: device }
+      size_mib: { type: int }
+      fstype: { type: name, default: xfs }
+      fs_label: { type: name, default: data }
+      mountpoint: { type: path }
+      seed: { type: string, default: "Production data: do not delete" }
+    script: |
+      disk={{disk}}; size={{size_mib}}; fstype={{fstype}}; mp={{mountpoint}}
+      [ -b "$disk" ] || { echo "$disk is not a block device" >&2; exit 1; }
+      if lsblk -nro TYPE "$disk" | grep -q part; then echo "$disk already has partitions" >&2; exit 1; fi
+      parted -s "$disk" mklabel gpt mkpart data 1MiB "$((size + 1))MiB"
+      udevadm settle
+      part=$(lsblk -lnpo NAME,TYPE "$disk" | awk '$2=="part" {print $1; exit}')
+      case "$fstype" in
+        xfs) mkfs.xfs -q -f -L {{fs_label}} "$part" ;;
+        ext4) mkfs.ext4 -q -F -L {{fs_label}} "$part" ;;
+        *) echo "unsupported fstype $fstype" >&2; exit 1 ;;
+      esac
+      mkdir -p "$mp"
+      uuid=$(blkid -s UUID -o value "$part")
+      echo "UUID=$uuid $mp $fstype defaults 0 0" >> /etc/fstab
+      systemctl daemon-reload
+      mount "$mp"
+      printf '%s\n' {{seed}} > "$mp/IMPORTANT.txt"
+    verify: |
+      findmnt -n {{mountpoint}} >/dev/null && grep -q . {{mountpoint}}/IMPORTANT.txt
+
+  - id: lvm-volume
+    kind: setup
+    title: Existing LVM volume
+    description: >
+      Creates one LVM partition on a disk, a volume group and a logical volume with a file system, mounted
+      persistently by UUID, with a data file. The rest of the disk stays free.
+    params:
+      disk: { type: device }
+      part_mib: { type: int, description: Size of the LVM partition }
+      vg: { type: name }
+      lv: { type: name }
+      lv_mib: { type: int }
+      fstype: { type: name, default: xfs }
+      mountpoint: { type: path }
+      seed: { type: string, default: "Application content: must survive the resize" }
+    script: |
+      disk={{disk}}; vg={{vg}}; lv={{lv}}; mp={{mountpoint}}; fstype={{fstype}}; part_mib={{part_mib}}
+      [ -b "$disk" ] || { echo "$disk is not a block device" >&2; exit 1; }
+      parted -s "$disk" mklabel gpt mkpart lvm 1MiB "$((part_mib + 1))MiB" set 1 lvm on
+      udevadm settle
+      part=$(lsblk -lnpo NAME,TYPE "$disk" | awk '$2=="part" {print $1; exit}')
+      pvcreate -q -y "$part"
+      vgcreate -q "$vg" "$part"
+      lvcreate -q -y -n "$lv" -L {{lv_mib}}M "$vg"
+      case "$fstype" in
+        xfs) mkfs.xfs -q -f "/dev/$vg/$lv" ;;
+        ext4) mkfs.ext4 -q -F "/dev/$vg/$lv" ;;
+        *) echo "unsupported fstype $fstype" >&2; exit 1 ;;
+      esac
+      mkdir -p "$mp"
+      echo "UUID=$(blkid -s UUID -o value "/dev/$vg/$lv") $mp $fstype defaults 0 0" >> /etc/fstab
+      systemctl daemon-reload
+      mount "$mp"
+      printf '%s\n' {{seed}} > "$mp/IMPORTANT.txt"
+    verify: |
+      lvs {{vg}}/{{lv}} >/dev/null && findmnt -n {{mountpoint}} >/dev/null
+
+  # ------------------------------------------------------------ faults
+  - id: fstab-broken-entry
+    kind: fault
+    title: Broken /etc/fstab entry
+    description: >
+      Unmounts a file system and corrupts its fstab entry: the UUID gets a wrong character and the type field is
+      changed. The mount point is removed. The next boot would stop in emergency mode.
+    params:
+      mountpoint: { type: path }
+      wrong_type: { type: name, default: ext4 }
+    script: |
+      mp={{mountpoint}}
+      umount "$mp"
+      line=$(awk -v m="$mp" '$1 !~ /^#/ && $2==m' /etc/fstab)
+      [ -n "$line" ] || { echo "no fstab entry for $mp" >&2; exit 1; }
+      uuid=$(echo "$line" | awk '{print $1}' | sed 's/^UUID=//')
+      last=${uuid: -1}
+      if [ "$last" = 0 ]; then repl=1; else repl=0; fi
+      bad="${uuid%?}$repl"
+      awk -v m="$mp" -v bad="UUID=$bad" -v t={{wrong_type}} 'BEGIN{OFS=" "} $1 !~ /^#/ && $2==m {$1=bad; $3=t} {print}' /etc/fstab > /etc/fstab.new
+      cat /etc/fstab.new > /etc/fstab
+      rm -f /etc/fstab.new
+      rmdir "$mp"
+      systemctl daemon-reload
+    verify: |
+      ! findmnt --verify >/dev/null 2>&1

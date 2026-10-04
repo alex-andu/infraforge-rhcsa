@@ -1,0 +1,113 @@
+lesson: systemd-services
+questions:
+  - id: sd-01
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [DEPLOY-02]
+    skills: [systemd]
+    stem: "Requirement: \"The chronyd service must run and start automatically at boot.\" Which single command satisfies both parts?"
+    options:
+      - { id: a, text: "`systemctl start chronyd`", why: "Running now only; gone after reboot." }
+      - { id: b, text: "`systemctl enable chronyd`", why: "At boot only; not started now." }
+      - { id: c, text: "`systemctl enable --now chronyd`", correct: true, why: "Enables and starts in one step." }
+      - { id: d, text: "`systemctl restart chronyd`", why: "Does not change boot behaviour." }
+    explanation: Active state and enablement are independent; `enable --now` sets both.
+
+  - id: sd-02
+    type: single
+    kind: output
+    level: foundation
+    objectives: [RUN-07, DEPLOY-02]
+    skills: [systemd, logs]
+    context: |
+      ```console
+      × report.service - Nightly report
+           Loaded: loaded (/etc/systemd/system/report.service; enabled; preset: disabled)
+           Active: failed (Result: exit-code)
+          Process: 812 ExecStart=/opt/report/run.sh (code=exited, status=203/EXEC)
+      ```
+    stem: What does status 203/EXEC tell you?
+    options:
+      - { id: a, text: "The script ran and returned error code 203.", why: "Statuses of 200 and above are set by systemd, not the program." }
+      - { id: b, text: "systemd could not execute /opt/report/run.sh at all.", correct: true, why: "Missing file, no x bit, bad interpreter or an SELinux denial." }
+      - { id: c, text: "The service is disabled.", why: "The Loaded line says enabled." }
+      - { id: d, text: "The unit file has a syntax error.", why: "The unit loaded; the failure is at the exec step." }
+    explanation: Check `ls -l /opt/report/run.sh`, its first line, and `journalctl -u report -b` for the exact reason.
+
+  - id: sd-03
+    type: command
+    kind: command
+    level: foundation
+    objectives: [DEPLOY-03]
+    skills: [boot]
+    stem: Make the system boot into the graphical target by default.
+    answers: ['systemctl set-default graphical(\.target)?']
+    example: systemctl set-default graphical.target
+    explanation: set-default rewrites /etc/systemd/system/default.target.
+
+  - id: sd-04
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-02, DEPLOY-03]
+    skills: [boot]
+    stem: What is the difference between `systemctl isolate multi-user.target` and `systemctl set-default multi-user.target`?
+    options:
+      - { id: a, text: "None.", why: "They act at different times." }
+      - { id: b, text: "isolate switches the running system now; set-default changes future boots.", correct: true, why: "Use both when both are required." }
+      - { id: c, text: "isolate is persistent; set-default is temporary.", why: "Reversed." }
+      - { id: d, text: "set-default reboots the system.", why: "It only rewrites a symlink." }
+    explanation: To boot once into another target without changing the default, add `systemd.unit=TARGET` to the kernel command line in GRUB.
+
+  - id: sd-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-07]
+    skills: [logs]
+    stem: Show the journal messages of `httpd` since the current boot.
+    answers: ['journalctl -u httpd(\.service)? -b', 'journalctl -b -u httpd(\.service)?', 'journalctl -bu httpd(\.service)?', 'journalctl -u httpd(\.service)? -b 0', 'journalctl -b 0 -u httpd(\.service)?', 'journalctl --unit=?httpd(\.service)? -b', 'journalctl -b --unit=?httpd(\.service)?']
+    example: journalctl -u httpd -b
+    explanation: "`-u` filters by unit, `-b` limits the output to this boot."
+
+  - id: sd-06
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [DEPLOY-02]
+    skills: [systemd]
+    stem: Which statements are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "A masked unit cannot be started, even manually.", correct: true, why: "It is linked to /dev/null." }
+      - { id: b, text: "A static unit can be enabled with systemctl enable.", why: "Static units have no [Install] section; they start only as dependencies." }
+      - { id: c, text: "Unit files under /etc/systemd/system override those in /usr/lib/systemd/system.", correct: true, why: "/etc has the highest priority." }
+      - { id: d, text: "systemctl enable starts the service immediately.", why: "Only with --now." }
+    explanation: Enablement, masking and file precedence are separate mechanisms; know which one a requirement needs.
+
+  - id: sd-07
+    type: order
+    kind: order
+    level: intermediate
+    objectives: [RUN-07, DEPLOY-02]
+    skills: [systemd, logs]
+    stem: A service fails to start. Put the troubleshooting steps in a sensible order.
+    items:
+      - "systemctl status SERVICE"
+      - "journalctl -u SERVICE -b"
+      - "Fix the cause shown in the log"
+      - "systemctl enable --now SERVICE"
+      - "systemctl is-active SERVICE"
+    explanation: Read the state, read the reason, fix the cause, start and enable, then verify.
+
+  - id: sd-08
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-09]
+    skills: [systemd]
+    stem: List all listening TCP sockets with numeric ports and the process that owns each.
+    answers: ['ss -(?=[tlnp]*t)(?=[tlnp]*l)(?=[tlnp]*n)(?=[tlnp]*p)[tlnp]{4}', 'ss -t -l -n -p']
+    example: ss -tlnp
+    explanation: t = TCP, l = listening, n = numeric, p = process.
