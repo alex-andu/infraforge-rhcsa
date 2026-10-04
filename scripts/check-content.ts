@@ -11,6 +11,6 @@ const errors = c.issues.filter((i) => i.level === 'error');
 const warns = c.issues.filter((i) => i.level === 'warn');
 for (const i of [...errors, ...warns]) console.log(`${i.level === 'error' ? 'ERROR' : 'warn '} ${i.file}: ${i.message}`);
 const words = [...c.lessons.values()].reduce((s, l) => s + l.words, 0);
-console.log(`\n${c.lessons.size} lessons (${words} words), ${c.questions.size} questions, ${c.labs.size} labs, ${c.exams.size} mock exams, ${c.commands.size} commands, ${c.terms.size} terms, ${c.components.size} scenario components`);
+console.log(`\n${c.lessons.size} lessons (${words} words), ${c.questions.size} questions, ${c.labs.size - c.examTasks.size} labs, ${c.examTasks.size} exam tasks, ${c.exams.size + c.generators.size} mock exams (${c.generators.size} generated), ${c.commands.size} commands, ${c.terms.size} terms, ${c.components.size} scenario components`);
 console.log(`${errors.length} errors, ${warns.length} warnings`);
 if (errors.length || (strict && warns.length)) process.exit(1);

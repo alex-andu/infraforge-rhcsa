@@ -190,11 +190,11 @@ export async function buildApp(deps: AppDeps) {
       const topology = topologyFor(pool, content.templates);
       const view = examView({ ...gen, instructions: gen.instructions, topology, requires: [], setup: [], faults: [], tasks: [], solution: '' }, content);
       const byCategory = CATEGORY_ORDER.map((c) => ({ id: c, title: CATEGORY_TITLES[c], tasks: pool.filter((t) => t.category === c).length })).filter((c) => c.tasks > 0);
-      return { exam: { ...view, ...generatorSummary(gen), tasks: [], pool: pool.length, categories: byCategory }, blockers: engine.blockers({ kind: 'exam', id: gen.id, title: gen.title, version: gen.version, mode: 'exam', topology, requires: [], setup: [], faults: [], tasks: [], passScore: gen.pass_score, reboot: true, minutes: gen.minutes }) };
+      return { exam: { ...view, ...generatorSummary(gen), pool: pool.length, categories: byCategory }, blockers: engine.blockers({ kind: 'exam', id: gen.id, title: gen.title, version: gen.version, mode: 'exam', topology, requires: [], setup: [], faults: [], tasks: [], passScore: gen.pass_score, reboot: true, minutes: gen.minutes }) };
     }
     const ex = content.exams.get(req.params.id);
     if (!ex) return reply.code(404).send({ error: 'Examenul nu există.' });
-    return { exam: { ...examView(ex, content), tasks: ex.tasks.map((t) => ({ id: t.id, title: t.title, points: t.points, objectives: t.objectives })) }, blockers: engine.blockers(examEnvironment(ex)) };
+    return { exam: { ...examView(ex, content), ...fixedSummary(ex), tasks: ex.tasks.map((t) => ({ id: t.id, title: t.title, points: t.points, objectives: t.objectives })) }, blockers: engine.blockers(examEnvironment(ex)) };
   });
 
   // ------------------------------------------------------------- mock exams and the exam-task catalog

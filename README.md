@@ -12,7 +12,8 @@ reboot where the task demands persistence, never on the commands typed.
 | Curriculum | 15 modules mapped to the official RHEL 10 EX200 objectives; 35 full lessons (2 of them Beyond RHCSA) (theory, diagrams, annotated output, verification, common mistakes, "Why did this fail?", exam focus, cheat sheet) |
 | Practice | 230 quiz questions, 126 commands with examples and drills, 131 glossary terms with hover definitions |
 | Labs | 66 labs on real VMs: every chapter has a guided, an independent and a troubleshooting lab (plus assisted ones), and the exam-preparation chapter has a guided exam walk-through, five integrated assignments and a lost-on-reboot troubleshooting lab |
-| Mock exam | Practice exam 1: 17 tasks on two VMs, 150 minutes, no hints, graded after a reboot |
+| Exam tasks | 72 short exam-style tasks without hints in 12 areas (users, permissions, files, packages, systemd, networking, SELinux, firewall, storage, LVM, NFS, shell), each practised alone on a real VM |
+| Mock exams | Practice exams 1-4 from beginner to difficult (12-17 tasks, one or two VMs, 120-180 minutes) and Practice exam 5, a new random draw from the task catalog for every attempt; all timed, without hints, graded after a reboot with a skill breakdown |
 | Grading | 67 state check types (users, permissions, services, SELinux, firewalld, networking, storage, LVM, NFS, autofs, scripts…) with live and post-reboot passes |
 | Analytics | six-dimension skill mastery, objective readiness, capped exam readiness, deterministic recommendations ([MASTERY](docs/MASTERY.md)) |
 | Workspace | tasks, browser terminal per VM (and optional serial console), topology and status, progressive hints, Reset, Check, Check with reboot |

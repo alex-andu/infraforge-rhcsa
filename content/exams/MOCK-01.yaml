@@ -1,0 +1,12 @@
+id: MOCK-01
+title: Practice exam 1 - beginner
+version: 1
+difficulty: beginner
+minutes: 120
+summary: A first full exam on one RHEL 10 machine. Twelve single-concept tasks across every area, with exact values and no hints, graded after a reboot.
+pass_score: 70
+instructions: |
+  Each task covers one concept. Read every requirement to the end before you start: exact names, numbers and paths
+  are graded as written.
+compose:
+  tasks: [XT-USERS-01, XT-USERS-02, XT-PERM-01, XT-FILES-02, XT-SHELL-01, XT-PKG-01, XT-SYS-01, XT-SYS-02, XT-NET-02, XT-FW-01, XT-SEL-01, XT-STG-01]

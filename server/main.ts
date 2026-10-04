@@ -44,7 +44,7 @@ async function main() {
   engine.start();
   if (engine.problems.length) for (const p of engine.problems) real.log.warn(`lab engine not configured: ${p}`);
   else real.log.info('lab engine configured');
-  real.log.info(`content: ${content.lessons.size} lessons, ${content.labs.size} labs, ${content.exams.size} mock exams, ${content.commands.size} commands`);
+  real.log.info(`content: ${content.lessons.size} lessons, ${content.labs.size} labs, ${content.examTasks.size} exam tasks, ${content.exams.size + content.generators.size} mock exams, ${content.commands.size} commands`);
   await real.listen({ host: cfg.config.server.host, port: cfg.config.server.port });
   const shutdown = async () => { engine.stop(); await real.close(); db.close(); process.exit(0); };
   process.on('SIGTERM', shutdown);

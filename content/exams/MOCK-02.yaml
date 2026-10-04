@@ -1,0 +1,12 @@
+id: MOCK-02
+title: Practice exam 2 - intermediate
+version: 1
+difficulty: intermediate
+minutes: 150
+summary: Two machines and thirteen tasks that each combine two or three concepts or hide a persistence trap. NFS, autofs, SSH keys and firewall reachability are tested from serverb. No hints; graded after a reboot.
+pass_score: 70
+instructions: |
+  Several tasks only pass if the result survives a reboot or is reachable from serverb. Reboot once yourself before
+  you finish and check every task again.
+compose:
+  tasks: [XT-USERS-03, XT-PERM-03, XT-FILES-04, XT-SHELL-03, XT-PKG-03, XT-SYS-04, XT-NET-03, XT-FW-04, XT-SEL-03, XT-STG-04, XT-LVM-03, XT-NFS-02, XT-NFS-03]
