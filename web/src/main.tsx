@@ -19,6 +19,8 @@ import { SkillsPage } from './pages/Skills.tsx';
 import { ObjectivesPage } from './pages/Objectives.tsx';
 import { ExamPage } from './pages/Exam.tsx';
 import { ExamTasksPage } from './pages/ExamTasks.tsx';
+import { CheatSheetsPage, ReferencePage } from './pages/Reference.tsx';
+import { CasesPage, ErrorsPage } from './pages/Library.tsx';
 import { GlossaryPage } from './pages/Glossary.tsx';
 import { SearchPage } from './pages/Search.tsx';
 import { HistoryPage, AttemptPage } from './pages/History.tsx';
@@ -79,6 +81,14 @@ function App() {
           <Route path="/objectives" element={<ObjectivesPage />} />
           <Route path="/exam" element={<ExamPage />} />
           <Route path="/exam-tasks" element={<ExamTasksPage />} />
+          <Route path="/cheatsheets" element={<CheatSheetsPage />} />
+          <Route path="/cheatsheets/:id" element={<CheatSheetsPage />} />
+          <Route path="/errors" element={<ErrorsPage />} />
+          <Route path="/errors/:id" element={<ErrorsPage />} />
+          <Route path="/why" element={<CasesPage />} />
+          <Route path="/why/:id" element={<CasesPage />} />
+          <Route path="/reference" element={<ReferencePage />} />
+          <Route path="/reference/:id" element={<ReferencePage />} />
           <Route path="/glossary" element={<GlossaryPage />} />
           <Route path="/glossary/:id" element={<GlossaryPage />} />
           <Route path="/search" element={<SearchPage />} />

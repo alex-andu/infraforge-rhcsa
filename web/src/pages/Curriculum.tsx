@@ -1,9 +1,39 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api.ts';
 import { useMeta, labUrl } from '../meta.tsx';
-import type { Progress } from '../types.ts';
+import type { CompletenessKey, ModuleCompleteness, Progress } from '../types.ts';
 import { Bar, LevelBadge, ModeBadge, useTitle } from '../components/ui.tsx';
 import { Icon } from '../components/icons.tsx';
+
+/** The COMPLETE rule for a chapter, in the order Alex defined it. */
+const CRITERIA: Record<CompletenessKey, string> = {
+  theory: 'Teorie', commands: 'Comenzi', visuals: 'Vizualuri', verify: 'Verificare', failures: 'Greșeli frecvente',
+  guided: 'Laborator ghidat', independent: 'Laborator independent', troubleshooting: 'Laborator de depanare',
+  quiz: 'Quiz', cheatsheet: 'Fișă de recapitulare', ex200: 'Mapare EX200',
+};
+
+function CompleteBadge({ c, open, onToggle }: { c: ModuleCompleteness; open: boolean; onToggle: () => void }) {
+  const ok = c.items.filter((i) => i.ok).length;
+  return (
+    <button className={`badge ${c.complete ? 'ok' : 'warn'}`} onClick={onToggle} title="Teorie, comenzi, vizualuri, verificare, greșeli frecvente, laborator ghidat, independent și de depanare, quiz, fișă de recapitulare, mapare EX200">
+      {c.complete ? <><Icon name="check" width={11} /> COMPLET</> : <>{ok}/{c.items.length} pentru COMPLET</>} <Icon name={open ? 'down' : 'right'} width={11} />
+    </button>
+  );
+}
+
+function CompleteList({ c }: { c: ModuleCompleteness }) {
+  return (
+    <div className="complete-list">
+      {c.items.map((i) => (
+        <div key={i.key} title={i.ok ? undefined : i.detail}>
+          <Icon name={i.ok ? 'check' : 'x'} width={12} style={{ color: i.ok ? 'var(--ok)' : 'var(--bad)', flex: 'none' }} />
+          <span className={i.ok ? '' : 'muted'}>{CRITERIA[i.key]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function Curriculum() {
   useTitle('Învățare');
@@ -11,6 +41,9 @@ export function Curriculum() {
   const p = useApi<Progress>('/api/progress');
   const status = new Map((p.data?.lessons ?? []).map((l) => [l.lesson_id, l.status]));
   const c = m.meta.curriculum;
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const complete = c.modules.filter((x) => x.completeness?.complete).length;
   return (
     <div className="page narrow">
       <div className="page-head">
@@ -18,6 +51,9 @@ export function Curriculum() {
           <h1>{c.course.title}</h1>
           <p>{c.course.summary}</p>
         </div>
+      </div>
+      <div className="small muted mb">
+        <Icon name="check" width={12} /> {complete} din {c.modules.length} capitole sunt COMPLETE: teorie, comenzi, vizualuri, verificare, greșeli frecvente, laborator ghidat, independent și de depanare, quiz, <Link to="/cheatsheets">fișă de recapitulare</Link> și mapare EX200.
       </div>
       <div className="stack" style={{ gap: 18 }}>
         {c.modules.map((mod) => {
@@ -31,8 +67,12 @@ export function Curriculum() {
                   <h2 style={{ marginBottom: 2 }}>{mod.title}</h2>
                   <div className="small muted">{mod.summary}</div>
                 </div>
-                {written.length > 0 && <div style={{ width: 120 }}><div className="tiny muted right">{done}/{written.length} terminate</div><Bar value={(done / written.length) * 100} kind="ok" thin /></div>}
+                <div className="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
+                  {mod.completeness && <CompleteBadge c={mod.completeness} open={open.has(mod.id)} onToggle={() => toggle(mod.id)} />}
+                  {written.length > 0 && <div style={{ width: 120 }}><div className="tiny muted right">{done}/{written.length} terminate</div><Bar value={(done / written.length) * 100} kind="ok" thin /></div>}
+                </div>
               </div>
+              {mod.completeness && (open.has(mod.id) || !mod.completeness.complete) && <div style={{ marginLeft: 40, marginBottom: 10 }}><CompleteList c={mod.completeness} /></div>}
               <div className="stack" style={{ gap: 2, marginLeft: 40 }}>
                 {mod.lessons.map((l) => {
                   const st = status.get(l.id);
