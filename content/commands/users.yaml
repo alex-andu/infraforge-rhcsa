@@ -1,0 +1,416 @@
+# Command reference: users, groups, passwords and privileged access.
+# Drill answers are anchored regular expressions matched after whitespace normalisation; when the first answer is a
+# pattern, "example" holds a literal command it accepts (shown to the learner after the attempt).
+commands:
+  - id: useradd
+    name: useradd
+    group: Users & groups
+    skills: [users, groups]
+    objectives: [USERS-01, USERS-03]
+    purpose: Create a local user account in `/etc/passwd` and `/etc/shadow`, with its home directory and (by default) a private primary group of the same name.
+    syntax: useradd [options] LOGIN
+    options:
+      - { flag: "-u UID", meaning: "Fixed user ID. Without it the next free UID at or above `UID_MIN` (1000) in `/etc/login.defs` is used." }
+      - { flag: "-g GROUP", meaning: "Primary group (must exist). Without it a user private group named like the user is created." }
+      - { flag: "-G G1,G2", meaning: "Supplementary groups, comma-separated, no spaces." }
+      - { flag: "-c COMMENT", meaning: "GECOS field, usually the full name. Quote it when it contains spaces." }
+      - { flag: "-s SHELL", meaning: "Login shell, for example `/bin/bash` or `/sbin/nologin` for non-interactive accounts." }
+      - { flag: "-d DIR", meaning: "Home directory path (default `/home/LOGIN`)." }
+      - { flag: "-m / -M", meaning: "Create / do not create the home directory. RHEL creates it by default (`CREATE_HOME yes`)." }
+      - { flag: "-e YYYY-MM-DD", meaning: "Account expiry date." }
+      - { flag: "-r", meaning: "System account: UID below 1000, no aging, no home unless -m." }
+    examples:
+      - run: useradd -u 2001 -c "Maria Lopez" -s /bin/bash -G operators maria
+        explain: Fixed UID, full name, explicit shell and one supplementary group. The primary group `maria` is created automatically.
+      - run: useradd -s /sbin/nologin backup-svc
+        explain: An account that can own files and run services but cannot log in interactively.
+      - run: useradd -D
+        explain: Print the defaults useradd applies (`/etc/default/useradd`).
+        output: |
+          GROUP=100
+          HOME=/home
+          INACTIVE=-1
+          EXPIRE=
+          SHELL=/bin/bash
+          SKEL=/etc/skel
+          CREATE_MAIL_SPOOL=yes
+    verify: "`id LOGIN` and `getent passwd LOGIN` show the UID, primary group, supplementary groups, home and shell."
+    mistakes:
+      - "Using `-g` when the task says *supplementary* group: `-g` changes the primary group, `-G` adds supplementary groups."
+      - "Forgetting that `useradd` does not set a password: the account is locked (`!!` in /etc/shadow) until you run `passwd`."
+      - "Spaces in the `-G` list (`-G a, b`) make the second name a separate argument."
+    related: [usermod, userdel, groupadd, passwd, id, getent]
+    exam: Read each attribute in the task (UID, comment, shell, groups, home) and pass them all at creation; it is faster than fixing the account afterwards and avoids forgetting one.
+    drills:
+      - id: uid
+        prompt: Create the user `alice` with UID **1500**.
+        answers: ['useradd -u 1500 alice']
+        explain: "`-u` sets the numeric user ID."
+      - id: supplementary
+        prompt: Create the user `bob` with `wheel` as a **supplementary** group.
+        answers: ['useradd -G wheel bob']
+        explain: "`-G` sets supplementary groups; `-g` would replace the primary group."
+      - id: nologin
+        prompt: Create the user `svc-web` whose login shell is `/sbin/nologin`.
+        answers: ['useradd -s /sbin/nologin svc-web', 'useradd -s /usr/sbin/nologin svc-web']
+        explain: On RHEL `/sbin` is a symlink to `/usr/sbin`, so both paths work.
+
+  - id: usermod
+    name: usermod
+    group: Users & groups
+    skills: [users, groups]
+    objectives: [USERS-01, USERS-03]
+    purpose: Change an existing account - groups, shell, home, comment, lock state, expiry or login name.
+    syntax: usermod [options] LOGIN
+    options:
+      - { flag: "-aG GROUPS", meaning: "**Append** supplementary groups. Always combine `-G` with `-a` unless you mean to replace the whole list." }
+      - { flag: "-G GROUPS", meaning: "Set the supplementary group list exactly (removes groups not listed)." }
+      - { flag: "-g GROUP", meaning: "Change the primary group." }
+      - { flag: "-s SHELL", meaning: "Change the login shell." }
+      - { flag: "-c COMMENT", meaning: "Change the GECOS comment." }
+      - { flag: "-d DIR -m", meaning: "Set a new home directory and move the contents there." }
+      - { flag: "-L / -U", meaning: "Lock / unlock the password (prefixes `!` to the hash)." }
+      - { flag: "-e YYYY-MM-DD", meaning: "Account expiry date (`-e ''` removes it)." }
+      - { flag: "-l NEWNAME", meaning: "Rename the login (the home directory keeps its old name unless you also use -d -m)." }
+    examples:
+      - run: usermod -aG operators maria
+        explain: Adds operators to maria's supplementary groups and keeps the ones she already has.
+      - run: usermod -s /sbin/nologin olduser
+        explain: Disables interactive logins without deleting the account or its files.
+      - run: usermod -L contractor
+        explain: Locks password authentication. SSH key logins may still work; set an expiry (`-e 1`) or a nologin shell to block everything.
+    verify: "`id LOGIN` for groups; `getent passwd LOGIN` for shell and home; `passwd -S LOGIN` for lock state."
+    mistakes:
+      - "`usermod -G wheel user` without `-a` silently removes every other supplementary group."
+      - "Changing group membership does not affect sessions that are already logged in; the user must log in again (or use `newgrp`)."
+    related: [useradd, userdel, gpasswd, id, chage]
+    exam: Whenever a task says "add the user to a group", type `usermod -aG`. Check with `id` afterwards.
+    drills:
+      - id: append
+        prompt: Add the existing user `carol` to the supplementary group `devteam` without removing her other groups.
+        answers: ['usermod -aG devteam carol', 'usermod -a -G devteam carol', 'usermod -G devteam -a carol', 'gpasswd -a carol devteam']
+        explain: "`-a` (append) is what keeps the existing groups. `gpasswd -a carol devteam` is equivalent."
+      - id: shell
+        prompt: Change the login shell of `dan` to `/bin/bash`.
+        answers: ['usermod -s /bin/bash dan', 'chsh -s /bin/bash dan']
+        explain: "`usermod -s` (or `chsh -s`) rewrites the seventh field of the passwd entry."
+
+  - id: userdel
+    name: userdel
+    group: Users & groups
+    skills: [users]
+    objectives: [USERS-01]
+    purpose: Delete a local account; with `-r` also its home directory and mail spool.
+    syntax: userdel [-r] [-f] LOGIN
+    options:
+      - { flag: "-r", meaning: "Remove the home directory and mail spool too." }
+      - { flag: "-f", meaning: "Force removal even if the user is logged in (dangerous)." }
+    examples:
+      - run: userdel -r olduser
+        explain: Removes the passwd, shadow and group entries, `/home/olduser` and `/var/spool/mail/olduser`.
+      - run: find / -nouser -o -nogroup 2>/dev/null
+        explain: After deleting accounts, find files left behind elsewhere that are now owned by a bare number.
+    verify: "`getent passwd LOGIN` prints nothing and `ls -ld /home/LOGIN` fails."
+    mistakes:
+      - "Without `-r` the home directory stays, owned by the old UID; a future user who gets that UID inherits the files."
+      - "userdel refuses to delete a user with running processes; stop them first rather than forcing."
+    related: [useradd, usermod]
+    exam: Tasks that say "remove the user and their home directory" need `-r`.
+    drills:
+      - id: with-home
+        prompt: Delete the user `temp` together with their home directory.
+        answers: ['userdel -r temp', 'userdel --remove temp']
+        explain: "`-r` removes the home directory and mail spool."
+
+  - id: groupadd
+    name: groupadd
+    group: Users & groups
+    skills: [groups]
+    objectives: [USERS-03]
+    purpose: Create a local group in `/etc/group` and `/etc/gshadow`. Related tools are `groupmod` (rename, change GID) and `groupdel`.
+    syntax: groupadd [-g GID] [-r] GROUP
+    options:
+      - { flag: "-g GID", meaning: "Fixed group ID." }
+      - { flag: "-r", meaning: "System group (GID below 1000)." }
+    examples:
+      - run: groupadd -g 3000 operators
+        explain: Creates the group with a fixed GID.
+      - run: groupmod -n ops operators
+        explain: Renames the group; members and file ownership (by GID) are unchanged.
+      - run: groupdel ops
+        explain: Deletes a group. It refuses if the group is still some user's primary group.
+    verify: "`getent group GROUP` prints `name:x:GID:members`."
+    mistakes:
+      - "Expecting `groupadd` to add members: it only creates the group. Use `usermod -aG` or `gpasswd -a`."
+    related: [gpasswd, usermod, getent]
+    exam: When a GID is specified, set it at creation; changing it later leaves files owned by the old number.
+    drills:
+      - id: gid
+        prompt: Create the group `sysadmins` with GID **4000**.
+        answers: ['groupadd -g 4000 sysadmins', 'groupadd --gid 4000 sysadmins']
+        explain: "`-g` sets the GID."
+
+  - id: gpasswd
+    name: gpasswd
+    group: Users & groups
+    skills: [groups]
+    objectives: [USERS-03]
+    purpose: Administer group membership - add or remove one user, or set the whole member list.
+    syntax: gpasswd -a USER GROUP | gpasswd -d USER GROUP | gpasswd -M U1,U2 GROUP
+    options:
+      - { flag: "-a USER", meaning: "Add USER to the group." }
+      - { flag: "-d USER", meaning: "Remove USER from the group." }
+      - { flag: "-M LIST", meaning: "Set the member list exactly." }
+    examples:
+      - run: gpasswd -d carol devteam
+        explain: Removes carol from devteam only; her other groups are untouched.
+        output: Removing user carol from group devteam
+    verify: "`getent group GROUP` lists the members; `id USER` shows the user's groups."
+    mistakes:
+      - "Argument order: `gpasswd -a USER GROUP`, user first, group last."
+    related: [groupadd, usermod, id]
+    exam: "`gpasswd -d` is the cleanest way to remove a single supplementary group."
+    drills:
+      - id: remove
+        prompt: Remove the user `eve` from the group `finance`.
+        answers: ['gpasswd -d eve finance', 'gpasswd --delete eve finance']
+        explain: "`-d USER GROUP` removes one membership."
+
+  - id: passwd
+    name: passwd
+    group: Users & groups
+    skills: [passwords]
+    objectives: [USERS-02]
+    purpose: Set or change a password, lock or unlock it, and show its status. Root can change any user's password without knowing the old one.
+    syntax: passwd [options] [LOGIN]
+    options:
+      - { flag: "--stdin", meaning: "Read the new password from standard input (RHEL extension, root only)." }
+      - { flag: "-l / -u", meaning: "Lock / unlock the password." }
+      - { flag: "-e", meaning: "Expire the password now: the user must change it at next login." }
+      - { flag: "-S", meaning: "Show status: locked, set, aging values." }
+      - { flag: "-x / -n / -w / -i", meaning: "Maximum age, minimum age, warning days, inactive days (same as chage -M/-m/-W/-I)." }
+    examples:
+      - run: echo 'Forge-Lab-2026' | passwd --stdin maria
+        explain: Non-interactive password change, handy in scripts and on the exam. Single quotes stop the shell from expanding characters like `$` or `!`.
+        output: |
+          Changing password for user maria.
+          passwd: all authentication tokens updated successfully.
+      - run: passwd -S maria
+        explain: Shows `PS` (password set), `LK` (locked) or `NP` (no password) with the aging values.
+        output: maria PS 2026-10-04 7 90 14 -1 (Password set, SHA512 crypt.)
+    verify: "`passwd -S LOGIN`, or log in as the user (`su - LOGIN` from a non-root user, or ssh)."
+    mistakes:
+      - "Using double quotes around a password containing `$` or `!`: the shell expands them before passwd sees them."
+      - "A BAD PASSWORD warning is only a warning when root sets the password; the change still succeeds."
+    related: [chage, useradd, usermod]
+    exam: "`echo 'pass' | passwd --stdin user` avoids typos from typing a password twice."
+    drills:
+      - id: stdin
+        prompt: Set the password of `kim` to `Redhat-2026` in one non-interactive command.
+        answers: ['echo ''?Redhat-2026''? \| passwd --stdin kim', 'echo "Redhat-2026" \| passwd --stdin kim', 'echo kim:Redhat-2026 \| chpasswd', 'echo ''kim:Redhat-2026'' \| chpasswd']
+        example: "echo 'Redhat-2026' | passwd --stdin kim"
+        explain: "`passwd --stdin` reads the password from the pipe. `chpasswd` (which reads `user:password` lines) also works."
+      - id: force-change
+        prompt: Force `kim` to choose a new password at the next login.
+        answers: ['passwd -e kim', 'passwd --expire kim', 'chage -d 0 kim']
+        explain: "`passwd -e` expires the password immediately; `chage -d 0` does the same by setting the last-change date to 1970."
+
+  - id: chage
+    name: chage
+    group: Users & groups
+    skills: [passwords]
+    objectives: [USERS-02]
+    purpose: Change password aging for an existing account - maximum and minimum age, warning period, inactivity and account expiry.
+    syntax: chage [options] LOGIN
+    options:
+      - { flag: "-l", meaning: "List the aging information." }
+      - { flag: "-M DAYS", meaning: "Maximum password age (must change every N days)." }
+      - { flag: "-m DAYS", meaning: "Minimum days between changes." }
+      - { flag: "-W DAYS", meaning: "Warning days before expiry." }
+      - { flag: "-I DAYS", meaning: "Inactive days after expiry before the account is locked." }
+      - { flag: "-E YYYY-MM-DD", meaning: "Account expiry date; `-E -1` removes it." }
+      - { flag: "-d 0", meaning: "Set the last change to day 0: forces a change at next login." }
+    examples:
+      - run: chage -M 90 -m 7 -W 14 maria
+        explain: Must change every 90 days, not more often than every 7, warned 14 days ahead.
+      - run: chage -l maria
+        explain: Read the values back.
+        output: |
+          Last password change					: Oct 04, 2026
+          Password expires					: Jan 02, 2027
+          Password inactive					: never
+          Account expires						: never
+          Minimum number of days between password change		: 7
+          Maximum number of days between password change		: 90
+          Number of days of warning before password expires	: 14
+      - run: chage -E 2026-12-31 contractor
+        explain: The whole account stops working after this date.
+    verify: "`chage -l LOGIN`."
+    mistakes:
+      - "Editing `PASS_MAX_DAYS` in `/etc/login.defs` and expecting existing accounts to change: login.defs only affects accounts created afterwards."
+      - "Confusing password expiry (`-M`, user can still log in and change it) with account expiry (`-E`, the account is disabled)."
+    related: [passwd, useradd]
+    exam: Tasks about "new users" mean /etc/login.defs; tasks about an existing user mean chage. Some tasks need both.
+    drills:
+      - id: max
+        prompt: Make `maria` change her password at least every **60** days.
+        answers: ['chage -M 60 maria', 'chage --maxdays 60 maria', 'passwd -x 60 maria']
+        explain: "`-M` is the maximum password age in days."
+      - id: expire-account
+        prompt: Make the account `temp` expire on **2026-12-31**.
+        answers: ['chage -E 2026-12-31 temp', 'chage --expiredate 2026-12-31 temp', 'usermod -e 2026-12-31 temp']
+        explain: "`chage -E` (or `usermod -e`) sets the account expiry date."
+
+  - id: id
+    name: id
+    group: Users & groups
+    skills: [users, groups]
+    objectives: [USERS-01, USERS-03]
+    purpose: Print a user's UID, primary group and supplementary groups (and the SELinux context with `-Z`).
+    syntax: id [-u|-g|-G|-n|-Z] [LOGIN]
+    options:
+      - { flag: "-u / -g / -G", meaning: "Only the UID / primary GID / all group IDs." }
+      - { flag: "-n", meaning: "Names instead of numbers (with -u, -g, -G)." }
+      - { flag: "-Z", meaning: "SELinux context of the current process." }
+    examples:
+      - run: id maria
+        explain: "`gid=` is the primary group, `groups=` lists all groups including the primary one."
+        output: uid=2001(maria) gid=2001(maria) groups=2001(maria),3000(operators)
+      - run: id -Z
+        explain: The SELinux user, role, type and level of your shell.
+        output: unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+    verify: Itself a verification tool.
+    mistakes:
+      - "`id` without a name shows the groups of the **current session**, which do not change until you log in again."
+    related: [getent, useradd, usermod]
+    exam: Run `id user` after every user or group change.
+    drills:
+      - id: groups
+        prompt: Show the group **names** that `bob` belongs to, and nothing else.
+        answers: ['id -Gn bob', 'id -nG bob', 'id -G -n bob', 'id -n -G bob', 'groups bob']
+        example: id -Gn bob
+        explain: "`-G` lists all groups, `-n` prints names. `groups bob` is a shortcut."
+
+  - id: getent
+    name: getent
+    group: Users & groups
+    skills: [users, groups, name-resolution]
+    objectives: [USERS-01, NET-02]
+    purpose: Query the system databases (passwd, group, shadow, hosts, services) through the same sources the system itself uses (`/etc/nsswitch.conf`).
+    syntax: getent DATABASE [KEY...]
+    options:
+      - { flag: "passwd / group / shadow", meaning: "Account databases." }
+      - { flag: "hosts / ahosts", meaning: "Host name resolution as applications see it (files, then DNS)." }
+    examples:
+      - run: getent passwd maria
+        explain: "Fields: name, x, UID, GID, comment, home, shell."
+        output: maria:x:2001:2001:Maria Lopez:/home/maria:/bin/bash
+      - run: getent hosts files.lab.example
+        explain: Tests name resolution through /etc/hosts and DNS in nsswitch order (unlike `dig`, which only asks DNS).
+        output: 10.20.0.50      files.lab.example
+    verify: Itself a verification tool.
+    mistakes:
+      - "Using `dig` or `nslookup` to check an /etc/hosts entry: they bypass /etc/hosts. Use `getent hosts`."
+    related: [id, ping]
+    exam: "`getent hosts NAME` is the honest test for hostname resolution tasks."
+    drills:
+      - id: hosts
+        prompt: Check how the system resolves the name `serverb`, using the same lookup order applications use.
+        answers: ['getent hosts serverb', 'getent ahosts serverb']
+        explain: "`getent hosts` follows /etc/nsswitch.conf, so /etc/hosts and DNS are both honoured."
+
+  - id: visudo
+    name: visudo
+    group: Users & groups
+    skills: [sudo]
+    objectives: [USERS-04]
+    purpose: Edit sudoers files safely (locking and syntax checking), or check the syntax of all of them with `-c`.
+    syntax: visudo [-c] [-f FILE]
+    options:
+      - { flag: "-f FILE", meaning: "Edit a specific file, usually a drop-in under `/etc/sudoers.d/`." }
+      - { flag: "-c", meaning: "Check every sudoers file and report errors without editing." }
+    examples:
+      - run: visudo -f /etc/sudoers.d/operators
+        explain: "Add a rule such as `%operators ALL=(ALL) ALL`. visudo refuses to save syntax errors."
+      - run: visudo -c
+        explain: Validates /etc/sudoers and every included file.
+        output: |
+          /etc/sudoers: parsed OK
+          /etc/sudoers.d/operators: parsed OK
+      - run: 'echo ''deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart httpd'' > /etc/sudoers.d/deploy'
+        explain: One command without a password. Always run `visudo -c` after writing a file this way.
+    verify: "`visudo -c`, then `sudo -l -U LOGIN` to see what the user may run."
+    mistakes:
+      - "Files in `/etc/sudoers.d/` whose names contain a dot or end with `~` are ignored (`operators.conf` is skipped)."
+      - "A syntax error written with a plain editor can break sudo for everyone. Use visudo or validate with `visudo -c` immediately."
+      - "Forgetting `%` before a group name: without it the rule applies to a *user* with that name."
+    related: [usermod, su]
+    exam: "The `wheel` group already has full sudo on RHEL. A task may ask for a specific group instead: write `%group ALL=(ALL) ALL` in a drop-in."
+    drills:
+      - id: check
+        prompt: Check the syntax of all sudoers files without opening an editor.
+        answers: ['visudo -c', 'visudo --check']
+        explain: "`-c` parses /etc/sudoers and every included drop-in."
+      - id: edit-dropin
+        prompt: Safely edit the drop-in file `/etc/sudoers.d/admins`.
+        answers: ['visudo -f /etc/sudoers.d/admins', 'visudo --file=?/etc/sudoers.d/admins']
+        example: visudo -f /etc/sudoers.d/admins
+        explain: "`-f` selects the file; visudo still validates it before saving."
+
+  - id: su
+    name: su
+    group: Users & groups
+    skills: [shell-basics, users]
+    objectives: [TOOLS-05]
+    purpose: Start a shell as another user. With `-` (or `-l`) it is a full login shell with that user's environment.
+    syntax: su [-] [LOGIN] [-c COMMAND]
+    options:
+      - { flag: "-, -l", meaning: "Login shell: target user's HOME, PATH, umask and profile scripts." }
+      - { flag: "-c CMD", meaning: "Run one command and return." }
+    examples:
+      - run: su - dave -c 'cat /srv/reports/summary.txt'
+        explain: Test access exactly as dave experiences it. Root does not need dave's password.
+      - run: su -
+        explain: Become root with a login shell (needs root's password when run by a normal user).
+    verify: "`whoami` and `id` inside the new shell."
+    mistakes:
+      - "`su user` without `-` keeps your environment (PATH, current directory): tests may behave differently from a real login."
+    related: [sudo, id]
+    exam: "`su - user -c 'command'` is the quickest way to prove a permission requirement works for a specific user."
+    drills:
+      - id: login-shell
+        prompt: As root, run the command `umask` in a login shell of the user `alice`.
+        answers: ['su - alice -c umask', 'su - alice -c ''umask''', 'su - alice -c "umask"', 'su -l alice -c umask', 'su -l alice -c ''umask''']
+        example: su - alice -c umask
+        explain: The login shell reads alice's profile files, so it shows her real default umask.
+
+  - id: sudo
+    name: sudo
+    group: Users & groups
+    skills: [sudo]
+    objectives: [USERS-04]
+    purpose: Run a command as another user (root by default) according to the sudoers policy, authenticating with your own password.
+    syntax: sudo [-u USER] COMMAND | sudo -i | sudo -l [-U USER]
+    options:
+      - { flag: "-i", meaning: "Interactive root login shell." }
+      - { flag: "-u USER", meaning: "Run as USER instead of root." }
+      - { flag: "-l", meaning: "List what you (or `-U USER`, as root) may run." }
+    examples:
+      - run: sudo -l -U maria
+        explain: As root, show what maria is allowed to do.
+        output: |
+          User maria may run the following commands on servera:
+              (ALL) ALL
+      - run: sudo systemctl restart httpd
+        explain: Run one privileged command; it is logged to the journal.
+    verify: "`sudo -l` as the user."
+    mistakes:
+      - "Group membership added while the user is logged in does not apply until they log in again, so `sudo` still refuses."
+    related: [visudo, su]
+    exam: Prove sudo tasks with `sudo -l -U user`.
+    drills:
+      - id: list
+        prompt: As root, list the sudo privileges of the user `maria`.
+        answers: ['sudo -l -U maria', 'sudo -U maria -l', 'sudo -lU maria']
+        example: sudo -l -U maria
+        explain: "`-l` lists, `-U` selects the user (root only)."

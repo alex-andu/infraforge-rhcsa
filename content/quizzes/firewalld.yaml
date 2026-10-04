@@ -1,0 +1,94 @@
+lesson: firewalld
+questions:
+  - id: fw-01
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [SEC-01]
+    skills: [firewalld]
+    stem: You ran `firewall-cmd --permanent --add-service=https`. Clients still cannot connect. What is the next step?
+    options:
+      - { id: a, text: "`firewall-cmd --reload`", correct: true, why: "Permanent changes are loaded into the runtime by a reload." }
+      - { id: b, text: "`systemctl stop firewalld`", why: "That removes all filtering - never a fix." }
+      - { id: c, text: "Reboot", why: "Would work, but reload is the immediate and intended step." }
+      - { id: d, text: "Run the same command again", why: "It is already in the permanent configuration." }
+    explanation: "`--permanent` writes the saved configuration only; `--reload` applies it."
+
+  - id: fw-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SEC-01, NET-04]
+    skills: [firewalld]
+    stem: Permanently allow UDP port **5353** in the default zone (the reload is a separate step).
+    answers: ['firewall-cmd --permanent --add-port=?5353/udp', 'firewall-cmd --add-port=?5353/udp --permanent']
+    example: firewall-cmd --permanent --add-port=5353/udp
+    explanation: Ports always include the protocol.
+
+  - id: fw-03
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SEC-01]
+    skills: [firewalld]
+    stem: Why does `curl http://localhost/` on the server succeed even though the firewall does not allow http?
+    options:
+      - { id: a, text: "firewalld does not filter loopback traffic.", correct: true, why: "Test from another host." }
+      - { id: b, text: "curl bypasses the firewall.", why: "No program bypasses it; loopback is simply trusted." }
+      - { id: c, text: "http is always allowed.", why: "It is not in the default public zone." }
+      - { id: d, text: "The firewall only filters UDP.", why: "It filters TCP and UDP." }
+    explanation: Always verify firewall tasks from a different machine.
+
+  - id: fw-04
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [SEC-01]
+    skills: [firewalld]
+    stem: Which statements about runtime and permanent configuration are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "Runtime-only rules are lost on `firewall-cmd --reload`.", correct: true, why: "Reload replaces runtime with permanent." }
+      - { id: b, text: "`--runtime-to-permanent` saves the current runtime configuration.", correct: true, why: "Useful after testing runtime changes." }
+      - { id: c, text: "Permanent rules take effect immediately.", why: "Only after reload or restart." }
+      - { id: d, text: "Rules added without --permanent survive a reboot.", why: "Runtime rules are lost at reboot." }
+    explanation: Keep both configurations identical; compare `--list-all` with and without `--permanent`.
+
+  - id: fw-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SEC-01]
+    skills: [firewalld]
+    stem: Show everything the default zone allows in the **permanent** configuration.
+    answers: ['firewall-cmd --permanent --list-all', 'firewall-cmd --list-all --permanent']
+    example: firewall-cmd --permanent --list-all
+    explanation: Without --permanent you see the runtime configuration.
+
+  - id: fw-06
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [NET-04]
+    skills: [firewalld]
+    stem: Only hosts in 10.30.0.0/24 should be handled by the `internal` zone, regardless of interface. Which command (followed by a reload) achieves this?
+    options:
+      - { id: a, text: "`firewall-cmd --permanent --zone=internal --add-source=10.30.0.0/24`", correct: true, why: "Source bindings select the zone for matching traffic." }
+      - { id: b, text: "`firewall-cmd --permanent --zone=internal --add-interface=10.30.0.0/24`", why: "--add-interface takes an interface name." }
+      - { id: c, text: "`firewall-cmd --set-default-zone=internal`", why: "That changes the zone for all unassigned traffic." }
+      - { id: d, text: "`firewall-cmd --permanent --add-port=10.30.0.0/24`", why: "Not a port." }
+    explanation: Sources take priority over interfaces when choosing a zone.
+
+  - id: fw-07
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-01]
+    skills: [firewalld]
+    stem: "Requirement: \"Allow the predefined service for HTTPS.\" Which change matches the requirement exactly?"
+    options:
+      - { id: a, text: "`--add-port=443/tcp`", why: "Same traffic, but the requirement names the service; graders may check for the service." }
+      - { id: b, text: "`--add-service=https`", correct: true, why: "Matches the wording and documents intent." }
+      - { id: c, text: "`--add-service=http`", why: "Port 80, not 443." }
+      - { id: d, text: "`--add-port=https/tcp`", why: "Ports are numbers." }
+    explanation: Follow the wording - service when a service is named, port when a port is named.

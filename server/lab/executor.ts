@@ -44,7 +44,7 @@ export class SshExecutor implements Executor {
           if (err) return reject(new ChannelError(`SSH exec failed: ${err.message}`));
           let stdout = '';
           let stderr = '';
-          const timer = setTimeout(() => { stream.close(); reject(new Error(`command timed out after ${Math.round((opts.timeoutMs ?? 60000) / 1000)} s`)); }, opts.timeoutMs ?? 60000);
+          const timer = setTimeout(() => { stream.close(); reject(new Error(`comanda a depășit timpul limită de ${Math.round((opts.timeoutMs ?? 60000) / 1000)} s`)); }, opts.timeoutMs ?? 60000);
           stream.on('data', (d: Buffer) => { stdout += d.toString('utf8'); });
           stream.stderr.on('data', (d: Buffer) => { stderr += d.toString('utf8'); });
           stream.on('close', (code: number | null) => { clearTimeout(timer); resolve({ code: code ?? -1, stdout, stderr }); });

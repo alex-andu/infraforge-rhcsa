@@ -1,0 +1,118 @@
+lesson: permissions
+questions:
+  - id: pm-01
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [TOOLS-10]
+    skills: [permissions]
+    context: |
+      ```console
+      $ ls -l notes.txt
+      ----rwxrwx. 1 alice devteam 120 Oct  4 10:00 notes.txt
+      ```
+    stem: alice is a member of devteam. Can she read notes.txt?
+    options:
+      - { id: a, text: "Yes, through the group bits.", why: "The owner class matches first and only the owner bits are used." }
+      - { id: b, text: "No - she is the owner, and the owner bits are `---`.", correct: true, why: "Classes are exclusive: owner, else group, else others." }
+      - { id: c, text: "Yes, through the others bits.", why: "Others only applies when neither owner nor group matches." }
+      - { id: d, text: "Only with sudo.", why: "Root could, but that is not what is asked." }
+    explanation: The kernel picks one class. Because alice owns the file, only `---` applies to her, even though group and others have rwx. (She can fix it with chmod, since owners may change modes.)
+
+  - id: pm-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [TOOLS-10]
+    skills: [permissions]
+    stem: Set `/srv/projects` to rwx for the owner and group, nothing for others, with new files inheriting the directory's group. Use one octal chmod.
+    answers: ['chmod 2770 /srv/projects/?']
+    example: chmod 2770 /srv/projects
+    explanation: 2 = setgid, 7 owner, 7 group, 0 others.
+
+  - id: pm-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [FS-05]
+    skills: [permissions]
+    stem: A file has mode 644 and the user can read it as root but not as `dave` (in others). The file is in `/data/secure` (mode 700, owner root). What must change?
+    options:
+      - { id: a, text: "The file to 666", why: "Read is already granted to others; the problem is reaching it." }
+      - { id: b, text: "The directory must grant x (search) to dave's class", correct: true, why: "Without x on the directory, nothing inside can be opened by name." }
+      - { id: c, text: "The file must be owned by dave", why: "Not necessary - others already have r." }
+      - { id: d, text: "Nothing - root can read it, so it works", why: "Testing as root proves nothing about dave." }
+    explanation: Access needs x on every directory in the path. `namei -l` shows each component.
+
+  - id: pm-04
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SEC-02]
+    skills: [umask]
+    stem: With umask `0027`, what modes do a new file and a new directory get?
+    options:
+      - { id: a, text: "750 and 750", why: "Files start from 666, not 777." }
+      - { id: b, text: "640 and 750", correct: true, why: "666-027 = 640; 777-027 = 750." }
+      - { id: c, text: "644 and 755", why: "That is umask 0022." }
+      - { id: d, text: "027 and 027", why: "The umask is what is removed, not the result." }
+    explanation: The umask removes bits from the requested mode - normally 666 for files and 777 for directories.
+
+  - id: pm-05
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [TOOLS-10]
+    skills: [permissions]
+    stem: In a directory with mode `1777`, which statements are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "Every user can create files in it.", correct: true, why: "w and x for others." }
+      - { id: b, text: "Users can delete only files they own (plus root and the directory owner).", correct: true, why: "That is the sticky bit." }
+      - { id: c, text: "New files inherit the directory's group.", why: "That is setgid (2xxx)." }
+      - { id: d, text: "Programs in it run as the directory owner.", why: "That would be setuid on files." }
+    explanation: 1777 is the /tmp pattern - world-writable with the sticky bit.
+
+  - id: pm-06
+    type: command
+    kind: command
+    level: foundation
+    objectives: [FS-05]
+    skills: [permissions]
+    stem: Give the group `auditors` group ownership of `/srv/reports` **and** everything inside it.
+    answers: ['chgrp -R auditors /srv/reports/?', 'chgrp --recursive auditors /srv/reports/?', 'chown -R :auditors /srv/reports/?']
+    example: chgrp -R auditors /srv/reports
+    explanation: "`-R` applies the change recursively."
+
+  - id: pm-07
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-02]
+    skills: [umask]
+    stem: The user `ben` must create files with mode 600 by default, permanently. Which is correct?
+    options:
+      - { id: a, text: "Run `umask 077` as ben.", why: "Only affects that shell." }
+      - { id: b, text: "Add `umask 077` to /home/ben/.bashrc, then check `su - ben -c umask`.", correct: true, why: "Login shells read ~/.bash_profile, which sources ~/.bashrc." }
+      - { id: c, text: "`chmod 600 /home/ben`", why: "That changes one directory, not defaults." }
+      - { id: d, text: "Set UMASK 077 in /etc/login.defs.", why: "That changes the default for every user, not only ben." }
+    explanation: A per-user umask belongs in the user's shell startup files; verify with a fresh login shell.
+
+  - id: pm-08
+    type: single
+    kind: output
+    level: foundation
+    objectives: [TOOLS-10]
+    skills: [permissions]
+    context: |
+      ```console
+      $ ls -ld /srv/share
+      drwxrwS---. 2 root team 6 Oct  4 10:00 /srv/share
+      ```
+    stem: What does the capital `S` mean?
+    options:
+      - { id: a, text: "setgid is set and group execute is set.", why: "That would be a lowercase s." }
+      - { id: b, text: "setgid is set but group execute is missing.", correct: true, why: "Capital S = special bit without the underlying x." }
+      - { id: c, text: "The sticky bit is set.", why: "Sticky is shown as t/T in the others position." }
+      - { id: d, text: "An ACL exists.", why: "ACLs are shown as + after the mode." }
+    explanation: Here the group can read and write but cannot enter the directory - fix with `chmod g+x /srv/share` (mode 2770).

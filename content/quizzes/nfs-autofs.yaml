@@ -1,0 +1,95 @@
+lesson: nfs-autofs
+questions:
+  - id: na-01
+    type: command
+    kind: command
+    level: foundation
+    objectives: [FS-02]
+    skills: [nfs]
+    stem: Mount the export `nas:/srv/share` on `/mnt/share` as NFS.
+    answers: ['mount -t nfs4? nas:/srv/share /mnt/share/?', 'mount nas:/srv/share /mnt/share/?', 'mount -t nfs4? -o rw nas:/srv/share /mnt/share/?']
+    example: mount -t nfs nas:/srv/share /mnt/share
+    explanation: NFS sources are written host:path.
+
+  - id: na-02
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [FS-03]
+    skills: [autofs]
+    stem: In the indirect map line `*  -rw,sync  serverb:/exports/homes/&`, what does `&` mean?
+    options:
+      - { id: a, text: "Run the mount in the background.", why: "Not shell syntax here." }
+      - { id: b, text: "The key that matched `*`, i.e. the directory name accessed.", correct: true, why: "Accessing /remote/bob makes & = bob." }
+      - { id: c, text: "All exports of the server.", why: "Only the matched key is substituted." }
+      - { id: d, text: "The client's host name.", why: "That would be a variable such as $HOST." }
+    explanation: "`*` matches any key and `&` substitutes it into the location."
+
+  - id: na-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [FS-03]
+    skills: [autofs]
+    stem: You created `/etc/auto.master.d/remote.conf` containing `/remote /etc/auto.remote` and restarted autofs, but /remote is not managed. Why?
+    options:
+      - { id: a, text: "Master map drop-ins must end in .autofs.", correct: true, why: "Other names are ignored." }
+      - { id: b, text: "The map file must be /etc/auto.misc.", why: "Any map file name works." }
+      - { id: c, text: "autofs needs a reboot.", why: "A reload or restart is enough." }
+      - { id: d, text: "/remote must be listed in fstab.", why: "autofs paths must not be in fstab." }
+    explanation: Rename to /etc/auto.master.d/remote.autofs and reload autofs.
+
+  - id: na-04
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [FS-03]
+    skills: [autofs]
+    stem: autofs works, but `ls /remote` shows an empty directory. What is going on?
+    options:
+      - { id: a, text: "The mounts failed.", why: "Not necessarily - nothing has been accessed yet." }
+      - { id: b, text: "Indirect mounts appear only when a key is accessed, such as `ls /remote/alice`.", correct: true, why: "autofs cannot list every possible key, especially with *." }
+      - { id: c, text: "The server has no exports.", why: "That would make accessing a key fail, not the parent look empty." }
+      - { id: d, text: "SELinux hides the directories.", why: "Not related." }
+    explanation: Trigger the mount by accessing the full path.
+
+  - id: na-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [FS-02, STOR-05]
+    skills: [nfs, fstab]
+    stem: Write the /etc/fstab line that mounts `nas:/srv/share` on `/mnt/share` as NFS with default options at boot.
+    answers: ['nas:/srv/share /mnt/share nfs4? defaults(,_netdev)? 0 0', 'nas:/srv/share /mnt/share nfs4? _netdev(,defaults)? 0 0']
+    example: nas:/srv/share /mnt/share nfs defaults 0 0
+    explanation: Type nfs lets systemd order the mount after the network.
+
+  - id: na-06
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [FS-02, FS-03]
+    skills: [nfs, autofs]
+    stem: Which statements are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "autofs must be enabled to work after a reboot.", correct: true, why: "systemctl enable --now autofs." }
+      - { id: b, text: "You must create /remote/alice before autofs can mount it.", why: "autofs creates it on access." }
+      - { id: c, text: "findmnt shows nfs4 as the type for NFSv4 mounts.", correct: true, why: "Even when you mounted with -t nfs." }
+      - { id: d, text: "root on the client is always root on the NFS share.", why: "root_squash maps it to an unprivileged user by default." }
+    explanation: Enable the service, let autofs manage directories, and expect nfs4 in findmnt.
+
+  - id: na-07
+    type: order
+    kind: order
+    level: foundation
+    objectives: [FS-03]
+    skills: [autofs]
+    stem: Order the steps to configure /remote/<name> on demand from serverb:/exports/homes/<name>.
+    items:
+      - "dnf install -y autofs"
+      - "echo '/remote /etc/auto.remote' > /etc/auto.master.d/remote.autofs"
+      - "echo '* -rw,sync serverb:/exports/homes/&' > /etc/auto.remote"
+      - "systemctl enable --now autofs"
+      - "ls /remote/alice; findmnt /remote/alice"
+    explanation: Package, master map entry, map, service, then trigger and verify.

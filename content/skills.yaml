@@ -4,23 +4,23 @@ domains:
   - id: TOOLS
     title: Tools
     skills:
-      - { id: shell-basics, title: Shell & command syntax, summary: "Prompt, command syntax, quoting, history, switching users and targets.", objectives: [TOOLS-01, TOOLS-05] }
-      - { id: files, title: Files, directories & links, summary: "Create, copy, move, delete, edit files; hard and soft links.", objectives: [TOOLS-07, TOOLS-08, TOOLS-09] }
-      - { id: redirection, title: Redirection & pipes, summary: "stdin/stdout/stderr, >, >>, 2>, 2>&1, pipes and tee.", objectives: [TOOLS-02] }
-      - { id: grep-regex, title: grep & regular expressions, summary: "Search and filter text with grep, BRE and ERE.", objectives: [TOOLS-03] }
-      - { id: archives, title: Archives & compression, summary: "tar with gzip, bzip2 and xz; listing and extracting.", objectives: [TOOLS-06] }
+      - { id: shell-basics, title: "Shell & command syntax", summary: "Prompt, command syntax, quoting, history, switching users and targets.", objectives: [TOOLS-01, TOOLS-05] }
+      - { id: files, title: "Files, directories & links", summary: "Create, copy, move, delete, edit files; hard and soft links.", objectives: [TOOLS-07, TOOLS-08, TOOLS-09] }
+      - { id: redirection, title: "Redirection & pipes", summary: "stdin/stdout/stderr, >, >>, 2>, 2>&1, pipes and tee.", objectives: [TOOLS-02] }
+      - { id: grep-regex, title: "grep & regular expressions", summary: "Search and filter text with grep, BRE and ERE.", objectives: [TOOLS-03] }
+      - { id: archives, title: "Archives & compression", summary: "tar with gzip, bzip2 and xz; listing and extracting.", objectives: [TOOLS-06] }
       - { id: documentation, title: Local documentation, summary: "man, man -k, info, /usr/share/doc, --help.", objectives: [TOOLS-11] }
   - id: IDENTITY
     title: Users & Groups
     skills:
       - { id: users, title: Local users, summary: "useradd, usermod, userdel, UID, shell, home directory.", objectives: [USERS-01] }
-      - { id: groups, title: Groups & membership, summary: "Primary and supplementary groups, groupadd, gpasswd.", objectives: [USERS-03] }
-      - { id: passwords, title: Passwords & aging, summary: "passwd, chage, /etc/login.defs defaults.", objectives: [USERS-02] }
+      - { id: groups, title: "Groups & membership", summary: "Primary and supplementary groups, groupadd, gpasswd.", objectives: [USERS-03] }
+      - { id: passwords, title: "Passwords & aging", summary: "passwd, chage, /etc/login.defs defaults.", objectives: [USERS-02] }
       - { id: sudo, title: Privileged access, summary: "sudo, sudoers drop-ins, visudo, wheel.", objectives: [USERS-04] }
   - id: SECURITY
     title: Security
     skills:
-      - { id: permissions, title: Permissions & ownership, summary: "ugo/rwx, chmod, chown, special bits, diagnosing permission problems.", objectives: [TOOLS-10, FS-05] }
+      - { id: permissions, title: "Permissions & ownership", summary: "ugo/rwx, chmod, chown, special bits, diagnosing permission problems.", objectives: [TOOLS-10, FS-05] }
       - { id: umask, title: Default permissions, summary: "umask, where it is set, effect on new files and directories.", objectives: [SEC-02] }
       - { id: selinux, title: SELinux, summary: "Modes, contexts, restorecon, semanage fcontext/port/boolean, troubleshooting denials.", objectives: [SEC-04, SEC-05, SEC-06, SEC-07, SEC-08] }
       - { id: firewalld, title: firewalld, summary: "Zones, services, ports, runtime vs permanent.", objectives: [SEC-01, NET-04] }
@@ -28,17 +28,17 @@ domains:
   - id: SYSTEM
     title: System
     skills:
-      - { id: boot, title: Boot, targets & bootloader, summary: "Reboot/shutdown, targets, rescue/emergency, interrupting boot, grubby.", objectives: [RUN-01, RUN-02, RUN-03, DEPLOY-03, DEPLOY-06] }
+      - { id: boot, title: "Boot, targets & bootloader", summary: "Reboot/shutdown, targets, rescue/emergency, interrupting boot, grubby.", objectives: [RUN-01, RUN-02, RUN-03, DEPLOY-03, DEPLOY-06] }
       - { id: systemd, title: systemd services, summary: "systemctl start/stop/enable, unit status, failures.", objectives: [DEPLOY-02, RUN-09, NET-03] }
-      - { id: processes, title: Processes & scheduling priority, summary: "ps, top, kill, signals, nice, renice.", objectives: [RUN-04, RUN-05] }
-      - { id: logs, title: Logs & journal, summary: "journalctl filters, /var/log, persistent journal.", objectives: [RUN-07, RUN-08] }
+      - { id: processes, title: "Processes & scheduling priority", summary: "ps, top, kill, signals, nice, renice.", objectives: [RUN-04, RUN-05] }
+      - { id: logs, title: "Logs & journal", summary: "journalctl filters, /var/log, persistent journal.", objectives: [RUN-07, RUN-08] }
       - { id: scheduling, title: Scheduled tasks, summary: "at, cron, systemd timers.", objectives: [DEPLOY-01] }
       - { id: tuning, title: Tuning profiles, summary: "tuned and tuned-adm.", objectives: [RUN-06] }
       - { id: time, title: Time synchronisation, summary: "chrony client configuration and verification.", objectives: [DEPLOY-04] }
   - id: SOFTWARE
     title: Software
     skills:
-      - { id: dnf, title: RPM & DNF, summary: "Repositories, install/remove/update, querying packages, local RPM files.", objectives: [SW-01, SW-02, DEPLOY-05] }
+      - { id: dnf, title: "RPM & DNF", summary: "Repositories, install/remove/update, querying packages, local RPM files.", objectives: [SW-01, SW-02, DEPLOY-05] }
       - { id: flatpak, title: Flatpak, summary: "Remotes, installing and removing Flatpak applications.", objectives: [SW-03, SW-04] }
   - id: STORAGE
     title: Storage
@@ -54,10 +54,10 @@ domains:
   - id: NETWORK
     title: Network
     skills:
-      - { id: networkmanager, title: NetworkManager & nmcli, summary: "Connection profiles, autoconnect, persistence.", objectives: [NET-01, NET-03] }
-      - { id: ip-addressing, title: IPv4/IPv6 addressing & routes, summary: "Static addresses, gateways, verification with ip.", objectives: [NET-01] }
-      - { id: name-resolution, title: Hostname & name resolution, summary: "hostnamectl, /etc/hosts, DNS servers, getent.", objectives: [NET-02] }
-      - { id: remote-access, title: SSH & file transfer, summary: "ssh, scp, sftp, rsync between systems.", objectives: [TOOLS-04, RUN-10] }
+      - { id: networkmanager, title: "NetworkManager & nmcli", summary: "Connection profiles, autoconnect, persistence.", objectives: [NET-01, NET-03] }
+      - { id: ip-addressing, title: "IPv4/IPv6 addressing & routes", summary: "Static addresses, gateways, verification with ip.", objectives: [NET-01] }
+      - { id: name-resolution, title: "Hostname & name resolution", summary: "hostnamectl, /etc/hosts, DNS servers, getent.", objectives: [NET-02] }
+      - { id: remote-access, title: "SSH & file transfer", summary: "ssh, scp, sftp, rsync between systems.", objectives: [TOOLS-04, RUN-10] }
   - id: AUTOMATION
     title: Automation
     skills:

@@ -1,0 +1,151 @@
+id: STG-01
+title: GPT partitions with XFS, ext4 and VFAT
+version: 1
+mode: guided
+level: foundation
+minutes: 45
+summary: Partition a blank disk with GPT, create XFS, ext4 and VFAT file systems, and mount them persistently by UUID.
+story: |
+  servera received a new 5 GiB disk, **{{servera.disk1}}**. The application team needs three areas on it: an
+  archive (XFS), a scratch space (ext4) and a transfer area that Windows tools can read (VFAT).
+objectives: [STOR-01, FS-01, STOR-05]
+skills: [block-devices, partitions, filesystems, fstab]
+commands: [lsblk, parted, mkfs, blkid, mount, findmnt]
+learning:
+  - Identify the right disk before writing to it
+  - Create a GPT label and partitions with parted in MiB units
+  - Create XFS, ext4 and VFAT file systems (with a label)
+  - Mount by UUID in /etc/fstab and verify before any reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Application server }
+tasks:
+  - id: partitions
+    title: GPT label and three partitions
+    description: |
+      On **{{servera.disk1}}** create a GPT partition table and three partitions:
+      1. 1 GiB
+      2. 512 MiB
+      3. 256 MiB
+    skills: [block-devices, partitions]
+    steps:
+      - title: Identify the disk
+        explain: |
+          `lsblk` shows every block device and what is on it. The new disk has no partitions and no mount point.
+          Always confirm the device name before writing a partition table: it destroys whatever was there.
+        command: lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+        expected: |
+          NAME   SIZE TYPE FSTYPE MOUNTPOINTS
+          sda     20G disk
+          ├─sda1   1G part xfs    /boot
+          └─sda2  19G part LVM2_member
+          sdb      5G disk
+      - title: Write the GPT label
+        explain: '`parted -s` runs non-interactively. `mklabel gpt` writes a new, empty GUID partition table.'
+        command: parted -s {{servera.disk1}} mklabel gpt
+      - title: Create the partitions
+        explain: |
+          `mkpart NAME START END`. Starting at 1MiB keeps the first partition aligned. Each END is the start of
+          the next partition. Using MiB avoids parted's decimal MB units.
+        command: |
+          parted -s {{servera.disk1}} mkpart archive 1MiB 1025MiB
+          parted -s {{servera.disk1}} mkpart scratch 1025MiB 1537MiB
+          parted -s {{servera.disk1}} mkpart transfer 1537MiB 1793MiB
+      - title: Let the kernel and udev catch up, then check
+        command: udevadm settle; parted -s {{servera.disk1}} unit MiB print
+        expected: |
+          Partition Table: gpt
+          Number  Start    End      Size     File system  Name      Flags
+           1      1.00MiB  1025MiB  1024MiB               archive
+           2      1025MiB  1537MiB  512MiB                scratch
+           3      1537MiB  1793MiB  256MiB                transfer
+    checks:
+      - { type: partition_table, disk: "{{servera.disk1}}", table: gpt }
+      - { type: partition, disk: "{{servera.disk1}}", number: 1, min_mib: 1000, max_mib: 1100 }
+      - { type: partition, disk: "{{servera.disk1}}", number: 2, min_mib: 490, max_mib: 540 }
+      - { type: partition, disk: "{{servera.disk1}}", number: 3, min_mib: 240, max_mib: 280 }
+
+  - id: filesystems
+    title: Three file system types
+    description: |
+      - partition 1: **XFS** with the label `archive`
+      - partition 2: **ext4**
+      - partition 3: **VFAT**
+    skills: [filesystems]
+    steps:
+      - title: Create the file systems
+        explain: '`mkfs.TYPE` writes a file system. `-L` sets the label (for VFAT it is `-n`).'
+        command: |
+          mkfs.xfs -L archive {{servera.disk1}}1
+          mkfs.ext4 {{servera.disk1}}2
+          mkfs.vfat {{servera.disk1}}3
+      - title: Check signatures and UUIDs
+        explain: '`blkid` prints the type, label and UUID of each file system. You need the UUIDs for /etc/fstab.'
+        command: blkid {{servera.disk1}}1 {{servera.disk1}}2 {{servera.disk1}}3
+        expected: |
+          /dev/sdb1: LABEL="archive" UUID="5d1c..." TYPE="xfs" PARTLABEL="archive" PARTUUID="..."
+          /dev/sdb2: UUID="0b6e..." TYPE="ext4" PARTLABEL="scratch" PARTUUID="..."
+          /dev/sdb3: UUID="7A1B-2C3D" TYPE="vfat" PARTLABEL="transfer" PARTUUID="..."
+        why: VFAT UUIDs are short serial numbers; they work in fstab exactly like the long ones.
+    checks:
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: xfs, fs_label: archive }
+      - { type: filesystem, device: "{{servera.disk1}}2", fstype: ext4 }
+      - { type: filesystem, device: "{{servera.disk1}}3", fstype: vfat }
+
+  - id: mounts
+    title: Persistent mounts by UUID
+    description: |
+      Mount, now and at every boot, **by UUID**:
+      - partition 1 at `/archive`
+      - partition 2 at `/scratch`
+      - partition 3 at `/transfer`
+    skills: [fstab, filesystems]
+    steps:
+      - title: Create the mount points
+        command: mkdir -p /archive /scratch /transfer
+      - title: Add fstab entries
+        explain: |
+          Fields: device (here `UUID=`), mount point, type, options, dump, fsck order. Device names like
+          /dev/sdb1 can change between boots when disks are added; UUIDs do not.
+        command: |
+          echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /archive xfs defaults 0 0" >> /etc/fstab
+          echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}2) /scratch ext4 defaults 0 0" >> /etc/fstab
+          echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}3) /transfer vfat defaults 0 0" >> /etc/fstab
+        why: Use >> (append). A single > here would replace /etc/fstab and the system would not boot.
+      - title: Verify the file before trusting it
+        explain: |
+          `findmnt --verify` parses fstab and checks every entry. `systemctl daemon-reload` regenerates the mount
+          units systemd builds from fstab, and `mount -a` mounts everything that is not mounted yet.
+        command: findmnt --verify && systemctl daemon-reload && mount -a && df -hT /archive /scratch /transfer
+        expected: |
+          Success, no errors or warnings detected
+          Filesystem     Type  Size  Used Avail Use% Mounted on
+          /dev/sdb1      xfs   960M   39M  922M   5% /archive
+          /dev/sdb2      ext4  488M   24K  452M   1% /scratch
+          /dev/sdb3      vfat  256M     0  256M   0% /transfer
+    checks:
+      - { type: mount, mountpoint: /archive, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: mount, mountpoint: /scratch, fstype: ext4, source: "{{servera.disk1}}2" }
+      - { type: mount, mountpoint: /transfer, fstype: vfat, source: "{{servera.disk1}}3" }
+      - { type: fstab, mountpoint: /archive, by: uuid, fstype: xfs }
+      - { type: fstab, mountpoint: /scratch, by: uuid, fstype: ext4 }
+      - { type: fstab, mountpoint: /transfer, by: uuid, fstype: vfat }
+      - { type: fstab_valid }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  lsblk
+  parted -s {{servera.disk1}} mklabel gpt
+  parted -s {{servera.disk1}} mkpart archive 1MiB 1025MiB
+  parted -s {{servera.disk1}} mkpart scratch 1025MiB 1537MiB
+  parted -s {{servera.disk1}} mkpart transfer 1537MiB 1793MiB
+  udevadm settle
+  mkfs.xfs -L archive {{servera.disk1}}1
+  mkfs.ext4 {{servera.disk1}}2
+  mkfs.vfat {{servera.disk1}}3
+  mkdir -p /archive /scratch /transfer
+  blkid        # copy the UUIDs into /etc/fstab
+  vim /etc/fstab
+  findmnt --verify && systemctl daemon-reload && mount -a
+  ```
+tags: [parted, gpt, xfs, ext4, vfat, fstab]

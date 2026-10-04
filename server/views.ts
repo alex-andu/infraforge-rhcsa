@@ -44,7 +44,7 @@ export function gradeQuestion(q: TQuestion, response: unknown): { correct: boole
     }
     case 'command': {
       const text = normCommand(r.text ?? '');
-      return { correct: q.answers.some((a) => new RegExp(`^(?:${a})$`).test(text)), answer: q.answers[0], explanation: q.explanation };
+      return { correct: q.answers.some((a) => new RegExp(`^(?:${a})$`).test(text)), answer: q.example ?? q.answers[0], explanation: q.explanation };
     }
     case 'order': {
       const got = r.items ?? [];
@@ -65,7 +65,7 @@ function tasksView(env: Env, facts: Facts, opts: { steps: boolean; hints: boolea
     title: t.title,
     points: t.points,
     description: resolveFactsLenient(t.description, facts),
-    steps: opts.steps ? t.steps.map((s) => ({ ...s, command: s.command && resolveFactsLenient(s.command, facts), expected: s.expected && resolveFactsLenient(s.expected, facts), verify: s.verify && resolveFactsLenient(s.verify, facts), explain: resolveFactsLenient(s.explain, facts) })) : [],
+    steps: opts.steps ? t.steps.map((s) => ({ ...s, command: s.command && resolveFactsLenient(s.command, facts), expected: s.expected && resolveFactsLenient(s.expected, facts), verify: s.verify && resolveFactsLenient(s.verify, facts), explain: s.explain && resolveFactsLenient(s.explain, facts) })) : [],
     hintCount: opts.hints ? t.hints.length : 0,
     checkCount: t.checks.length,
     checkGroups: [...new Set(t.checks.map(CHECK_GROUP))],

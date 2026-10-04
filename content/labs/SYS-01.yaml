@@ -1,0 +1,122 @@
+id: SYS-01
+title: Services, boot targets and a failing unit
+version: 1
+mode: guided
+level: foundation
+minutes: 35
+summary: Enable and start a service, diagnose a unit that fails with status 203/EXEC from its journal, and set the default boot target, then prove it all survives a reboot.
+story: |
+  servera was set up in a hurry. The web server is installed but not running, a monitoring agent refuses to
+  start, and someone set the machine to boot into a graphical target it has no use for.
+objectives: [DEPLOY-02, DEPLOY-03, RUN-09, RUN-07, RUN-02]
+skills: [systemd, boot, logs]
+commands: [systemctl, journalctl, chmod]
+learning:
+  - Distinguish starting a service (now) from enabling it (at boot) and do both with one command
+  - Read `systemctl status` and the unit's journal to find why a service fails
+  - Fix the cause instead of the symptom (no editing of vendor or unit files needed)
+  - Inspect and set the default boot target
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - component: stopped-service
+    with: { unit: httpd.service }
+  - component: failing-service
+    with: { name: inventory-agent }
+  - component: default-target
+    with: { target: graphical.target }
+tasks:
+  - id: httpd
+    title: Web server running now and at boot
+    description: '`httpd` must be running now and start automatically at every boot.'
+    skills: [systemd]
+    steps:
+      - title: Look at the current state
+        explain: |
+          `systemctl status` shows whether the unit is loaded, enabled (the word after the unit file path), active,
+          and the last log lines. `inactive (dead)` + `disabled` means it is neither running nor started at boot.
+        command: systemctl status httpd
+        expected: |
+          ○ httpd.service - The Apache HTTP Server
+               Loaded: loaded (/usr/lib/systemd/system/httpd.service; disabled; preset: disabled)
+               Active: inactive (dead)
+      - title: Enable and start in one step
+        explain: '`enable` creates the symlink in the target''s `.wants` directory (boot); `--now` also starts it immediately.'
+        command: systemctl enable --now httpd
+        expected: Created symlink '/etc/systemd/system/multi-user.target.wants/httpd.service' → '/usr/lib/systemd/system/httpd.service'.
+        why: '`systemctl start` alone is the most common persistence mistake: it works until the next reboot.'
+      - title: Verify both states
+        command: systemctl is-active httpd; systemctl is-enabled httpd
+        expected: |
+          active
+          enabled
+    checks:
+      - { type: service, unit: httpd, active: true, enabled: true }
+
+  - id: agent
+    title: Repair the inventory agent
+    description: |
+      `inventory-agent.service` fails to start. Find the cause in its status and journal, fix it **without
+      editing the unit file**, then make the agent run now and at every boot.
+    skills: [systemd, logs]
+    steps:
+      - title: Read the status
+        explain: |
+          The `Main PID` line shows the exit status. `203/EXEC` is systemd telling you it could not *execute*
+          the program in ExecStart (missing file, no execute permission, wrong interpreter, SELinux).
+        command: systemctl status inventory-agent
+        expected: |
+          × inventory-agent.service - Inventory agent (InfraForge lab)
+               Active: failed (Result: exit-code)
+              Process: 1234 ExecStart=/usr/local/bin/inventory-agent (code=exited, status=203/EXEC)
+      - title: Read the unit's journal
+        explain: '`journalctl -u` filters by unit, `-b` limits to this boot. The detailed error is here.'
+        command: journalctl -u inventory-agent -b --no-pager | tail -5
+        expected: "inventory-agent.service: Unable to locate executable '/usr/local/bin/inventory-agent': Permission denied"
+      - title: Check the program file
+        explain: 'The mode `-rw-r--r--` has no x bit: nobody may execute it.'
+        command: ls -l /usr/local/bin/inventory-agent
+        expected: -rw-r--r--. 1 root root 150 Oct  4 10:00 /usr/local/bin/inventory-agent
+      - title: Fix the cause and start the service
+        command: chmod 755 /usr/local/bin/inventory-agent && systemctl enable --now inventory-agent
+        why: The unit file was correct; changing it (for example to `ExecStart=/bin/bash /usr/local/bin/...`) would hide the real problem.
+      - title: Verify
+        command: systemctl is-active inventory-agent; cat /var/lib/inventory/heartbeat
+        expected: |
+          active
+          2026-10-04T10:05:00+00:00
+    checks:
+      - { type: command, run: test -x /usr/local/bin/inventory-agent, label: The agent program is executable }
+      - { type: service, unit: inventory-agent, active: true, enabled: true }
+
+  - id: target
+    title: Boot into the multi-user target
+    description: servera must boot into the text-mode **multi-user** target by default.
+    skills: [boot]
+    steps:
+      - title: Show the current default
+        explain: The default target is a symlink, `/etc/systemd/system/default.target`.
+        command: systemctl get-default
+        expected: graphical.target
+      - title: Change the default
+        explain: '`set-default` rewrites the symlink. It does not switch the running system (that is `systemctl isolate`).'
+        command: systemctl set-default multi-user.target
+        expected: Created symlink '/etc/systemd/system/default.target' → '/usr/lib/systemd/system/multi-user.target'.
+      - title: Verify
+        command: systemctl get-default
+        expected: multi-user.target
+        verify: Use "Check with reboot" - the grader reboots servera and checks every requirement again.
+    checks:
+      - { type: default_target, target: multi-user.target }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  systemctl enable --now httpd
+  systemctl status inventory-agent          # status=203/EXEC
+  journalctl -u inventory-agent -b          # Permission denied
+  chmod 755 /usr/local/bin/inventory-agent
+  systemctl enable --now inventory-agent
+  systemctl set-default multi-user.target
+  ```
+tags: [systemd, journalctl, targets]

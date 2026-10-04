@@ -1,0 +1,74 @@
+id: NFS-01
+title: Mount an NFS share manually and at boot
+version: 1
+mode: assisted
+level: intermediate
+minutes: 30
+summary: Discover a server's exports, mount an NFS share, and make the mount persistent across reboots.
+story: |
+  serverb is the department file server. servera needs the `projects` share mounted at `/mnt/projects`, and
+  the team wants a list of everything serverb exports.
+objectives: [FS-02, STOR-05]
+skills: [nfs, fstab]
+commands: [showmount, mount, findmnt, umount]
+learning:
+  - List a server's exports with showmount
+  - Mount an NFS share manually and read what was negotiated (NFS version)
+  - Make an NFS mount persistent in /etc/fstab
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: NFS client }
+    - { name: serverb, template: rhel10-rhcsa-base, role: NFS server (managed for you), terminal: false }
+setup:
+  - { node: serverb, component: nfs-export, with: { dir: /exports/projects, message: Projects share served by serverb } }
+  - { node: serverb, component: nfs-export, with: { dir: /exports/archive, message: Archive share served by serverb, options: "ro,sync,no_subtree_check" } }
+tasks:
+  - id: list-exports
+    title: List the exports
+    description: Write the list of directories exported by serverb into `/root/exports.txt` on servera, one path per line and nothing else.
+    skills: [nfs]
+    hints:
+      - "`showmount -e serverb` asks the server's mount daemon for its export list."
+      - It prints a header line; keep only the first column of the other lines.
+      - "`showmount -e --no-headers serverb | awk '{print $1}' > /root/exports.txt`"
+    checks:
+      - { type: output_file, path: /root/exports.txt, reference: "showmount -e --no-headers serverb | awk '{print $1}'" }
+
+  - id: mount-now
+    title: Mount the projects share
+    description: Mount `serverb:/exports/projects` at **`/mnt/projects`** on servera now.
+    skills: [nfs]
+    hints:
+      - The mount point must exist.
+      - NFS sources are written `server:/path`.
+      - "`mkdir -p /mnt/projects && mount -t nfs serverb:/exports/projects /mnt/projects`, then `findmnt /mnt/projects`."
+    checks:
+      - { type: mount, mountpoint: /mnt/projects, fstype: nfs4 }
+      - { type: file_contains, path: /mnt/projects/README, pattern: Projects share served by serverb, fixed: true, label: The projects share is mounted (README readable) }
+
+  - id: mount-boot
+    title: Mount it at boot
+    description: The share must be mounted at `/mnt/projects` automatically after every reboot.
+    skills: [nfs, fstab]
+    hints:
+      - Persistent mounts go in /etc/fstab, NFS included.
+      - The type field is `nfs` (or `nfs4`); systemd orders network file systems after the network is up.
+      - "`echo 'serverb:/exports/projects /mnt/projects nfs defaults 0 0' >> /etc/fstab`, then `systemctl daemon-reload; umount /mnt/projects; mount -a`."
+    checks:
+      - { type: fstab, mountpoint: /mnt/projects }
+      - { type: fstab_valid }
+      - { type: mount, id: mounted-after-boot, mountpoint: /mnt/projects }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  showmount -e serverb
+  showmount -e --no-headers serverb | awk '{print $1}' > /root/exports.txt
+  mkdir -p /mnt/projects
+  echo 'serverb:/exports/projects /mnt/projects nfs defaults 0 0' >> /etc/fstab
+  systemctl daemon-reload
+  mount -a
+  findmnt /mnt/projects          # TYPE nfs4
+  ```
+  `_netdev` is not required for the `nfs` type: systemd recognises network file systems and orders them after
+  `network-online.target`. Add it when the type would not reveal that the mount needs the network.
+tags: [nfs, fstab, showmount]

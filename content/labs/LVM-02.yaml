@@ -1,0 +1,60 @@
+id: LVM-02
+title: Grow a full volume group and add swap online
+version: 1
+mode: independent
+level: advanced
+minutes: 35
+summary: Extend a logical volume beyond its volume group's free space without unmounting it or losing data, and add a swap logical volume.
+story: |
+  `/srv/content` on servera (logical volume `lvcontent` in `vgweb`) is nearly full and the volume group has
+  almost no free space left. The site must stay online during the change. Free disk space exists on the server.
+objectives: [FS-04, STOR-02, STOR-03, STOR-06, STOR-04]
+skills: [lvm, swap, filesystems]
+commands: [lsblk, pvcreate, vgextend, lvextend, lvcreate, xfs-growfs, mkswap, swapon, vgs, lvs, df]
+prerequisites: [LVM-01]
+learning:
+  - Find free capacity and add it to a volume group
+  - Extend a logical volume and its XFS file system online in one step
+  - Create swap on a logical volume and make it persistent
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Web content server }
+setup:
+  - component: lvm-volume
+    with: { disk: "{{servera.disk1}}", part_mib: 1024, vg: vgweb, lv: lvcontent, lv_mib: 600, fstype: xfs, mountpoint: /srv/content, seed: "Website content: must survive the resize" }
+tasks:
+  - id: grow
+    title: Grow /srv/content to 1800 MiB
+    description: Grow the logical volume `vgweb/lvcontent` **and its file system** to **1800 MiB** (±5%) while it stays mounted. Its data must be intact.
+    skills: [lvm, filesystems]
+    checks:
+      - { type: lv, vg: vgweb, lv: lvcontent, size_mib: 1800, tolerance_pct: 5 }
+      - { type: fs_size, mountpoint: /srv/content, min_mib: 1700 }
+      - { type: file_contains, path: /srv/content/IMPORTANT.txt, pattern: "must survive the resize", fixed: true, label: The content in /srv/content is intact }
+      - { type: mount, mountpoint: /srv/content, fstype: xfs }
+
+  - id: swap-lv
+    title: Swap on a logical volume
+    description: Create a **512 MiB** logical volume named **`lvswap`** in `vgweb` and use it as swap space, active now and at every boot.
+    skills: [lvm, swap]
+    checks:
+      - { type: lv, vg: vgweb, lv: lvswap, size_mib: 512 }
+      - { type: swap, device: /dev/vgweb/lvswap, active: true, in_fstab: true }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  vgs vgweb                    # about 400 MiB free: not enough
+  lsblk                        # {{servera.disk2}} is empty (or use free space on {{servera.disk1}})
+  pvcreate {{servera.disk2}}
+  vgextend vgweb {{servera.disk2}}
+  lvextend -r -L 1800M vgweb/lvcontent      # -r grows the XFS file system too (xfs_growfs)
+  df -h /srv/content
+
+  lvcreate -n lvswap -L 512M vgweb
+  mkswap /dev/vgweb/lvswap
+  echo '/dev/vgweb/lvswap none swap defaults 0 0' >> /etc/fstab
+  swapon -a && swapon --show
+  ```
+  Forgetting `-r` leaves the file system at its old size: `lvs` shows 1800 MiB but `df` does not. Run
+  `xfs_growfs /srv/content` afterwards to fix it. XFS can grow while mounted but can never shrink.
+tags: [lvm, lvextend, xfs-growfs, swap]

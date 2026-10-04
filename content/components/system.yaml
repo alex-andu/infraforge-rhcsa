@@ -1,0 +1,141 @@
+components:
+  - id: local-users
+    kind: setup
+    title: Local user accounts
+    description: Creates local users (with home directories and a known password), optionally adding them to a supplementary group.
+    params:
+      users: { type: string, description: Space-separated user names }
+      group: { type: string, default: "", description: Supplementary group to create and add the users to }
+      password: { type: string, default: "Lab-Password-2026" }
+    script: |
+      read -r -a list <<< {{users}}
+      grp={{group}}
+      if [ -n "$grp" ]; then
+        [[ $grp =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "invalid group name" >&2; exit 1; }
+        getent group "$grp" >/dev/null || groupadd "$grp"
+      fi
+      for u in "${list[@]}"; do
+        [[ $u =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "invalid user name $u" >&2; exit 1; }
+        id "$u" >/dev/null 2>&1 || useradd -m "$u"
+        printf '%s:%s\n' "$u" {{password}} | chpasswd
+        if [ -n "$grp" ]; then usermod -aG "$grp" "$u"; fi
+      done
+
+  - id: sshd-password-auth
+    kind: setup
+    title: SSH password authentication enabled
+    description: >
+      Enables SSH password authentication with a drop-in that sorts first (the first value sshd reads wins), as a
+      provisioning tool might have left it. Platform access uses keys and is not affected.
+    params:
+      file: { type: path, default: /etc/ssh/sshd_config.d/00-provisioning.conf }
+    script: |
+      f={{file}}
+      printf '%s\n' '# Added by the provisioning tooling' 'PasswordAuthentication yes' > "$f"
+      chmod 600 "$f"
+      sshd -t
+      systemctl reload sshd
+    verify: |
+      sshd -T | grep -qi '^passwordauthentication yes'
+
+  - id: file-content
+    kind: setup
+    title: File with content
+    description: Creates a file with content, owner, group and mode (parent directories are created).
+    params:
+      path: { type: path }
+      content: { type: text }
+      owner: { type: name, default: root }
+      group: { type: name, default: root }
+      mode: { type: octal, default: "0644" }
+      dir_mode: { type: octal, default: "0755", description: Mode of the parent directory if it is created }
+    script: |
+      p={{path}}
+      d=$(dirname "$p")
+      [ -d "$d" ] || { mkdir -p "$d"; chmod {{dir_mode}} "$d"; }
+      printf '%s\n' {{content}} > "$p"
+      chown {{owner}}:{{group}} "$p"
+      chmod {{mode}} "$p"
+      restorecon -F "$p" 2>/dev/null || true
+
+  - id: directory
+    kind: setup
+    title: Directory with ownership and mode
+    description: Creates (or adjusts) a directory with owner, group and mode.
+    params:
+      path: { type: path }
+      owner: { type: name, default: root }
+      group: { type: name, default: root }
+      mode: { type: octal, default: "0755" }
+    script: |
+      mkdir -p {{path}}
+      chown {{owner}}:{{group}} {{path}}
+      chmod {{mode}} {{path}}
+
+  - id: failing-service
+    kind: setup
+    title: Service with a broken executable
+    description: >
+      Installs a small agent as a systemd service whose program file is not executable, so the service fails to
+      start (status=203/EXEC). The unit is left disabled and stopped.
+    params:
+      name: { type: unit, default: inventory-agent }
+    script: |
+      name={{name}}
+      cat > "/usr/local/bin/$name" <<'EOF'
+      #!/bin/bash
+      # Writes a heartbeat every 30 seconds.
+      mkdir -p /var/lib/inventory
+      while true; do date --iso-8601=seconds > /var/lib/inventory/heartbeat; sleep 30; done
+      EOF
+      chmod 0644 "/usr/local/bin/$name"
+      cat > "/etc/systemd/system/$name.service" <<EOF
+      [Unit]
+      Description=Inventory agent (InfraForge lab)
+      After=network-online.target
+
+      [Service]
+      ExecStart=/usr/local/bin/$name
+      Restart=on-failure
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      systemctl daemon-reload
+      systemctl disable -q "$name.service" 2>/dev/null || true
+      systemctl start "$name.service" 2>/dev/null || true
+    verify: |
+      ! systemctl is-active -q {{name}}.service
+
+  - id: default-target
+    kind: setup
+    title: Default boot target
+    description: Sets the default boot target.
+    params:
+      target: { type: unit, default: graphical.target }
+    script: |
+      systemctl set-default {{target}} >/dev/null 2>&1
+
+  - id: stopped-service
+    kind: setup
+    title: Service stopped and disabled
+    description: Stops and disables a unit (for labs where the learner must bring it back).
+    params:
+      unit: { type: unit }
+    script: |
+      systemctl disable -q --now {{unit}} 2>/dev/null || true
+    verify: |
+      ! systemctl is-active -q {{unit}}
+
+  # ------------------------------------------------------------ faults
+  - id: selinux-permissive
+    kind: fault
+    title: SELinux switched to permissive
+    description: Puts SELinux into permissive mode now and in /etc/selinux/config, as a hurried administrator might have.
+    params: {}
+    script: |
+      setenforce 0
+      sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
+    verify: |
+      [ "$(getenforce)" = Permissive ] && grep -q '^SELINUX=permissive' /etc/selinux/config

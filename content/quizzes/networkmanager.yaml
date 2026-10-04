@@ -1,0 +1,114 @@
+lesson: networkmanager
+questions:
+  - id: nm-01
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [NET-01]
+    skills: [networkmanager]
+    stem: You ran `nmcli con mod web ipv4.addresses 192.168.10.5/24`. `nmcli con show web` shows the new address, `ip addr` still shows the old one. What is missing?
+    options:
+      - { id: a, text: "A reboot.", why: "That would work, but the immediate step is re-activation." }
+      - { id: b, text: "`nmcli con up web`", correct: true, why: "Modified profiles are applied when activated." }
+      - { id: c, text: "`systemctl restart NetworkManager`", why: "Restarting the daemon is heavy-handed and does not necessarily re-apply active profiles." }
+      - { id: d, text: "Editing /etc/sysconfig/network-scripts", why: "Not used on RHEL 10." }
+    explanation: "`nmcli con mod` changes the stored profile; `nmcli con up` (or `nmcli device reapply`) applies it."
+
+  - id: nm-02
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [NET-01]
+    skills: [networkmanager, ip-addressing]
+    stem: Add the static IPv6 address `2001:db8:10::5/64` to the existing profile `web`, replacing any IPv6 method it had (do not apply yet).
+    answers: ['(?=.*\bipv6\.method manual\b)(?=.*\bipv6\.addresses 2001:db8:10::5/64\b)nmcli (c|con|connection) (m|mod|modify) web( ipv6\.(method manual|addresses 2001:db8:10::5/64)){2}']
+    example: nmcli con mod web ipv6.method manual ipv6.addresses 2001:db8:10::5/64
+    explanation: A static IPv6 address needs both method manual and the address.
+
+  - id: nm-03
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [NET-03]
+    skills: [networkmanager]
+    stem: Which profile property decides whether a connection is activated automatically at boot?
+    options:
+      - { id: a, text: "`connection.autoconnect`", correct: true, why: "yes = activate at boot or when the device appears." }
+      - { id: b, text: "`ipv4.method`", why: "That decides how addresses are obtained." }
+      - { id: c, text: "`systemctl enable NetworkManager` alone", why: "NetworkManager must run, but each profile still needs autoconnect." }
+      - { id: d, text: "`connection.interface-name`", why: "That binds the profile to an interface." }
+    explanation: New profiles default to autoconnect yes; verify it when persistence is required.
+
+  - id: nm-04
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [NET-02]
+    skills: [name-resolution]
+    stem: Why can `dig files.lab.example` fail while `getent hosts files.lab.example` succeeds?
+    options:
+      - { id: a, text: "dig is not installed by default.", why: "Even when installed, dig behaves this way." }
+      - { id: b, text: "dig queries DNS only; getent follows nsswitch.conf, which checks /etc/hosts first.", correct: true, why: "The name is in /etc/hosts, not in DNS." }
+      - { id: c, text: "getent caches old results.", why: "getent performs a live lookup through the configured sources." }
+      - { id: d, text: "dig needs root.", why: "It does not." }
+    explanation: Test name resolution the way applications see it - with getent.
+
+  - id: nm-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [NET-02]
+    skills: [name-resolution]
+    stem: Set the persistent host name to `node3.example.com`.
+    answers: ['hostnamectl set-hostname node3\.example\.com', 'hostnamectl hostname node3\.example\.com', 'nmcli general hostname node3\.example\.com']
+    example: hostnamectl set-hostname node3.example.com
+    explanation: hostnamectl writes /etc/hostname and updates the running name.
+
+  - id: nm-06
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [NET-01]
+    skills: [ip-addressing, networkmanager]
+    context: |
+      ```console
+      $ ip -br addr show ens19
+      ens19   UP   10.20.0.61/24 fd00:1f::10/64 fe80::be24:11ff:fe5d:7e1f/64
+      ```
+    stem: Which statements are correct? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "fe80::be24:11ff:fe5d:7e1f is a link-local address created automatically.", correct: true, why: "fe80::/64 is link-local." }
+      - { id: b, text: "fd00:1f::10/64 must be in the profile's ipv6.addresses to survive a reboot.", correct: true, why: "Only profile settings are re-applied." }
+      - { id: c, text: "The interface has no IPv4 address.", why: "10.20.0.61/24 is IPv4." }
+      - { id: d, text: "The /24 means 24 hosts.", why: "It is the prefix length: 24 network bits (254 usable hosts)." }
+    explanation: The kernel shows configured addresses plus automatic link-local ones; persistence comes from the profile.
+
+  - id: nm-07
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [NET-01]
+    skills: [networkmanager]
+    stem: After a reboot, a second interface sometimes comes up with your static address and sometimes with DHCP. `nmcli con show` lists both `lab-static` and `Wired connection 1` for that interface. What is the fix?
+    options:
+      - { id: a, text: "Delete `Wired connection 1` (or set its autoconnect to no).", correct: true, why: "Only one profile should autoconnect on the device." }
+      - { id: b, text: "Add the address with ip addr in rc.local.", why: "Not persistent in the NetworkManager model and bypasses it." }
+      - { id: c, text: "Disable NetworkManager.", why: "Nothing would configure the network." }
+      - { id: d, text: "Set ipv4.method auto on lab-static.", why: "That would request DHCP." }
+    explanation: Competing autoconnect profiles make the result depend on which one NetworkManager picks.
+
+  - id: nm-08
+    type: order
+    kind: order
+    level: foundation
+    objectives: [NET-01, NET-03]
+    skills: [networkmanager]
+    stem: Order the steps to give interface ens19 a new persistent static configuration and prove it.
+    items:
+      - "nmcli device status"
+      - "nmcli con add type ethernet ifname ens19 con-name static19 ipv4.method manual ipv4.addresses 10.0.0.5/24"
+      - "nmcli con up static19"
+      - "ip -br addr show ens19"
+      - "reboot and check again"
+    explanation: Look first, create the profile, apply it, verify the kernel state, then prove persistence.

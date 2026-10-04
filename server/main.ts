@@ -1,13 +1,15 @@
 /** InfraForge RHCSA server entry point. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { utils } from 'ssh2';
+import ssh2 from 'ssh2';
 import { loadConfig } from './config.ts';
 import { loadContent } from './content/loader.ts';
 import { openDb } from './db.ts';
 import { LabEngine } from './lab/engine.ts';
 import { buildApp } from './app.ts';
 import { pino } from 'pino';
+
+const { utils } = ssh2;
 
 /** Loads the platform's lab SSH key, generating an ed25519 pair on first start. The private key never leaves the server. */
 export function labKey(dataDir: string, file: string): { privateKey: string; publicKey: string } {

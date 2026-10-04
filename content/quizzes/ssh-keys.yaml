@@ -1,0 +1,115 @@
+lesson: ssh-keys
+questions:
+  - id: sk-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SEC-03]
+    skills: [ssh-keys]
+    stem: To let the holder of a key log in as `deploy` on serverb, where must the **public** key be?
+    options:
+      - { id: a, text: "In /root/.ssh/authorized_keys on serverb", why: "That grants logins as root." }
+      - { id: b, text: "In /home/deploy/.ssh/authorized_keys on serverb", correct: true, why: "The target account's authorized_keys decides who may log in as it." }
+      - { id: c, text: "In /etc/ssh/ssh_host_ed25519_key.pub on serverb", why: "That is serverb's own host key." }
+      - { id: d, text: "In ~/.ssh/known_hosts on the client", why: "known_hosts stores server host keys." }
+    explanation: Public key → target account's authorized_keys. Private key → stays on the client.
+
+  - id: sk-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SEC-03]
+    skills: [ssh-keys]
+    stem: Generate an ed25519 key pair with an empty passphrase at `~/.ssh/id_ed25519`, without prompts.
+    answers: ['(?=.*\s-t ed25519(\s|$))(?=.*\s-N (''''|"")(\s|$))(?=.*\s-f ~/\.ssh/id_ed25519(\s|$))ssh-keygen( -[tNf] \S+){3}']
+    example: ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+    explanation: "-t type, -N passphrase (empty), -f output file."
+
+  - id: sk-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-03]
+    skills: [ssh-keys]
+    context: |
+      ```console
+      # grep -ri '^passwordauthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+      /etc/ssh/sshd_config:PasswordAuthentication no
+      /etc/ssh/sshd_config.d/01-cloud.conf:PasswordAuthentication yes
+      ```
+    stem: Which value does sshd use?
+    options:
+      - { id: a, text: "no - the main file always wins", why: "The drop-ins are included at the top and read first." }
+      - { id: b, text: "yes - the drop-in is read first and the first value wins", correct: true, why: "Confirm with sshd -T." }
+      - { id: c, text: "sshd refuses to start because of the conflict", why: "Duplicates are allowed; the first is used." }
+      - { id: d, text: "The last value read wins", why: "For sshd it is the first." }
+    explanation: Change the drop-in (or add an earlier one), then `sshd -t && systemctl reload sshd`.
+
+  - id: sk-04
+    type: order
+    kind: order
+    level: intermediate
+    objectives: [SEC-03]
+    skills: [ssh-keys]
+    stem: Order the steps to switch a server to keys-only without locking out the user who must keep access.
+    items:
+      - "ssh-keygen (as the user, on the client)"
+      - "ssh-copy-id user@server"
+      - "ssh -o PreferredAuthentications=publickey user@server true"
+      - "Set PasswordAuthentication no where sshd reads it first"
+      - "sshd -t && systemctl reload sshd"
+    explanation: Install and prove the key before removing the password path; validate the configuration before reloading.
+
+  - id: sk-05
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-03]
+    skills: [ssh-keys]
+    stem: 'A key was appended correctly to `~maria/.ssh/authorized_keys`, but sshd logs `Authentication refused: bad ownership or modes for directory /home/maria`. What is wrong?'
+    options:
+      - { id: a, text: "The key type is unsupported.", why: "The message is about ownership and modes." }
+      - { id: b, text: "maria's home directory is writable by group or others (or not owned by her).", correct: true, why: "StrictModes rejects keys in insecure locations." }
+      - { id: c, text: "PasswordAuthentication is enabled.", why: "Unrelated - both methods can be enabled." }
+      - { id: d, text: "The firewall blocks port 22.", why: "The connection reached sshd." }
+    explanation: Home, ~/.ssh and authorized_keys must not be writable by others; fix owner and modes.
+
+  - id: sk-06
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-10]
+    skills: [remote-access]
+    stem: Copy the directory `/etc/httpd` recursively to `/root/httpd-copy` on the host `serverb` (as root).
+    answers: ['scp -r /etc/httpd/? root@serverb:/root/httpd-copy/?', 'scp -r /etc/httpd/? serverb:/root/httpd-copy/?', 'scp -rp /etc/httpd/? (root@)?serverb:/root/httpd-copy/?', 'rsync -a /etc/httpd/? (root@)?serverb:/root/httpd-copy/?', 'rsync -av /etc/httpd/? (root@)?serverb:/root/httpd-copy/?']
+    example: scp -r /etc/httpd root@serverb:/root/httpd-copy
+    explanation: "`-r` copies directories; remote paths are host:path."
+
+  - id: sk-07
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [SEC-03, TOOLS-04]
+    skills: [ssh-keys]
+    stem: Which statements are true on RHEL 10? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "`sshd -T` prints the effective configuration after all includes.", correct: true, why: "Run it as root." }
+      - { id: b, text: "`sshd -t` must print 'OK' when the configuration is valid.", why: "It is silent when valid." }
+      - { id: c, text: "By default root may log in with a key but not with a password.", correct: true, why: "PermitRootLogin prohibit-password." }
+      - { id: d, text: "A reload of sshd terminates all open sessions.", why: "Existing sessions survive; new connections use the new config." }
+    explanation: Validate with -t, inspect with -T, apply with reload.
+
+  - id: sk-08
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-03, SEC-07]
+    skills: [ssh-keys, selinux]
+    stem: sshd must listen on port 2222. You set `Port 2222`, but sshd fails to start with "Permission denied" binding the port. What is missing?
+    options:
+      - { id: a, text: "firewall-cmd --add-port=2222/tcp", why: "The firewall does not stop a local bind; it filters incoming traffic." }
+      - { id: b, text: "semanage port -a -t ssh_port_t -p tcp 2222", correct: true, why: "SELinux only lets sshd bind ports labeled ssh_port_t." }
+      - { id: c, text: "chmod on /etc/ssh/sshd_config", why: "Not a bind problem." }
+      - { id: d, text: "setenforce 0", why: "That disables protection instead of labeling the port." }
+    explanation: A new sshd port needs the config line, an SELinux port label and a firewall rule.

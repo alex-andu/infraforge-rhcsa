@@ -1,0 +1,108 @@
+id: SEL-TRB-01
+title: The portal only works with SELinux off
+version: 1
+mode: troubleshooting
+level: advanced
+minutes: 45
+summary: A web portal on a custom port and directory is unreachable with SELinux enforcing. Find both denials from evidence and fix them with persistent policy changes.
+story: |
+  The intranet portal on servera (port **8088**, content in `/srv/portal`) has never worked since the migration.
+  The developer insists "it works when I run `setenforce 0`" and wants SELinux disabled. You will fix it properly.
+objectives: [SEC-05, SEC-06, SEC-07, SEC-04, RUN-09]
+skills: [selinux, systemd, logs]
+commands: [systemctl, journalctl, ausearch, sealert, semanage, restorecon, ls, curl, ss]
+prerequisites: [SEL-01]
+learning:
+  - Prove that SELinux causes a failure from AVC records instead of guessing
+  - Label a non-standard port for a service with semanage port
+  - Fix content that kept the wrong label after a move
+  - Keep SELinux enforcing while solving the problem
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Portal web server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Employee workstation }
+setup:
+  - node: servera
+    component: httpd-site
+    with: { docroot: /srv/portal, port: 8088, content: InfraForge intranet portal, label: false, start: false }
+faults:
+  - { node: servera, component: httpd-content-moved, with: { docroot: /srv/portal, content: InfraForge intranet portal } }
+  - { node: servera, component: selinux-port-missing, with: { port: 8088 } }
+tasks:
+  - id: service-up
+    title: The portal service starts
+    description: '`httpd` on servera must run and listen on port 8088, now and after a reboot, with SELinux **enforcing**.'
+    skills: [systemd, selinux]
+    hints:
+      - Start with the service itself - `systemctl status httpd` and its journal. What exactly failed?
+      - '"Permission denied" while binding a port, for a root process, is almost never Unix permissions.'
+      - SELinux only lets httpd bind ports labeled with an http port type. Compare `semanage port -l | grep http_port_t` with the port in the configuration.
+      - "`semanage port -a -t http_port_t -p tcp 8088`, then `systemctl restart httpd`."
+    checks:
+      - { type: service, node: servera, unit: httpd, active: true, enabled: true }
+      - { type: selinux_port, node: servera, port: 8088, setype: http_port_t }
+      - { type: selinux_mode, node: servera, runtime: enforcing, config: enforcing }
+
+  - id: content-readable
+    title: The portal serves its page
+    description: From **serverb**, `http://servera:8088/` must return the portal page (HTTP 200). The fix must survive a relabel of the file system.
+    skills: [selinux]
+    hints:
+      - Request the page and look at the HTTP status. 403 means httpd found the file but was not allowed to read it.
+      - "`ls -Z /srv/portal` - compare the type with what `matchpathcon /srv/portal/index.html` says it should be."
+      - A file moved with mv keeps its old label. restorecon resets labels to what the policy says, so the policy needs a rule for this directory first.
+      - "`semanage fcontext -a -t httpd_sys_content_t '/srv/portal(/.*)?'` and `restorecon -Rv /srv/portal`."
+    checks:
+      - { type: http, url: "http://servera:8088/", from: serverb, status: 200, body_regex: intranet portal }
+      - { type: selinux_default_type, node: servera, path: /srv/portal/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, node: servera, path: /srv/portal, setype: httpd_sys_content_t, recursive: true }
+diagnosis:
+  symptom: Clients get no answer on http://servera:8088/. With `setenforce 0` on servera, the portal answers - so SELinux is involved, but setenforce 0 is a diagnostic, not a fix.
+  causes:
+    - httpd is not running (it failed to start)
+    - httpd is not allowed to bind port 8088 (port not labeled for web servers)
+    - The firewall blocks port 8088
+    - Files in the document root carry a type httpd may not read
+    - Unix permissions on the document root
+  inspect:
+    - { run: "systemctl status httpd; journalctl -u httpd -b --no-pager | tail", look_for: "`Permission denied: AH00072: make_sock: could not bind to address [::]:8088`" }
+    - { run: "ausearch -m AVC -ts boot | grep -E 'name_bind|httpd'", look_for: "`denied { name_bind } ... src=8088 ... tcontext=system_u:object_r:unreserved_port_t`" }
+    - { run: "semanage port -l | grep -w http_port_t", look_for: 8088 is missing from the list }
+    - { run: "curl -I http://localhost:8088/; ls -Z /srv/portal", look_for: "`403 Forbidden` and the type `admin_home_t` on index.html" }
+    - { run: "matchpathcon /srv/portal/index.html", look_for: "`var_t`: there is no rule giving this directory a web content type" }
+  evidence: |
+    Two AVC denials, both for `httpd_t`: `name_bind` on port 8088 (`unreserved_port_t`) and `read`/`getattr`
+    on `/srv/portal/index.html` (`admin_home_t`). The firewall already allows 8088/tcp (`firewall-cmd --list-ports`)
+    and the Unix permissions are 644/755.
+  root_cause: |
+    Two independent SELinux labeling problems. Port 8088 is not labeled `http_port_t`, so httpd cannot bind it and
+    fails to start. The page was created in /root and moved into /srv/portal; mv preserves the `admin_home_t` label,
+    and there is no file-context rule for /srv/portal, so even restorecon would only produce `var_t`.
+  fix: |
+    ```bash
+    semanage port -a -t http_port_t -p tcp 8088
+    semanage fcontext -a -t httpd_sys_content_t '/srv/portal(/.*)?'
+    restorecon -Rv /srv/portal
+    systemctl enable --now httpd
+    systemctl restart httpd
+    ```
+  verify: |
+    `getenforce` → Enforcing; `curl http://servera:8088/` from serverb → portal page; `ausearch -m AVC -ts recent`
+    → no new denials. Run **Check with reboot** to confirm the labels and the service persist.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  systemctl status httpd                   # failed: could not bind to address 0.0.0.0:8088
+  ausearch -m AVC -ts boot                 # name_bind denied on port 8088
+  semanage port -a -t http_port_t -p tcp 8088
+  systemctl enable --now httpd
+  curl -I http://localhost:8088/           # 403
+  ls -Z /srv/portal/index.html             # admin_home_t
+  semanage fcontext -a -t httpd_sys_content_t '/srv/portal(/.*)?'
+  restorecon -Rv /srv/portal
+  curl http://localhost:8088/              # 200
+  ```
+  `sealert -a /var/log/audit/audit.log` (package setroubleshoot-server) explains each denial in plain language and
+  suggests these exact commands. Never fix this with `setenforce 0` or `SELINUX=disabled`: that removes the
+  protection for every service on the system.
+tags: [selinux, troubleshooting, httpd, ports]

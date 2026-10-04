@@ -63,8 +63,8 @@ export class ConsoleSession {
         }
         onData(s);
       });
-      ws.on('error', (e) => (authed ? onClose(`Console connection error: ${e.message}`) : reject(e)));
-      ws.on('close', () => { if (this.ping) clearInterval(this.ping); if (authed) onClose('Serial console closed.'); });
+      ws.on('error', (e) => (authed ? onClose(`Eroare de conexiune la consolă: ${e.message}`) : reject(e)));
+      ws.on('close', () => { if (this.ping) clearInterval(this.ping); if (authed) onClose('Consola serială s-a închis.'); });
     });
   }
 

@@ -1,0 +1,80 @@
+id: SSH-01
+title: Key-based SSH and secure file transfer
+version: 1
+mode: independent
+level: intermediate
+minutes: 35
+summary: Set up key-based login between two servers, switch the server to keys-only authentication despite a provisioning drop-in, and copy a file securely.
+story: |
+  The `deploy` account runs automated releases from servera to serverb. Today it logs in with a password.
+  Security wants key-based logins only on serverb. The password of `deploy` on both machines is
+  `Lab-Password-2026`.
+objectives: [SEC-03, TOOLS-04, RUN-10]
+skills: [ssh-keys, remote-access]
+commands: [ssh-keygen, ssh-copy-id, ssh, scp, sshd]
+prerequisites: [USR-01]
+learning:
+  - Generate a key pair for a specific user and install the public key on another host
+  - Understand sshd drop-in precedence (the first value read wins)
+  - Validate sshd configuration before reloading
+  - Transfer files securely with scp or sftp
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Release server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - { node: servera, component: local-users, with: { users: deploy } }
+  - { node: serverb, component: local-users, with: { users: deploy } }
+  - { node: serverb, component: sshd-password-auth }
+  - node: serverb
+    component: file-content
+    with: { path: /srv/reports/daily.txt, content: "Daily report generated on serverb", owner: deploy, group: deploy, mode: "0640" }
+tasks:
+  - id: key-login
+    title: Key-based login for deploy
+    description: The user **deploy on servera** can log in to **deploy@serverb** with an SSH key and no password prompt.
+    skills: [ssh-keys]
+    checks:
+      - { type: ssh_key_login, node: servera, from_user: deploy, to_host: serverb, to_user: deploy }
+
+  - id: keys-only
+    title: Keys only on serverb
+    description: |
+      On **serverb**, sshd must refuse password authentication for every user. sshd must keep running, and
+      deploy's key login from servera must keep working.
+    skills: [ssh-keys]
+    checks:
+      - { type: sshd_option, node: serverb, option: PasswordAuthentication, value: "no" }
+      - { type: service, node: serverb, unit: sshd, active: true, enabled: true }
+      - { type: ssh_key_login, id: key-login-after, node: servera, from_user: deploy, to_host: serverb, to_user: deploy }
+
+  - id: copy-report
+    title: Fetch the daily report
+    description: Copy `/srv/reports/daily.txt` from serverb to **`/home/deploy/daily.txt` on servera** over SSH. The copy must be owned by `deploy`.
+    skills: [remote-access]
+    checks:
+      - { type: file_contains, node: servera, path: /home/deploy/daily.txt, pattern: Daily report generated on serverb, fixed: true }
+      - { type: owner, node: servera, path: /home/deploy/daily.txt, user: deploy }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  On servera, as deploy:
+  ```bash
+  su - deploy
+  ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+  ssh-copy-id deploy@serverb          # password: Lab-Password-2026
+  ssh deploy@serverb hostname         # no password prompt
+  scp deploy@serverb:/srv/reports/daily.txt ~/daily.txt
+  exit
+  ```
+  On serverb, as root:
+  ```bash
+  sshd -T | grep -i passwordauthentication     # yes
+  grep -ri passwordauthentication /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+  sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config.d/00-provisioning.conf
+  sshd -t && systemctl reload sshd
+  sshd -T | grep -i passwordauthentication     # no
+  ```
+  Setting `PasswordAuthentication no` in `/etc/ssh/sshd_config` alone does not work here: the drop-ins in
+  `/etc/ssh/sshd_config.d/` are included at the top of the main file and sshd keeps the **first** value it reads.
+  Install the key **before** disabling passwords, or ssh-copy-id cannot log in.
+tags: [ssh, keys, scp, sshd]

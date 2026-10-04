@@ -1,0 +1,118 @@
+lesson: selinux-fundamentals
+questions:
+  - id: sf-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [SEC-04]
+    skills: [selinux]
+    stem: SELinux must be enforcing now **and** after reboot. It is currently permissive in both places. What is needed?
+    options:
+      - { id: a, text: "`setenforce 1` only", why: "Runtime only; the next boot reads /etc/selinux/config." }
+      - { id: b, text: "`SELINUX=enforcing` in /etc/selinux/config only", why: "Takes effect at boot; not now." }
+      - { id: c, text: "Both `setenforce 1` and `SELINUX=enforcing` in /etc/selinux/config", correct: true, why: "Runtime and boot are separate." }
+      - { id: d, text: "`touch /.autorelabel` and reboot", why: "A relabel is only needed coming from disabled." }
+    explanation: setenforce changes the running mode; /etc/selinux/config sets the boot mode.
+
+  - id: sf-02
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [SEC-05, SEC-06]
+    skills: [selinux]
+    stem: An administrator moves `index.html` from /root to /var/www/html with `mv`. httpd returns 403. Why?
+    options:
+      - { id: a, text: "mv changes the file mode to 600.", why: "mv keeps the mode; the issue is the label." }
+      - { id: b, text: "mv keeps the file's original admin_home_t label, which httpd_t may not read.", correct: true, why: "Moved files keep their context; copied files get the directory's." }
+      - { id: c, text: "The firewall blocks the file.", why: "Firewalls do not act on files." }
+      - { id: d, text: "httpd must be restarted after every new file.", why: "Not required." }
+    explanation: Fix with `restorecon -v /var/www/html/index.html` - /var/www already has a rule.
+
+  - id: sf-03
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [SEC-06]
+    skills: [selinux]
+    stem: Add a persistent rule so that `/data/web` and everything below it get the type `httpd_sys_content_t` (applying it is a separate step).
+    answers: ['semanage fcontext -a -t httpd_sys_content_t [''"]?/data/web\(/\.\*\)\?[''"]?', 'semanage fcontext --add --type httpd_sys_content_t [''"]?/data/web\(/\.\*\)\?[''"]?']
+    example: semanage fcontext -a -t httpd_sys_content_t '/data/web(/.*)?'
+    explanation: The `(/.*)?` regular expression covers the directory and its contents. Apply with `restorecon -Rv /data/web`.
+
+  - id: sf-04
+    type: single
+    kind: output
+    level: foundation
+    objectives: [SEC-05]
+    skills: [selinux]
+    context: |
+      ```console
+      $ ps -eZ | grep sshd | head -1
+      system_u:system_r:sshd_t:s0-s0:c0.c1023   912 ?    00:00:00 sshd
+      ```
+    stem: What is the SELinux domain of sshd?
+    options:
+      - { id: a, text: "system_u", why: "That is the SELinux user." }
+      - { id: b, text: "system_r", why: "That is the role." }
+      - { id: c, text: "sshd_t", correct: true, why: "The type field of a process context is its domain." }
+      - { id: d, text: "s0-s0:c0.c1023", why: "That is the MLS/MCS level." }
+    explanation: Contexts are user:role:type:level; targeted policy works with the type.
+
+  - id: sf-05
+    type: command
+    kind: command
+    level: foundation
+    objectives: [SEC-08]
+    skills: [selinux]
+    stem: Persistently allow httpd to serve users' home directories by turning on the boolean `httpd_enable_homedirs`.
+    answers: ['setsebool -P httpd_enable_homedirs (on|1|true)', 'setsebool -P httpd_enable_homedirs=(on|1|true)', 'semanage boolean -m --on httpd_enable_homedirs', 'semanage boolean -m -1 httpd_enable_homedirs']
+    example: setsebool -P httpd_enable_homedirs on
+    explanation: "`-P` stores the value so it survives reboots."
+
+  - id: sf-06
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [SEC-06, SEC-05]
+    skills: [selinux]
+    stem: Which statements are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "restorecon sets labels according to the file-context rules.", correct: true, why: "That is its job." }
+      - { id: b, text: "A label set with chcon survives a full relabel.", why: "A relabel applies the rules and overwrites it." }
+      - { id: c, text: "If Unix permissions deny an access, no AVC denial is logged.", correct: true, why: "SELinux is consulted only after DAC allows." }
+      - { id: d, text: "Root processes are exempt from SELinux.", why: "SELinux applies to root too." }
+    explanation: Persistent labels come from rules; DAC is checked before SELinux.
+
+  - id: sf-07
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SEC-08]
+    skills: [selinux]
+    context: |
+      ```console
+      # semanage boolean -l | grep httpd_use_nfs
+      httpd_use_nfs                  (on   ,  off)  Allow httpd to use nfs
+      ```
+    stem: What happens to this boolean at the next reboot?
+    options:
+      - { id: a, text: "It stays on.", why: "The second value (boot default) is off." }
+      - { id: b, text: "It goes back to off, because it was set without -P.", correct: true, why: "(current, default) = (on, off)." }
+      - { id: c, text: "It is removed.", why: "Booleans are part of the policy." }
+      - { id: d, text: "SELinux switches to permissive.", why: "Booleans do not change the mode." }
+    explanation: Run `setsebool -P httpd_use_nfs on` to make it persistent.
+
+  - id: sf-08
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [SEC-04]
+    skills: [selinux]
+    stem: A colleague proposes `SELINUX=disabled` because "an application does not work". What is the right response?
+    options:
+      - { id: a, text: "Agree; RHEL works fine without SELinux.", why: "It removes protection for every service." }
+      - { id: b, text: "Use permissive briefly to confirm SELinux is involved, find the denial, and fix the label, port or boolean.", correct: true, why: "Diagnose, then fix the actual cause with SELinux enforcing." }
+      - { id: c, text: "Remove the policy package.", why: "Even worse." }
+      - { id: d, text: "Run the application as root.", why: "Root is still confined by SELinux, and this widens the attack surface." }
+    explanation: Disabling SELinux is never a fix. Permissive is a temporary diagnostic at most.

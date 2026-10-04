@@ -1,0 +1,298 @@
+id: MOCK-01
+title: Practice exam 1
+version: 1
+minutes: 150
+summary: A full practical exam on two RHEL 10 machines covering users, permissions, services, SELinux, firewall, storage, LVM, NFS, autofs, scheduling, logs and scripting. No hints; graded on the final state after a reboot.
+instructions: |
+  You work on **servera** ({{servera.fqdn}}). **serverb** ({{serverb.fqdn}}) is a managed NFS server you have no
+  terminal on; it is also used to test your web server from the outside.
+
+  - Every result must survive a reboot. Grading reboots servera and checks the state again.
+  - SELinux must stay **enforcing** and firewalld must stay running. Tasks solved by disabling either score zero.
+  - Do not change the network configuration of the first network interface; the platform needs it to grade you.
+  - Spare disks on servera: **{{servera.disk1}}**, **{{servera.disk2}}** and **{{servera.disk3}}**. Do not touch the system disk.
+  - Unless a task says otherwise, the password for every new user is `Exam-Pass-2026`.
+  - Tasks are independent unless they say otherwise. There are no hints and no partial answers before grading.
+  - Reboot at least once before you finish, and check that everything comes back.
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Exam machine }
+    - { name: serverb, template: rhel10-rhcsa-base, role: NFS server and web client, terminal: false }
+setup:
+  - { node: serverb, component: nfs-export, with: { dir: /exports/shared, message: Shared data served by serverb } }
+  - { node: serverb, component: nfs-export, with: { dir: /exports/teams, subdirs: dev ops qa, message: Team directories on serverb } }
+  - node: servera
+    component: httpd-site
+    with: { docroot: /srv/web, port: 82, content: InfraForge exam web site, label: false, firewall: false, start: false }
+  - { node: servera, component: default-target, with: { target: graphical.target } }
+faults:
+  - { node: servera, component: httpd-content-moved, with: { docroot: /srv/web, content: InfraForge exam web site } }
+  - { node: servera, component: selinux-port-missing, with: { port: 82 } }
+tasks:
+  - id: hostname
+    title: Host name
+    points: 10
+    objectives: [NET-02]
+    skills: [name-resolution]
+    description: Set the persistent host name of servera to **`exam-a.{{lab.domain}}`**.
+    checks:
+      - { type: hostname, name: "exam-a.{{lab.domain}}" }
+
+  - id: target
+    title: Default target
+    points: 10
+    objectives: [DEPLOY-03]
+    skills: [boot]
+    description: servera must boot into the **text-mode multi-user target** by default.
+    checks:
+      - { type: default_target, target: multi-user.target }
+
+  - id: users
+    title: Users and groups
+    points: 20
+    objectives: [USERS-01, USERS-02, USERS-03]
+    skills: [users, groups]
+    description: |
+      - A group **`sysops`** with GID **4100**.
+      - Users **`natasha`** and **`harry`**, both with `sysops` as a **supplementary** group.
+      - A user **`sarah`** who has no interactive shell and is **not** a member of `sysops`.
+      - All three users have the password `Exam-Pass-2026`.
+    checks:
+      - { type: group_exists, group: sysops, gid: 4100 }
+      - { type: group_member, user: natasha, group: sysops }
+      - { type: group_member, user: harry, group: sysops }
+      - { type: user_exists, user: sarah, shell: /sbin/nologin }
+      - { type: group_member, user: sarah, group: sysops, member: false }
+      - { type: password_matches, user: natasha, password: Exam-Pass-2026 }
+      - { type: password_matches, user: harry, password: Exam-Pass-2026 }
+      - { type: password_matches, user: sarah, password: Exam-Pass-2026 }
+
+  - id: sudo
+    title: Administrative rights
+    points: 10
+    objectives: [USERS-04]
+    skills: [sudo]
+    description: Members of **`sysops`** can run **any command** as root with sudo **without a password**. No other user gets new sudo rights.
+    checks:
+      - { type: sudo_privilege, user: natasha, all: true, nopasswd: true }
+      - { type: sudo_privilege, user: harry, all: true, nopasswd: true }
+      - { type: sudo_privilege, user: sarah, allowed: false }
+      - { type: sudoers_valid }
+
+  - id: shared-dir
+    title: Collaborative directory
+    points: 10
+    objectives: [TOOLS-10, USERS-03]
+    skills: [permissions]
+    description: |
+      Create **`/common/sysops`**, group-owned by `sysops`. Members of `sysops` can read, write and enter it, other
+      users have no access at all, and new files created in it automatically belong to the group `sysops`.
+    checks:
+      - { type: owner, path: /common/sysops, group: sysops }
+      - { type: mode, path: /common/sysops, mode: "2770" }
+
+  - id: web
+    title: Web server
+    points: 20
+    objectives: [SEC-01, SEC-06, SEC-07, NET-03]
+    skills: [selinux, firewalld, systemd]
+    description: |
+      servera already has an Apache configuration that serves `/srv/web` on **TCP port 82**, but the site does not
+      work. Make **`http://{{servera.fqdn}}:82/`** return the existing page to clients on other machines (serverb),
+      now and after a reboot. Do not move or replace the content and keep SELinux enforcing.
+    checks:
+      - { type: service, unit: httpd, active: true, enabled: true }
+      - { type: selinux_port, port: 82, setype: http_port_t }
+      - { type: selinux_default_type, path: /srv/web/index.html, setype: httpd_sys_content_t }
+      - { type: firewall_port, port: 82 }
+      - { type: http, url: "http://{{servera.fqdn}}:82/", from: serverb, body_regex: InfraForge exam web site }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: cron
+    title: Scheduled job
+    points: 10
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    description: User **`natasha`** runs `logger "EX200 in progress"` **every day at 14:23**.
+    checks:
+      - { type: cron, user: natasha, pattern: '^\s*23\s+14\s+\*\s+\*\s+\*\s+.*logger.*EX200 in progress' }
+
+  - id: lvm
+    title: Logical volume for the database
+    points: 25
+    objectives: [STOR-02, STOR-03, STOR-04, STOR-05]
+    skills: [lvm, filesystems, fstab]
+    description: |
+      On **{{servera.disk1}}**, create a volume group **`vgexam`** with a physical extent size of **16 MiB**. In it,
+      create the logical volume **`lvdb`** of exactly **40 extents**, format it with **XFS** and mount it
+      persistently on **`/db`**.
+    checks:
+      - { type: vg, vg: vgexam, pe_size_mib: 16 }
+      - { type: lv, vg: vgexam, lv: lvdb, extents: 40 }
+      - { type: mount, mountpoint: /db, fstype: xfs, source: /dev/vgexam/lvdb }
+      - { type: fstab, mountpoint: /db, fstype: xfs }
+      - { type: fstab_valid }
+
+  - id: swap
+    title: Additional swap
+    points: 15
+    objectives: [STOR-06]
+    skills: [swap, partitions]
+    description: |
+      Add **512 MiB** of swap space as the **first partition** of **{{servera.disk2}}**, active now and at every boot.
+      The existing swap must stay in use.
+    checks:
+      - { type: partition, disk: "{{servera.disk2}}", number: 1, min_mib: 480, max_mib: 560, parttype: swap }
+      - { type: swap, device: "{{servera.disk2}}1", min_mib: 480, active: true, in_fstab: true }
+      - { type: fstab_valid }
+
+  - id: nfs
+    title: Shared data
+    points: 15
+    objectives: [FS-02, STOR-05]
+    skills: [nfs, fstab]
+    description: Mount the NFS export **`serverb:/exports/shared`** on **`/mnt/shared`**, persistently.
+    checks:
+      - { type: mount, mountpoint: /mnt/shared, fstype: nfs4 }
+      - { type: file_contains, path: /mnt/shared/README, pattern: Shared data served by serverb, fixed: true, label: The shared export is mounted }
+      - { type: fstab, mountpoint: /mnt/shared }
+
+  - id: autofs
+    title: Team directories
+    points: 20
+    objectives: [FS-03]
+    skills: [autofs]
+    description: |
+      Accessing **`/teams/<name>`** on servera must automatically mount **`serverb:/exports/teams/<name>`** read-write
+      for **any** team name. Do not use /etc/fstab for these mounts.
+    checks:
+      - { type: autofs_mount, path: /teams/dev, fstype: nfs }
+      - { type: autofs_mount, path: /teams/qa, fstype: nfs }
+      - { type: file_contains, path: /teams/ops/WELCOME, pattern: Remote home of ops, fixed: true, label: /teams/ops shows the ops directory }
+      - { type: service, unit: autofs, active: true, enabled: true }
+      - { type: command, run: "! awk '$1 !~ /^#/' /etc/fstab | grep -q '/teams'", label: /teams is not configured in /etc/fstab }
+
+  - id: tuned
+    title: Tuning profile
+    points: 10
+    objectives: [RUN-06]
+    skills: [tuning]
+    description: Apply the tuning profile **`throughput-performance`** and keep it after a reboot.
+    checks:
+      - { type: tuned_profile, profile: throughput-performance }
+      - { type: service, unit: tuned, active: true, enabled: true }
+
+  - id: journal
+    title: Persistent journal
+    points: 10
+    objectives: [RUN-08]
+    skills: [logs]
+    description: The system journal must be kept across reboots.
+    checks:
+      - { type: journal_persistent }
+
+  - id: chrony
+    title: Time source
+    points: 10
+    objectives: [DEPLOY-04]
+    skills: [time]
+    description: servera synchronises its clock with **`{{serverb.fqdn}}`** as a time source, at every boot.
+    checks:
+      - { type: chrony_source, server: "{{serverb.fqdn}}" }
+      - { type: service, unit: chronyd, active: true, enabled: true }
+
+  - id: grep
+    title: Find lines
+    points: 10
+    objectives: [TOOLS-02, TOOLS-03]
+    skills: [grep-regex, redirection]
+    description: Save every line of `/etc/services` that contains the string **`nfs`** to **`/root/nfs-lines.txt`**, in their original order and nothing else.
+    checks:
+      - { type: output_file, path: /root/nfs-lines.txt, reference: "grep nfs /etc/services", sort: false }
+
+  - id: archive
+    title: Configuration backup
+    points: 10
+    objectives: [TOOLS-06]
+    skills: [archives]
+    description: Create a **bzip2**-compressed tar archive **`/root/etc-backup.tar.bz2`** of the directory `/etc`.
+    checks:
+      - { type: archive, path: /root/etc-backup.tar.bz2, compression: bzip2, contains: [etc/hosts, etc/fstab] }
+
+  - id: script
+    title: User lookup script
+    points: 15
+    objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03]
+    skills: [shell-scripting]
+    description: |
+      Write an executable script **`/usr/local/bin/uidof`**:
+
+      - Called with one argument, a user name, it prints only that user's **UID** and exits with status 0.
+      - If the user does not exist it prints `no such user` and exits with status **1**.
+      - Called without arguments it prints `usage: uidof USER` and exits with status **2**.
+    checks:
+      - type: script
+        path: /usr/local/bin/uidof
+        runs:
+          - { args: [root], stdout_equals: "0", expect_exit: 0 }
+          - { args: [natasha], stdout_regex: '^\d+$', expect_exit: 0 }
+          - { args: [no-such-user-x], stdout_regex: '^no such user$', expect_exit: 1 }
+          - { args: [], stdout_regex: '^usage: uidof USER$', expect_exit: 2 }
+pass_score: 70
+solution: |
+  One possible solution. Many tasks have other correct solutions; grading checks the final state, not commands.
+
+  ```bash
+  hostnamectl set-hostname exam-a.{{lab.domain}}
+  systemctl set-default multi-user.target
+
+  groupadd -g 4100 sysops
+  useradd -G sysops natasha; useradd -G sysops harry; useradd -s /sbin/nologin sarah
+  for u in natasha harry sarah; do echo 'Exam-Pass-2026' | passwd --stdin "$u"; done
+  echo '%sysops ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/sysops; visudo -c
+
+  mkdir -p /common/sysops; chgrp sysops /common/sysops; chmod 2770 /common/sysops
+
+  semanage port -a -t http_port_t -p tcp 82
+  restorecon -Rv /srv/web
+  firewall-cmd --permanent --add-port=82/tcp; firewall-cmd --reload
+  systemctl enable --now httpd
+
+  crontab -u natasha -e      # 23 14 * * * logger "EX200 in progress"
+
+  parted -s {{servera.disk1}} mklabel gpt mkpart lvm 1MiB 100% set 1 lvm on
+  pvcreate {{servera.disk1}}1; vgcreate -s 16M vgexam {{servera.disk1}}1
+  lvcreate -n lvdb -l 40 vgexam; mkfs.xfs /dev/vgexam/lvdb; mkdir /db
+  echo '/dev/vgexam/lvdb /db xfs defaults 0 0' >> /etc/fstab
+
+  parted -s {{servera.disk2}} mklabel gpt mkpart swap linux-swap 1MiB 513MiB
+  mkswap {{servera.disk2}}1
+  echo "UUID=$(blkid -s UUID -o value {{servera.disk2}}1) none swap defaults 0 0" >> /etc/fstab
+
+  mkdir -p /mnt/shared
+  echo 'serverb:/exports/shared /mnt/shared nfs defaults 0 0' >> /etc/fstab
+  findmnt --verify; systemctl daemon-reload; mount -a; swapon -a
+
+  dnf install -y autofs      # if not installed
+  echo '/teams /etc/auto.teams' > /etc/auto.master.d/teams.autofs
+  echo '* -rw,sync serverb:/exports/teams/&' > /etc/auto.teams
+  systemctl enable --now autofs
+
+  tuned-adm profile throughput-performance
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\n' > /etc/systemd/journald.conf.d/persistent.conf
+  systemctl restart systemd-journald
+  echo 'server {{serverb.fqdn}} iburst' > /etc/chrony.d/exam.conf; systemctl enable chronyd; systemctl restart chronyd
+
+  grep nfs /etc/services > /root/nfs-lines.txt
+  tar -cjf /root/etc-backup.tar.bz2 /etc
+
+  cat > /usr/local/bin/uidof <<'EOF'
+  #!/bin/bash
+  if [ $# -ne 1 ]; then echo "usage: uidof USER"; exit 2; fi
+  if ! id -u "$1" >/dev/null 2>&1; then echo "no such user"; exit 1; fi
+  id -u "$1"
+  EOF
+  chmod 755 /usr/local/bin/uidof
+  systemctl reboot
+  ```

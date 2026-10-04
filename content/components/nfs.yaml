@@ -1,0 +1,38 @@
+components:
+  - id: nfs-export
+    kind: setup
+    title: NFS server export
+    description: >
+      Turns the node into an NFS server exporting a directory (NFSv4, plus mountd and rpc-bind so showmount works),
+      with a README and optional per-user subdirectories that each contain a WELCOME file.
+    params:
+      dir: { type: path, description: Directory to export }
+      clients: { type: string, default: "*", description: Client specification in /etc/exports syntax }
+      message: { type: string, default: Served by the InfraForge lab NFS server }
+      subdirs: { type: string, default: "", description: Space-separated subdirectory names (for autofs home maps) }
+      options: { type: string, default: "rw,sync,no_subtree_check" }
+    script: |
+      rpm -q nfs-utils >/dev/null || { echo "nfs-utils is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      dir={{dir}}; clients={{clients}}; opts={{options}}
+      [[ $clients =~ ^[A-Za-z0-9.*/:_-]+$ ]] || { echo "invalid clients spec" >&2; exit 1; }
+      [[ $opts =~ ^[a-z0-9_=,]+$ ]] || { echo "invalid export options" >&2; exit 1; }
+      mkdir -p "$dir"
+      printf '%s\n' {{message}} > "$dir/README"
+      read -r -a subs <<< {{subdirs}}
+      for s in "${subs[@]}"; do
+        [[ $s =~ ^[a-z0-9_-]+$ ]] || { echo "invalid subdirectory name $s" >&2; exit 1; }
+        mkdir -p "$dir/$s"
+        printf 'Remote home of %s, served by %s\n' "$s" "$(hostname -s)" > "$dir/$s/WELCOME"
+        chmod 755 "$dir/$s"
+      done
+      chmod 755 "$dir"
+      mkdir -p /etc/exports.d
+      echo "$dir $clients($opts)" > "/etc/exports.d/infraforge-$(basename "$dir").exports"
+      systemctl enable -q --now nfs-server
+      exportfs -ra
+      if systemctl is-active -q firewalld; then
+        firewall-cmd -q --permanent --add-service=nfs --add-service=mountd --add-service=rpc-bind
+        firewall-cmd -q --reload
+      fi
+    verify: |
+      exportfs -v | grep -q -- "^"{{dir}}

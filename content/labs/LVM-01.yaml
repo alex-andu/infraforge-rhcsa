@@ -1,0 +1,123 @@
+id: LVM-01
+title: Build LVM storage from two disks
+version: 1
+mode: guided
+level: intermediate
+minutes: 45
+summary: Create physical volumes, a volume group with a custom extent size, and logical volumes sized in extents and in MiB, with persistent mounts.
+story: |
+  The application team wants flexible storage on servera built from two new disks, **{{servera.disk1}}** and
+  **{{servera.disk2}}**, so it can grow later without downtime.
+objectives: [STOR-02, STOR-03, STOR-04, STOR-05, FS-01]
+skills: [lvm, filesystems, fstab]
+commands: [pvcreate, vgcreate, lvcreate, pvs, vgs, lvs, vgdisplay, mkfs, blkid, findmnt]
+learning:
+  - Initialize physical volumes and group them into a volume group
+  - Set the physical extent size at creation time
+  - Size logical volumes in extents (-l) and in units (-L)
+  - Mount logical volumes persistently and verify
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Application server }
+tasks:
+  - id: pvs
+    title: Physical volumes
+    description: Initialize **{{servera.disk1}}** and **{{servera.disk2}}** (whole disks) as LVM physical volumes.
+    skills: [lvm]
+    steps:
+      - title: Create the PVs
+        explain: '`pvcreate` writes an LVM label and metadata area to each device. It refuses devices with a file system or partition table unless you wipe them first.'
+        command: pvcreate {{servera.disk1}} {{servera.disk2}}
+        expected: |
+          Physical volume "/dev/sdb" successfully created.
+          Physical volume "/dev/sdc" successfully created.
+      - title: Verify
+        command: pvs
+        expected: |
+          PV         VG   Fmt  Attr PSize  PFree
+          /dev/sda2  rhel lvm2 a--  19.00g    0
+          /dev/sdb        lvm2 ---   5.00g 5.00g
+          /dev/sdc        lvm2 ---   5.00g 5.00g
+        why: On the exam, partitions of type "Linux LVM" are just as valid as whole disks; read the task wording.
+    checks:
+      - { type: pv, device: "{{servera.disk1}}" }
+      - { type: pv, device: "{{servera.disk2}}" }
+
+  - id: vg
+    title: Volume group with 8 MiB extents
+    description: Create the volume group **`vgdata`** from both physical volumes with a physical extent size of **8 MiB**.
+    skills: [lvm]
+    steps:
+      - title: Create the VG
+        explain: |
+          `-s` sets the physical extent (PE) size, the unit LVM allocates in. The default is 4 MiB. It is chosen
+          at creation; changing it later is not a practical option.
+        command: vgcreate -s 8M vgdata {{servera.disk1}} {{servera.disk2}}
+        expected: Volume group "vgdata" successfully created
+      - title: Verify the extent size
+        command: vgdisplay vgdata | grep -E 'PE Size|Total PE|Free  PE'
+        expected: |
+          PE Size               8.00 MiB
+          Total PE              1278
+          Free  PE / Size       1278 / <9.99 GiB
+    checks:
+      - { type: vg, vg: vgdata, pvs: ["{{servera.disk1}}", "{{servera.disk2}}"], pe_size_mib: 8 }
+
+  - id: lvs
+    title: Two logical volumes, mounted persistently
+    description: |
+      - **`lvapps`**: exactly **120 extents**, XFS, mounted at `/apps`
+      - **`lvlogs`**: **512 MiB**, ext4, mounted at `/logs`
+
+      Both mounted now and at every boot.
+    skills: [lvm, filesystems, fstab]
+    steps:
+      - title: Create the logical volumes
+        explain: '`-l` takes a number of extents (here 120 × 8 MiB = 960 MiB). `-L` takes a size with a unit.'
+        command: |
+          lvcreate -n lvapps -l 120 vgdata
+          lvcreate -n lvlogs -L 512M vgdata
+      - title: Create the file systems
+        command: |
+          mkfs.xfs /dev/vgdata/lvapps
+          mkfs.ext4 /dev/vgdata/lvlogs
+      - title: Mount persistently
+        explain: |
+          LV paths (`/dev/vgdata/lvapps` or `/dev/mapper/vgdata-lvapps`) are stable names, so they are acceptable in
+          fstab; UUIDs work too.
+        command: |
+          mkdir -p /apps /logs
+          echo '/dev/vgdata/lvapps /apps xfs defaults 0 0' >> /etc/fstab
+          echo '/dev/vgdata/lvlogs /logs ext4 defaults 0 0' >> /etc/fstab
+          findmnt --verify && systemctl daemon-reload && mount -a
+      - title: Verify
+        command: lvs vgdata; df -hT /apps /logs
+        expected: |
+          LV     VG     Attr       LSize   Pool Origin Data%
+          lvapps vgdata -wi-ao---- 960.00m
+          lvlogs vgdata -wi-ao---- 512.00m
+    checks:
+      - { type: lv, vg: vgdata, lv: lvapps, extents: 120 }
+      - { type: lv, vg: vgdata, lv: lvlogs, size_mib: 512 }
+      - { type: filesystem, device: /dev/vgdata/lvapps, fstype: xfs }
+      - { type: filesystem, device: /dev/vgdata/lvlogs, fstype: ext4 }
+      - { type: mount, mountpoint: /apps, fstype: xfs, source: /dev/vgdata/lvapps }
+      - { type: mount, mountpoint: /logs, fstype: ext4, source: /dev/vgdata/lvlogs }
+      - { type: fstab, mountpoint: /apps, fstype: xfs }
+      - { type: fstab, mountpoint: /logs, fstype: ext4 }
+      - { type: fstab_valid }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  pvcreate {{servera.disk1}} {{servera.disk2}}
+  vgcreate -s 8M vgdata {{servera.disk1}} {{servera.disk2}}
+  lvcreate -n lvapps -l 120 vgdata
+  lvcreate -n lvlogs -L 512M vgdata
+  mkfs.xfs /dev/vgdata/lvapps
+  mkfs.ext4 /dev/vgdata/lvlogs
+  mkdir -p /apps /logs
+  echo '/dev/vgdata/lvapps /apps xfs defaults 0 0' >> /etc/fstab
+  echo '/dev/vgdata/lvlogs /logs ext4 defaults 0 0' >> /etc/fstab
+  findmnt --verify && systemctl daemon-reload && mount -a
+  ```
+tags: [lvm, pvcreate, vgcreate, lvcreate]

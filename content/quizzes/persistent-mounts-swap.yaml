@@ -1,0 +1,98 @@
+lesson: persistent-mounts-swap
+questions:
+  - id: pms-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [STOR-05]
+    skills: [fstab]
+    stem: Why should /etc/fstab refer to file systems by UUID or label rather than /dev/sdb1?
+    options:
+      - { id: a, text: "Device names can change between boots; UUIDs and labels stay with the file system.", correct: true, why: "Names follow discovery order." }
+      - { id: b, text: "fstab does not accept device names.", why: "It does - they are just fragile." }
+      - { id: c, text: "UUIDs mount faster.", why: "Speed is not the reason." }
+      - { id: d, text: "Labels are required for XFS.", why: "Labels are optional." }
+    explanation: Adding a disk or changing a controller can shift device names; UUIDs and labels identify the file system itself.
+
+  - id: pms-02
+    type: command
+    kind: command
+    level: foundation
+    objectives: [STOR-05]
+    skills: [fstab]
+    stem: Check /etc/fstab for errors without mounting anything or rebooting.
+    answers: ['findmnt --verify', 'findmnt --verify --verbose', 'findmnt -x', 'findmnt --verify -v', 'findmnt -x --verbose']
+    example: findmnt --verify
+    explanation: It checks sources, targets and types for every entry.
+
+  - id: pms-03
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [STOR-05]
+    skills: [fstab]
+    context: |
+      ```text
+      UUID=5d1c7e0a-3f4b-4c2d-9e8f-1a2b3c4d5e6f /data xfs defaults 0 0
+      ```
+    stem: The entry is correct and /data exists. What should you run after adding it, before relying on it?
+    options:
+      - { id: a, text: "`reboot`", why: "Too risky as a first test." }
+      - { id: b, text: "`systemctl daemon-reload` then `mount -a`", correct: true, why: "Regenerate mount units and mount it now." }
+      - { id: c, text: "`mount /data` only", why: "Works, but systemd keeps using its old units until daemon-reload." }
+      - { id: d, text: "`swapon -a`", why: "For swap entries." }
+    explanation: daemon-reload makes systemd read the new fstab; mount -a proves the entry works.
+
+  - id: pms-04
+    type: order
+    kind: order
+    level: foundation
+    objectives: [STOR-06]
+    skills: [swap]
+    stem: Order the steps to add a persistent swap partition on free space of /dev/sdc.
+    items:
+      - "parted -s /dev/sdc mkpart swap linux-swap 1025MiB 1537MiB"
+      - "mkswap /dev/sdc2"
+      - "Add 'UUID=... none swap defaults 0 0' to /etc/fstab"
+      - "swapon -a"
+      - "swapon --show"
+    explanation: Space, signature, persistence, activation through fstab, verification.
+
+  - id: pms-05
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [STOR-05]
+    skills: [fstab]
+    stem: After a reboot, the server stops at "Give root password for maintenance". The last change was a new fstab line. What happened?
+    options:
+      - { id: a, text: "A local file system in fstab failed to mount, so systemd entered emergency mode.", correct: true, why: "Required local mounts failing stop the boot." }
+      - { id: b, text: "The root password expired.", why: "Unrelated to the boot target." }
+      - { id: c, text: "SELinux relabeled the system.", why: "A relabel shows a different message and reboots by itself." }
+      - { id: d, text: "The network is down.", why: "Network failures do not stop the boot at this prompt." }
+    explanation: Log in, `mount -o remount,rw /`, fix fstab, `systemctl daemon-reload`, `mount -a`, then continue the boot.
+
+  - id: pms-06
+    type: command
+    kind: command
+    level: foundation
+    objectives: [STOR-05]
+    skills: [fstab]
+    stem: Write the fstab line that mounts the XFS file system labeled `backups` on `/backups` with default options (dump 0, fsck 0).
+    answers: ['LABEL=backups /backups xfs defaults 0 0']
+    explanation: Fields - source, mount point, type, options, dump, fsck order.
+
+  - id: pms-07
+    type: multi
+    kind: concept
+    level: intermediate
+    objectives: [STOR-06]
+    skills: [swap]
+    stem: Which statements about swap are true? Select **two**.
+    select: 2
+    options:
+      - { id: a, text: "mkswap writes a signature with a UUID that fstab can use.", correct: true, why: "blkid shows TYPE=swap and the UUID." }
+      - { id: b, text: "The mount point field of a swap line is the directory /swap.", why: "It is `none` (or `swap`)." }
+      - { id: c, text: "`swapon -a` activates all swap entries in fstab.", correct: true, why: "And thereby tests them." }
+      - { id: d, text: "Swap must be on a partition; logical volumes cannot be used.", why: "LVs are common swap devices - RHEL's own swap is an LV." }
+    explanation: Swap on a partition, LV or file all follow mkswap → fstab → swapon -a.

@@ -1,0 +1,311 @@
+# Command reference: networking, SSH and file transfer.
+commands:
+  - id: nmcli
+    name: nmcli
+    group: Networking
+    skills: [networkmanager, ip-addressing, name-resolution]
+    objectives: [NET-01, NET-02, NET-03]
+    purpose: Configure NetworkManager - devices, connection profiles (stored as keyfiles in `/etc/NetworkManager/system-connections/`), addresses, gateways, DNS and autoconnect.
+    syntax: nmcli [-t] [-f FIELDS] OBJECT COMMAND [ARGS]
+    options:
+      - { flag: "device status", meaning: "Each interface, its state and the profile using it." }
+      - { flag: "connection show [NAME]", meaning: "All profiles, or every property of one." }
+      - { flag: "connection add type ethernet ifname DEV con-name NAME ...", meaning: "Create a profile bound to an interface." }
+      - { flag: "connection modify NAME PROP VALUE", meaning: "Change properties; `+PROP` appends to a list, `-PROP` removes." }
+      - { flag: "connection up / down NAME", meaning: "Activate (apply changes) / deactivate a profile." }
+      - { flag: "ipv4.method manual|auto|disabled", meaning: "Static, DHCP or off (ipv6 has the same plus `ignore`)." }
+      - { flag: "ipv4.addresses / ipv4.gateway / ipv4.dns / ipv4.dns-search", meaning: "Static settings (`ipv6.*` likewise)." }
+      - { flag: "connection.autoconnect yes", meaning: "Bring the profile up at boot (default yes for new profiles)." }
+    examples:
+      - run: nmcli connection add type ethernet ifname eth1 con-name lab-static ipv4.method manual ipv4.addresses 10.20.0.61/24
+        explain: Static IPv4 without a gateway on the second interface.
+        output: Connection 'lab-static' (5f3a8c1e-...) successfully added.
+      - run: nmcli connection modify lab-static ipv6.method manual ipv6.addresses fd00:1f::10/64
+        explain: Add static IPv6 to the same profile.
+      - run: nmcli connection up lab-static
+        explain: Re-activation applies modified properties.
+        output: "Connection successfully activated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/4)"
+      - run: nmcli -f ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns connection show lab-static
+        explain: Read back only the properties you care about.
+    verify: "`nmcli connection show NAME` for the stored config, `ip -br addr` for the live kernel state. A reboot proves autoconnect."
+    mistakes:
+      - "Modifying a profile and not running `nmcli connection up`: the change is stored but not applied."
+      - "Setting `ipv4.addresses` without `ipv4.method manual` on a DHCP profile (nmcli warns or keeps DHCP)."
+      - "Changing the interface that carries your SSH session: you lose the connection. In labs, NIC 1 is the platform's management link."
+      - "Two profiles for one interface with autoconnect: either may win at boot. Delete or disable the one you do not use."
+    related: [ip, hostnamectl, ping, getent]
+    exam: One `nmcli connection add` (or `modify`) with all properties, then `up`, then verify with `ip`. On RHEL 10, ifcfg files and network-scripts are gone.
+    drills:
+      - id: add-static
+        prompt: Create a profile `static1` for interface `eth1` with the static IPv4 address `192.168.50.10/24` and gateway `192.168.50.1`.
+        answers: ['(?=.*\bifname eth1\b)(?=.*\bcon-name static1\b)(?=.*\bipv4\.addresses 192\.168\.50\.10/24\b)(?=.*\bipv4\.gateway 192\.168\.50\.1\b)(?=.*\bipv4\.method (manual|static)\b)nmcli (c|con|connection) (a|add) .*type ethernet.*', '(?=.*\bifname eth1\b)(?=.*\bcon-name static1\b)(?=.*\bip4 192\.168\.50\.10/24\b)(?=.*\bgw4 192\.168\.50\.1\b)nmcli (c|con|connection) (a|add) .*type ethernet.*']
+        example: nmcli connection add type ethernet ifname eth1 con-name static1 ipv4.method manual ipv4.addresses 192.168.50.10/24 ipv4.gateway 192.168.50.1
+        explain: The order of the properties does not matter; method manual + addresses + gateway in one add.
+      - id: dns
+        prompt: Set the DNS server of the existing profile `static1` to `192.168.50.53`.
+        answers: ['nmcli (c|con|connection) (m|mod|modify) static1 ipv4\.dns 192\.168\.50\.53']
+        example: nmcli connection modify static1 ipv4.dns 192.168.50.53
+        explain: Then `nmcli connection up static1` to apply it (NetworkManager writes /etc/resolv.conf).
+      - id: apply
+        prompt: Apply the modified profile `static1` now.
+        answers: ['nmcli (c|con|connection) up static1', 'nmcli (c|con|connection) up id static1']
+        example: nmcli connection up static1
+        explain: Re-activating a profile applies its stored properties.
+
+  - id: ip
+    name: ip
+    group: Networking
+    skills: [ip-addressing]
+    objectives: [NET-01]
+    purpose: Show (and temporarily change) the kernel's network state - links, addresses, routes and neighbours.
+    syntax: ip [-br] [-4|-6] address|link|route [show [DEV]]
+    options:
+      - { flag: "-br addr", meaning: "Brief one-line-per-interface summary." }
+      - { flag: "address show DEV", meaning: "Addresses of one interface." }
+      - { flag: "route / -6 route", meaning: "IPv4 / IPv6 routing table." }
+      - { flag: "link", meaning: "Interfaces, state and MAC addresses." }
+    examples:
+      - run: ip -br address
+        explain: The fastest overview of every interface and its addresses.
+        output: |
+          lo               UNKNOWN        127.0.0.1/8 ::1/128
+          eth0             UP             10.20.0.21/24 fe80::be24:11ff:fe0a:1b2c/64
+          eth1             UP             10.20.0.61/24 fd00:1f::10/64 fe80::be24:11ff:fe5d:7e1f/64
+      - run: ip route
+        explain: "`default via` is the gateway."
+        output: |
+          default via 10.20.0.1 dev eth0 proto static metric 100
+          10.20.0.0/24 dev eth0 proto kernel scope link src 10.20.0.21 metric 100
+    verify: Itself a verification tool.
+    mistakes:
+      - "Configuring addresses with `ip addr add`: it is not persistent and NetworkManager may remove it. Use nmcli."
+    related: [nmcli, ping]
+    exam: Use ip only to verify; make every change with nmcli.
+    drills:
+      - id: brief
+        prompt: Show a brief, one-line-per-interface list of all IP addresses.
+        answers: ['ip -br a', 'ip -br addr', 'ip -br address', 'ip -brief a', 'ip -brief addr', 'ip -brief address', 'ip -br a show', 'ip -br addr show', 'ip -br address show']
+        example: ip -br addr
+        explain: "`-br` (brief) prints one line per interface."
+      - id: routes
+        prompt: Show the IPv6 routing table.
+        answers: ['ip -6 r', 'ip -6 route', 'ip -6 route show', 'ip -6 r show']
+        example: ip -6 route
+        explain: "`-6` selects the IPv6 family."
+
+  - id: ping
+    name: ping
+    group: Networking
+    skills: [ip-addressing]
+    objectives: [NET-01]
+    purpose: Test reachability with ICMP echo requests (IPv4 and IPv6).
+    syntax: ping [-c COUNT] [-6] HOST
+    options:
+      - { flag: "-c N", meaning: "Stop after N packets." }
+      - { flag: "-6", meaning: "Force IPv6 (`ping6` is an alias)." }
+      - { flag: "-I DEV", meaning: "Send from a specific interface or address." }
+    examples:
+      - run: ping -c 2 10.20.0.61
+        explain: Two packets, then a summary.
+        output: |
+          64 bytes from 10.20.0.61: icmp_seq=1 ttl=64 time=0.412 ms
+          2 packets transmitted, 2 received, 0% packet loss, time 1002ms
+    verify: Itself a verification tool.
+    mistakes:
+      - "Concluding a host is down because ping fails: a firewall may drop ICMP. Try the service port too (`curl`, `ssh`)."
+    related: [ip, getent, curl]
+    exam: Always use `-c` so ping ends by itself.
+    drills:
+      - id: count
+        prompt: Send exactly three echo requests to `serverb`.
+        answers: ['ping -c ?3 serverb', 'ping serverb -c ?3']
+        example: ping -c 3 serverb
+        explain: "`-c` sets the count."
+
+  - id: curl
+    name: curl
+    group: Networking
+    skills: [firewalld, selinux]
+    objectives: [RUN-09]
+    purpose: Make HTTP(S) requests from the command line - the quickest way to test a web service end to end.
+    syntax: curl [-s] [-I] [-o FILE] URL
+    options:
+      - { flag: "-I", meaning: "Headers only (HEAD request) - shows the status code." }
+      - { flag: "-s / -S", meaning: "Silent / still show errors." }
+      - { flag: "-o FILE / -O", meaning: "Save to a file." }
+      - { flag: "-k", meaning: "Accept self-signed certificates (testing only)." }
+    examples:
+      - run: curl -s http://localhost/
+        explain: Fetch the page body.
+      - run: curl -I http://servera:8088/
+        explain: A `403 Forbidden` from httpd usually means a permission or SELinux context problem on the content.
+        output: |
+          HTTP/1.1 403 Forbidden
+          Server: Apache/2.4.63 (Red Hat Enterprise Linux)
+    verify: Itself a verification tool. Test from another host as well, to include the firewall.
+    mistakes:
+      - "Testing only from localhost: the firewall does not filter loopback traffic, so a remote client may still be blocked."
+    related: [ss, firewall-cmd]
+    exam: Test web tasks from the server *and* from another machine.
+    drills:
+      - id: head
+        prompt: Show only the HTTP response headers of `http://servera/`.
+        answers: ['curl -I http://servera/?', 'curl --head http://servera/?', 'curl -sI http://servera/?', 'curl -Is http://servera/?']
+        example: curl -I http://servera/
+        explain: "`-I` sends a HEAD request and prints the headers."
+
+  - id: ssh
+    name: ssh
+    group: SSH
+    skills: [remote-access, ssh-keys]
+    objectives: [TOOLS-04, SEC-03]
+    purpose: Log in to or run commands on a remote system over an encrypted connection.
+    syntax: ssh [-i KEY] [-p PORT] [-o OPTION=VALUE] [USER@]HOST [COMMAND]
+    options:
+      - { flag: "-i FILE", meaning: "Use a specific private key." }
+      - { flag: "-p PORT", meaning: "Non-default port." }
+      - { flag: "-o PreferredAuthentications=publickey", meaning: "Fail instead of falling back to a password prompt - proves key login works." }
+      - { flag: "-v", meaning: "Verbose: shows which keys are offered and why authentication fails." }
+    examples:
+      - run: ssh deploy@serverb hostname
+        explain: Runs one command remotely and returns.
+        output: serverb
+      - run: ssh -o PreferredAuthentications=publickey deploy@serverb true && echo key-login-ok
+        explain: Succeeds only if the key works.
+    verify: "Key login: no password prompt; `ssh -v` shows `Authenticated ... using \"publickey\"`."
+    mistakes:
+      - "Answering yes to an unexpected host key warning: the host may have been reinstalled - or impersonated."
+    related: [ssh-keygen, ssh-copy-id, scp, sshd]
+    exam: Test key-based login as the user named in the task, from the host named in the task.
+    drills:
+      - id: remote-cmd
+        prompt: Run the command `uptime` on `serverb` as the user `deploy`, without opening an interactive shell.
+        answers: ['ssh deploy@serverb uptime', 'ssh -l deploy serverb uptime', 'ssh deploy@serverb ''uptime''', 'ssh deploy@serverb "uptime"']
+        example: ssh deploy@serverb uptime
+        explain: Anything after the host is executed remotely.
+
+  - id: ssh-keygen
+    name: ssh-keygen
+    group: SSH
+    skills: [ssh-keys]
+    objectives: [SEC-03]
+    purpose: Generate SSH key pairs (private key + `.pub` public key) and manage known hosts.
+    syntax: ssh-keygen [-t TYPE] [-N PASSPHRASE] [-f FILE] [-C COMMENT]
+    options:
+      - { flag: "-t ed25519|rsa|ecdsa", meaning: "Key type. ed25519 is short and strong; RSA keys need -b 3072 or more." }
+      - { flag: "-N ''", meaning: "Empty passphrase (non-interactive, for automation)." }
+      - { flag: "-f FILE", meaning: "Output file (default `~/.ssh/id_<type>`)." }
+      - { flag: "-R HOST", meaning: "Remove a host's entry from known_hosts." }
+    examples:
+      - run: ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+        explain: Creates `~/.ssh/id_ed25519` (private, mode 600) and `~/.ssh/id_ed25519.pub`.
+        output: |
+          Generating public/private ed25519 key pair.
+          Your identification has been saved in /home/deploy/.ssh/id_ed25519
+          Your public key has been saved in /home/deploy/.ssh/id_ed25519.pub
+    verify: "`ls -l ~/.ssh/` - the private key must be readable only by its owner."
+    mistakes:
+      - "Generating the key as root when the task is about another user: the key lands in /root/.ssh. Switch user first (`su - deploy`)."
+    related: [ssh-copy-id, ssh]
+    exam: Generate as the right user, then copy the public key with ssh-copy-id.
+    drills:
+      - id: ed25519
+        prompt: Generate an ed25519 key pair with an empty passphrase in the default location.
+        answers: ['ssh-keygen -t ed25519 -N ''''( -f ~/\.ssh/id_ed25519)?', 'ssh-keygen -t ed25519 -N ""( -f ~/\.ssh/id_ed25519)?', 'ssh-keygen -N '''' -t ed25519( -f ~/\.ssh/id_ed25519)?', 'ssh-keygen -N "" -t ed25519( -f ~/\.ssh/id_ed25519)?', 'ssh-keygen -t ed25519']
+        example: ssh-keygen -t ed25519 -N ''
+        explain: "`-N ''` sets an empty passphrase; plain `ssh-keygen -t ed25519` asks interactively."
+
+  - id: ssh-copy-id
+    name: ssh-copy-id
+    group: SSH
+    skills: [ssh-keys]
+    objectives: [SEC-03]
+    purpose: Append your public key to `~/.ssh/authorized_keys` on a remote account, creating the directory and fixing its permissions.
+    syntax: ssh-copy-id [-i PUBKEY] [USER@]HOST
+    options:
+      - { flag: "-i FILE", meaning: "Which public key to install (default: your newest key)." }
+    examples:
+      - run: ssh-copy-id deploy@serverb
+        explain: Authenticates once with the password, then installs the key.
+        output: |
+          Number of key(s) added: 1
+          Now try logging into the machine, with:   "ssh 'deploy@serverb'"
+    verify: "`ssh deploy@serverb true` without a password prompt."
+    mistakes:
+      - "Disabling password authentication first: ssh-copy-id then has no way to log in."
+      - "Copying the key manually with wrong permissions: sshd ignores authorized_keys if `~/.ssh` is writable by others (StrictModes)."
+    related: [ssh-keygen, ssh]
+    exam: Order matters - generate, copy, test, and only then switch the server to keys only.
+    drills:
+      - id: copy
+        prompt: Install your public key for the user `deploy` on `serverb`.
+        answers: ['ssh-copy-id deploy@serverb', 'ssh-copy-id -i ~/\.ssh/id_\w+\.pub deploy@serverb', 'ssh-copy-id -l deploy serverb']
+        example: ssh-copy-id deploy@serverb
+        explain: It appends the key to ~deploy/.ssh/authorized_keys on serverb.
+
+  - id: scp
+    name: scp / sftp
+    group: SSH
+    skills: [remote-access]
+    objectives: [RUN-10]
+    purpose: Copy files between systems over SSH. On RHEL 10, scp uses the SFTP protocol underneath; `sftp` gives an interactive session.
+    syntax: scp [-r] [-p] SOURCE... DEST   (remote paths are USER@HOST:PATH)
+    options:
+      - { flag: "-r", meaning: "Copy directories recursively." }
+      - { flag: "-p", meaning: "Preserve times and modes." }
+      - { flag: "-P PORT", meaning: "Non-default port (capital P, unlike ssh)." }
+    examples:
+      - run: scp deploy@serverb:/srv/reports/daily.txt ~/daily.txt
+        explain: Pull a file from a remote host to the local one.
+      - run: scp -r /etc/httpd root@serverb:/root/httpd-backup
+        explain: Push a directory.
+      - run: rsync -av /srv/site/ serverb:/srv/site/
+        explain: rsync over SSH copies only differences - useful for repeated syncs.
+    verify: "`ls -l` on the destination; check ownership when root copied into a user's home."
+    mistakes:
+      - "Copying as root into another user's home leaves the file owned by root. Copy as that user or `chown` afterwards."
+      - "Forgetting the colon: `scp file serverb` creates a local file named serverb."
+    related: [ssh]
+    exam: Run scp as the user who should own the result whenever possible.
+    drills:
+      - id: pull
+        prompt: Copy `/etc/hosts` from `serverb` (as root) to `/tmp/hosts.b` on the local machine.
+        answers: ['scp root@serverb:/etc/hosts /tmp/hosts\.b', 'scp serverb:/etc/hosts /tmp/hosts\.b', 'scp -p root@serverb:/etc/hosts /tmp/hosts\.b']
+        example: scp root@serverb:/etc/hosts /tmp/hosts.b
+        explain: Remote source first, local destination second.
+
+  - id: sshd
+    name: sshd
+    group: SSH
+    skills: [ssh-keys]
+    objectives: [SEC-03, TOOLS-04]
+    purpose: The OpenSSH server. Run it directly to test (`-t`) or print (`-T`) the effective configuration before reloading the service.
+    syntax: sshd -t | sshd -T
+    options:
+      - { flag: "-t", meaning: "Test the configuration syntax; prints nothing when it is valid." }
+      - { flag: "-T", meaning: "Print the effective configuration after all includes, lowercase keywords." }
+      - { flag: "/etc/ssh/sshd_config.d/*.conf", meaning: "Drop-ins, included at the top of sshd_config in lexical order. For most keywords the first value read wins." }
+    examples:
+      - run: sshd -T | grep -i -E 'passwordauthentication|permitrootlogin'
+        explain: What sshd will really use, whatever file set it.
+        output: |
+          permitrootlogin prohibit-password
+          passwordauthentication no
+      - run: sshd -t && systemctl reload sshd
+        explain: Only reload when the test passes - a broken config can stop sshd from accepting new connections.
+    verify: "`sshd -T` shows the value; a password login attempt is refused (`ssh -o PubkeyAuthentication=no user@host`)."
+    mistakes:
+      - "Changing /etc/ssh/sshd_config while a drop-in sets the same keyword earlier: the drop-in wins."
+      - "Restarting sshd with a syntax error. Always `sshd -t` first."
+    related: [ssh, systemctl, semanage]
+    exam: "Find where a setting comes from with `grep -ri KEYWORD /etc/ssh/sshd_config /etc/ssh/sshd_config.d/`, prove it with `sshd -T`."
+    drills:
+      - id: test
+        prompt: Check the sshd configuration for syntax errors.
+        answers: ['sshd -t', '/usr/sbin/sshd -t']
+        explain: Silent output means the configuration is valid.
+      - id: effective
+        prompt: Print sshd's effective value of `PasswordAuthentication`.
+        answers: ['sshd -T \| grep -i passwordauthentication', 'sshd -T \| grep -i ''passwordauthentication''', 'sshd -T \| grep passwordauthentication', 'sshd -T \| grep -i PasswordAuthentication', 'sshd -T \| grep -i "passwordauthentication"']
+        example: sshd -T | grep -i passwordauthentication
+        explain: "`-T` prints the merged configuration with lowercase keywords."

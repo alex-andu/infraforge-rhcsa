@@ -1,0 +1,413 @@
+# Glossary. Lessons link terms with [[id]] or [[id|label]]; the UI shows the definition on hover.
+terms:
+  # ---- shell & files
+  - id: login-shell
+    term: Login shell
+    definition: A shell started by logging in (console, SSH, `su -`). It reads `/etc/profile`, `~/.bash_profile` (which normally sources `~/.bashrc`), so it gets the user's full environment, PATH and umask. `su` without `-` starts a non-login shell that keeps your environment.
+    see: [umask]
+  - id: inode
+    term: Inode
+    definition: The on-disk record of a file - type, owner, group, permission bits, timestamps, size and where the data lives. A file name is only a directory entry pointing to an inode, which is why one inode can have several names (hard links).
+    see: [hard-link, symbolic-link]
+  - id: hard-link
+    term: Hard link
+    definition: An additional directory entry for an existing inode. All names are equal; the data is freed when the last name is removed. Hard links cannot cross file systems or point to directories.
+    see: [inode, symbolic-link]
+  - id: symbolic-link
+    term: Symbolic link
+    expansion: symlink, soft link
+    definition: A small file whose content is a path to another file. It can cross file systems and point to directories, and it breaks (dangles) when the target is removed.
+    see: [hard-link]
+
+  # ---- identity
+  - id: uid
+    term: UID
+    expansion: User ID
+    definition: The number that identifies a user to the kernel. File ownership is stored as this number, not the name. On RHEL, UIDs from 1000 (`UID_MIN` in /etc/login.defs) are regular users; 0 is root; lower numbers are system accounts.
+    see: [gid, system-account]
+  - id: gid
+    term: GID
+    expansion: Group ID
+    definition: The number that identifies a group. Each user has one primary GID (stored in /etc/passwd) and any number of supplementary groups (listed in /etc/group).
+    see: [primary-group, supplementary-group]
+  - id: primary-group
+    term: Primary group
+    definition: The group stored in a user's passwd entry. New files the user creates belong to this group (unless the directory has setgid). Changed with `usermod -g`.
+    see: [supplementary-group, user-private-group, setgid]
+  - id: supplementary-group
+    term: Supplementary group
+    expansion: secondary group
+    definition: An additional group a user belongs to, listed in /etc/group. Grants the group's permissions. Added with `usermod -aG` or `gpasswd -a`; takes effect at the user's next login.
+    see: [primary-group]
+  - id: user-private-group
+    term: User private group
+    expansion: UPG
+    definition: The RHEL convention of creating a group with the same name (and usually number) as each new user and making it the user's primary group, so personal files are not shared with other users by default.
+    see: [primary-group]
+  - id: gecos
+    term: GECOS field
+    definition: The fifth field of a passwd entry, a free-text comment usually holding the user's full name. Set with `useradd -c` or `usermod -c`.
+  - id: system-account
+    term: System account
+    definition: An account for a service rather than a person, normally with a UID below 1000, no password aging and often a `nologin` shell. Created with `useradd -r`.
+    see: [nologin-shell, uid]
+  - id: nologin-shell
+    term: nologin shell
+    definition: "`/sbin/nologin` as a login shell: it prints \"This account is currently not available\" and exits, so console, SSH and `su` logins fail while the account can still own files and run services."
+  - id: shadow-file
+    term: /etc/shadow
+    definition: The file holding password hashes and aging data, readable only by root. Fields include the hash, last change date, minimum and maximum age, warning period, inactivity period and account expiry. A hash starting with `!` means the password is locked.
+    see: [password-aging]
+  - id: password-aging
+    term: Password aging
+    definition: Rules that force password changes - maximum age, minimum age, warning period, inactivity - stored per user in /etc/shadow and changed with `chage`. Defaults for new accounts come from /etc/login.defs.
+    see: [shadow-file, login-defs]
+  - id: login-defs
+    term: /etc/login.defs
+    definition: Defaults applied when accounts are created - UID/GID ranges, password aging (`PASS_MAX_DAYS`, `PASS_MIN_DAYS`, `PASS_WARN_AGE`), `UMASK`, `CREATE_HOME`, `HOME_MODE`. Existing accounts are not changed when you edit it.
+    see: [password-aging, umask]
+  - id: sudoers
+    term: sudoers
+    definition: The sudo policy - `/etc/sudoers` plus drop-in files in `/etc/sudoers.d/`. A rule reads `WHO WHERE=(AS_WHOM) WHAT`, for example `%operators ALL=(ALL) ALL`. Always edit with `visudo` or validate with `visudo -c`.
+    see: [wheel-group]
+  - id: wheel-group
+    term: wheel group
+    definition: The administrators group. RHEL's /etc/sudoers contains `%wheel ALL=(ALL) ALL`, so adding a user to wheel gives full sudo rights.
+    see: [sudoers]
+
+  # ---- permissions
+  - id: permission-bits
+    term: Permission bits
+    expansion: ugo/rwx
+    definition: Three sets of read, write and execute bits for the owner (u), the group (g) and others (o). On files, x means run; on directories, r lists names, w creates/deletes/renames entries, and x lets you enter and reach anything inside.
+    see: [octal-mode, special-bits]
+  - id: octal-mode
+    term: Octal mode
+    definition: Permissions written as digits - r=4, w=2, x=1 summed per class, for example 750 = rwxr-x---. An optional leading digit holds the special bits (4 setuid, 2 setgid, 1 sticky).
+    see: [permission-bits, special-bits]
+  - id: special-bits
+    term: Special permission bits
+    definition: setuid, setgid and sticky - the leading octal digit. They change how programs run (setuid/setgid on files) or how directories behave (setgid inheritance, sticky deletion protection).
+    see: [setuid, setgid, sticky-bit]
+  - id: setuid
+    term: setuid
+    definition: On an executable file, the program runs with the file owner's identity instead of the caller's (passwd uses it to write /etc/shadow). Shown as `s` in the owner execute position. Rarely set by administrators.
+    see: [special-bits]
+  - id: setgid
+    term: setgid
+    definition: On a directory, new files and subdirectories inherit the directory's group instead of the creator's primary group - the basis of shared team directories. Shown as `s` in the group execute position; octal 2xxx.
+    see: [special-bits, primary-group]
+  - id: sticky-bit
+    term: Sticky bit
+    definition: On a directory, users can delete or rename only files they own (root and the directory owner excepted), even though everyone may write to the directory. `/tmp` uses it. Shown as `t`; octal 1xxx.
+    see: [special-bits]
+  - id: umask
+    term: umask
+    definition: The mask of permission bits removed from new files (default 666) and directories (default 777) at creation. 0022 gives 644/755, 0027 gives 640/750. Set per shell, so it is made persistent in shell startup files.
+    see: [login-shell, login-defs]
+  - id: acl
+    term: ACL
+    expansion: Access control list
+    definition: Extra permission entries for specific users or groups beyond owner/group/others, managed with `setfacl` and `getfacl`. A `+` after the mode in `ls -l` means an ACL is present.
+
+  # ---- systemd & boot
+  - id: systemd
+    term: systemd
+    definition: The init system (PID 1) of RHEL. It starts and supervises services, mounts file systems from fstab, manages targets, and collects logs in the journal.
+    see: [unit, target, journal]
+  - id: unit
+    term: Unit
+    definition: Anything systemd manages, described by a unit file - `.service`, `.target`, `.mount`, `.timer`, `.socket` and others. Vendor files live in `/usr/lib/systemd/system`, local overrides in `/etc/systemd/system`.
+    see: [systemd, target]
+  - id: target
+    term: Target
+    definition: A unit that groups other units into a system state, such as `multi-user.target` (text mode, network services) or `graphical.target`. Enabling a service adds it to a target's `.wants` directory.
+    see: [default-target, rescue-target, emergency-target]
+  - id: default-target
+    term: Default target
+    definition: The target systemd boots into, the symlink `/etc/systemd/system/default.target`. Read with `systemctl get-default`, changed with `systemctl set-default`.
+    see: [target]
+  - id: enabled-unit
+    term: Enabled unit
+    definition: A unit that starts automatically at boot because `systemctl enable` linked it into a target. Enabled says nothing about whether it runs right now - that is "active".
+    see: [unit, masked-unit]
+  - id: masked-unit
+    term: Masked unit
+    definition: A unit linked to /dev/null with `systemctl mask`. It cannot be started at all, manually or as a dependency, until unmasked.
+    see: [enabled-unit]
+  - id: rescue-target
+    term: Rescue target
+    definition: A single-user maintenance state - local file systems mounted, no network services, root password required. Reached with `systemd.unit=rescue.target` on the kernel command line or `systemctl isolate rescue.target`.
+    see: [emergency-target]
+  - id: emergency-target
+    term: Emergency mode
+    expansion: emergency.target
+    definition: The most minimal state - root file system mounted read-only, nothing else. systemd falls back to it when a required boot step fails, typically a broken /etc/fstab entry. Requires the root password on the console.
+    see: [fstab, rescue-target]
+  - id: journal
+    term: Journal
+    definition: systemd-journald's indexed log of kernel, service and syslog messages, read with `journalctl`. Stored in `/run/log/journal` (lost at reboot) unless persistent storage in `/var/log/journal` is configured.
+    see: [persistent-journal]
+  - id: persistent-journal
+    term: Persistent journal
+    definition: A journal kept on disk in `/var/log/journal` so earlier boots can be read (`journalctl -b -1`). Configured with `Storage=persistent` in journald.conf or a drop-in in `/etc/systemd/journald.conf.d/`, or by creating the directory when `Storage=auto`.
+    see: [journal]
+  - id: exit-203
+    term: status=203/EXEC
+    definition: systemd's code for "could not execute the program in ExecStart" - the file is missing, not executable, has a bad interpreter line, or SELinux denied execution. The unit's journal names the exact reason.
+    see: [unit]
+  - id: grub
+    term: GRUB 2
+    definition: RHEL's boot loader. Entries follow the Boot Loader Specification (files in `/boot/loader/entries/`) and are changed with `grubby`; menu settings live in `/etc/default/grub` and need `grub2-mkconfig`. Pressing `e` at the menu edits an entry for one boot.
+    see: [kernel-command-line]
+  - id: kernel-command-line
+    term: Kernel command line
+    definition: Arguments passed to the kernel at boot (`/proc/cmdline`), such as `ro`, `rd.break` or `systemd.unit=rescue.target`. Edited for one boot in the GRUB menu, permanently with `grubby --args`.
+    see: [grub, initramfs]
+  - id: initramfs
+    term: initramfs
+    definition: A small file system loaded with the kernel that contains the drivers and tools needed to find and mount the real root file system. `rd.break` stops boot inside it, before the real root is switched to.
+    see: [kernel-command-line]
+
+  # ---- networking
+  - id: networkmanager
+    term: NetworkManager
+    definition: The service that configures networking on RHEL from connection profiles. Managed with `nmcli`, `nmtui` or the web console. RHEL 10 stores profiles only as keyfiles; legacy ifcfg files are not supported.
+    see: [connection-profile, keyfile]
+  - id: connection-profile
+    term: Connection profile
+    definition: A named NetworkManager configuration (addresses, gateway, DNS, autoconnect) that can be applied to a device. A device has many possible profiles but at most one active profile.
+    see: [networkmanager, autoconnect]
+  - id: keyfile
+    term: Keyfile
+    definition: NetworkManager's native profile format, INI-style files in `/etc/NetworkManager/system-connections/NAME.nmconnection`, mode 600, root-owned.
+    see: [connection-profile]
+  - id: autoconnect
+    term: Autoconnect
+    definition: The profile property `connection.autoconnect` - when yes, NetworkManager activates the profile at boot or when the device appears. It is what makes a network configuration persistent.
+    see: [connection-profile]
+  - id: cidr
+    term: CIDR prefix
+    definition: The `/N` after an address giving the number of network bits - `/24` is 255.255.255.0 for IPv4, `/64` is the usual IPv6 subnet size.
+  - id: link-local
+    term: Link-local address
+    definition: An address valid only on one network segment - `fe80::/64` in IPv6 (always present on IPv6-enabled interfaces) or `169.254.0.0/16` in IPv4. Not routed.
+  - id: default-gateway
+    term: Default gateway
+    definition: The router that receives traffic for destinations outside the local networks - the `default via` route. An interface on an isolated network needs no gateway.
+  - id: nsswitch
+    term: nsswitch.conf
+    definition: "`/etc/nsswitch.conf` sets the order of sources for name lookups. The line `hosts: files dns myhostname` means /etc/hosts is consulted before DNS. `getent` follows it; `dig` does not."
+    see: [hosts-file]
+  - id: hosts-file
+    term: /etc/hosts
+    definition: Static name-to-address table checked before DNS. Format - address, canonical name, aliases. Useful for lab names and when no DNS server is available.
+    see: [nsswitch, fqdn]
+  - id: fqdn
+    term: FQDN
+    expansion: Fully qualified domain name
+    definition: The complete host name including the domain, such as `servera.lab.example`. The short name is `servera`.
+
+  # ---- SSH
+  - id: key-pair
+    term: SSH key pair
+    definition: A private key (kept secret, mode 600, in `~/.ssh/`) and its public key (`.pub`). The server stores the public key; the client proves it holds the private key without sending it.
+    see: [authorized-keys]
+  - id: authorized-keys
+    term: authorized_keys
+    definition: "`~/.ssh/authorized_keys` on the server lists the public keys allowed to log in as that user. sshd ignores it if the file or `~/.ssh` is writable by others (StrictModes)."
+    see: [key-pair]
+  - id: known-hosts
+    term: known_hosts
+    definition: "`~/.ssh/known_hosts` on the client stores server host keys seen before. A changed host key triggers a warning, because it can mean a reinstalled server or an impersonation."
+  - id: sshd-dropin
+    term: sshd drop-in
+    definition: A file in `/etc/ssh/sshd_config.d/*.conf`, included at the top of sshd_config in lexical order. For most keywords sshd uses the first value it reads, so an early drop-in overrides the main file.
+    see: [drop-in]
+  - id: drop-in
+    term: Drop-in file
+    definition: A small configuration file placed in a `.d` directory (sudoers.d, sshd_config.d, journald.conf.d, yum.repos.d) instead of editing a vendor file. Safer to add, remove and keep across package updates.
+
+  # ---- firewall
+  - id: firewalld
+    term: firewalld
+    definition: RHEL's firewall service, built on nftables. Traffic is classified into zones; each zone allows a set of services, ports and sources. Managed with `firewall-cmd`.
+    see: [zone, firewalld-service, runtime-config]
+  - id: zone
+    term: Zone
+    definition: A firewalld trust level with its own allowed services and ports. Each interface or source network belongs to one zone; anything unassigned uses the default zone (`public` on RHEL).
+    see: [firewalld]
+  - id: firewalld-service
+    term: firewalld service
+    definition: A named set of ports and protocols (for example `http` = 80/tcp, `nfs` = 2049/tcp) defined in XML files under `/usr/lib/firewalld/services/`. Not the same thing as a systemd service.
+    see: [firewalld]
+  - id: runtime-config
+    term: Runtime vs permanent configuration
+    definition: firewalld keeps two configurations. Runtime is what filters traffic now and is lost on reload or reboot; permanent is saved to disk and loaded at start and on `--reload`. Persistent changes need `--permanent` and a reload.
+    see: [firewalld]
+
+  # ---- SELinux
+  - id: selinux
+    term: SELinux
+    expansion: Security-Enhanced Linux
+    definition: The kernel's mandatory access control layer. Every process and object carries a label, and the policy decides which process types may access which object types - regardless of Unix permissions, even for root.
+    see: [mac, security-context, targeted-policy]
+  - id: mac
+    term: Mandatory access control
+    expansion: MAC
+    definition: Access rules set by a system-wide policy that users and owners cannot override. Contrast with discretionary access control (DAC), the Unix permission bits owners set themselves. Both must allow an access.
+    see: [selinux, dac]
+  - id: dac
+    term: Discretionary access control
+    expansion: DAC
+    definition: Access control decided by the owner of an object - Unix ownership, permission bits and ACLs. Checked before SELinux; a DAC denial produces no AVC message.
+    see: [mac]
+  - id: enforcing-mode
+    term: Enforcing mode
+    definition: SELinux applies its policy and denies forbidden access (logging AVC messages). The RHEL default and the only mode that protects the system.
+    see: [permissive-mode]
+  - id: permissive-mode
+    term: Permissive mode
+    definition: SELinux logs what it would deny but allows everything. A diagnostic tool - if a problem disappears in permissive mode, SELinux is involved - never a fix.
+    see: [enforcing-mode, avc]
+  - id: security-context
+    term: Security context
+    expansion: SELinux label
+    definition: The label `user:role:type:level`, for example `system_u:object_r:httpd_sys_content_t:s0`. Shown with `ls -Z`, `ps -Z` and `id -Z`. The targeted policy decides almost everything by the **type**.
+    see: [selinux-type]
+  - id: selinux-type
+    term: SELinux type
+    definition: The third field of a context, ending in `_t`. On processes it is called a domain (`httpd_t`); on files and ports it classifies the object (`httpd_sys_content_t`, `http_port_t`). Policy rules are written between types.
+    see: [domain, security-context]
+  - id: domain
+    term: Domain
+    definition: The SELinux type of a process, for example `httpd_t` for the web server or `unconfined_t` for an administrator's shell. A confined domain can only touch the types its policy allows.
+    see: [selinux-type]
+  - id: targeted-policy
+    term: Targeted policy
+    definition: RHEL's default SELinux policy - network-facing and system services run confined in their own domains, while users' shells run unconfined.
+    see: [selinux]
+  - id: fcontext-rule
+    term: File-context rule
+    definition: A policy entry mapping a path regular expression to a type, listed with `semanage fcontext -l` and added with `semanage fcontext -a`. restorecon and relabels apply these rules, so they are the persistent source of file labels.
+    see: [relabel]
+  - id: relabel
+    term: Relabel
+    definition: Setting file labels according to the file-context rules - for a path with `restorecon -R`, or for every file system at boot after `touch /.autorelabel`. Labels set by hand with chcon are lost.
+    see: [fcontext-rule]
+  - id: port-label
+    term: Port label
+    definition: The SELinux type of a network port (for example `http_port_t` for 80, 443, 8443). A confined service may only bind ports whose type its policy allows; `semanage port -a` adds ports.
+    see: [selinux-type]
+  - id: selinux-boolean
+    term: SELinux boolean
+    definition: A named on/off switch built into the policy that enables optional behaviour, such as `httpd_can_network_connect_db`. Changed with `setsebool`; `-P` makes it persistent.
+  - id: avc
+    term: AVC denial
+    expansion: Access vector cache
+    definition: 'The audit record SELinux writes when it blocks something - `avc: denied { action } ... scontext=... tcontext=... tclass=...`. Found in `/var/log/audit/audit.log` with `ausearch -m AVC`.'
+    see: [audit-log]
+  - id: audit-log
+    term: Audit log
+    definition: "`/var/log/audit/audit.log`, written by auditd. Holds SELinux AVC denials and other security events; searched with `ausearch` and explained by `sealert`."
+    see: [avc]
+
+  # ---- storage
+  - id: block-device
+    term: Block device
+    definition: A device the kernel reads and writes in blocks - disks (`/dev/sda`, `/dev/vda`, `/dev/nvme0n1`), their partitions and virtual devices such as LVM logical volumes (`/dev/dm-N`).
+  - id: gpt
+    term: GPT
+    expansion: GUID Partition Table
+    definition: The modern partition table format - up to 128 partitions by default, disks larger than 2 TiB, a backup table at the end of the disk, and a name (PARTLABEL) per partition. Required for UEFI boot disks.
+    see: [mbr, partition]
+  - id: mbr
+    term: MBR
+    expansion: Master Boot Record (msdos label)
+    definition: The legacy partition table - four primary partitions (or three plus an extended one holding logical partitions) and a 2 TiB limit.
+    see: [gpt]
+  - id: partition
+    term: Partition
+    definition: A contiguous region of a disk described by the partition table. It can hold a file system, swap or an LVM physical volume.
+    see: [gpt]
+  - id: filesystem-uuid
+    term: File system UUID
+    definition: A unique identifier written into a file system (or swap area) when it is created and shown by `blkid`. It stays the same when device names change, so it is the reliable way to refer to a file system in /etc/fstab.
+    see: [fstab, filesystem-label]
+  - id: filesystem-label
+    term: File system label
+    definition: A human-chosen name stored in the file system (`mkfs.xfs -L`, `mkfs.ext4 -L`, `mkfs.vfat -n`) and usable in fstab as `LABEL=name`. Must be unique on the system to be reliable.
+    see: [filesystem-uuid]
+  - id: xfs
+    term: XFS
+    definition: RHEL's default file system. Scales well, grows online with `xfs_growfs`, and cannot be shrunk.
+    see: [ext4]
+  - id: ext4
+    term: ext4
+    definition: The fourth extended file system. Grows online and can shrink offline with `resize2fs`; labels with `e2label` or `tune2fs -L`.
+    see: [xfs]
+  - id: vfat
+    term: VFAT
+    definition: The FAT32 family of file systems, readable by almost every operating system. No Unix ownership or permissions - they are simulated with mount options (`uid=`, `gid=`, `umask=`).
+  - id: mount-point
+    term: Mount point
+    definition: An existing directory where a file system is attached. Files that were in the directory are hidden while something is mounted on it.
+  - id: fstab
+    term: /etc/fstab
+    definition: "The table of file systems to mount at boot - six fields: device (UUID=, LABEL= or path), mount point, type, options, dump, fsck order. systemd turns each line into a mount unit; a broken local entry stops boot in emergency mode."
+    see: [filesystem-uuid, emergency-target]
+  - id: swap
+    term: Swap
+    definition: Disk space the kernel uses for memory pages that do not fit in RAM. A partition, logical volume or file prepared with `mkswap`, activated with `swapon`, made persistent with a `swap` line in fstab.
+  - id: nfs
+    term: NFS
+    expansion: Network File System
+    definition: A protocol for mounting directories that a server exports. RHEL mounts NFSv4.2 by default when the server supports it; NFSv4 uses only TCP port 2049.
+    see: [export, autofs]
+  - id: export
+    term: NFS export
+    definition: A directory an NFS server shares, configured in `/etc/exports` or `/etc/exports.d/*.exports` with the allowed clients and options (`rw`, `ro`, `sync`, `root_squash`).
+    see: [nfs]
+  - id: autofs
+    term: autofs
+    definition: A service that mounts file systems on demand when a path is accessed and unmounts them after a period of inactivity. Configured with a master map and map files.
+    see: [master-map, indirect-map]
+  - id: master-map
+    term: Master map
+    definition: autofs's top-level configuration, `/etc/auto.master` plus `/etc/auto.master.d/*.autofs`. Each line names a mount-point directory (or `/-` for direct maps) and the map file that describes it.
+    see: [autofs, indirect-map]
+  - id: indirect-map
+    term: Indirect map
+    definition: An autofs map whose keys are subdirectory names under a parent directory from the master map - `alice -rw server:/homes/alice`. With the wildcard key `*` and `&` substitution one line serves every name.
+    see: [master-map, direct-map]
+  - id: direct-map
+    term: Direct map
+    definition: An autofs map (master map entry `/-`) whose keys are absolute paths, each mounted exactly there - for example `/mnt/docs -ro server:/docs`.
+    see: [indirect-map]
+
+  # ---- LVM
+  - id: lvm
+    term: LVM
+    expansion: Logical Volume Manager
+    definition: A layer between disks and file systems. Physical volumes are pooled into volume groups, from which logical volumes of any size are carved, extended, moved and snapshotted without repartitioning.
+    see: [physical-volume, volume-group, logical-volume]
+  - id: physical-volume
+    term: Physical volume
+    expansion: PV
+    definition: A disk or partition initialised for LVM with `pvcreate`. It contributes its space, divided into physical extents, to one volume group.
+    see: [lvm, physical-extent]
+  - id: volume-group
+    term: Volume group
+    expansion: VG
+    definition: A pool of storage made of one or more physical volumes. Its physical extent size is set at creation (`vgcreate -s`) and it grows with `vgextend`.
+    see: [lvm, physical-volume]
+  - id: logical-volume
+    term: Logical volume
+    expansion: LV
+    definition: A block device carved from a volume group, usable like a partition (`/dev/VG/LV`, `/dev/mapper/VG-LV`). Created with `lvcreate`, grown with `lvextend`.
+    see: [lvm, volume-group]
+  - id: physical-extent
+    term: Physical extent
+    expansion: PE
+    definition: The allocation unit of a volume group (4 MiB by default). Logical volume sizes are whole numbers of extents; `lvcreate -l N` allocates N extents.
+    see: [volume-group]

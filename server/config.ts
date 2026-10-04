@@ -103,14 +103,14 @@ export function loadConfig(env = process.env): LoadedConfig {
   const dataDir = path.resolve(config.server.data_dir);
 
   const labProblems: string[] = [];
-  if (!found) labProblems.push(`No configuration file found at ${file}. Copy infraforge.config.example.yaml and fill in your Proxmox and lab network details.`);
-  if (!config.proxmox) labProblems.push('The "proxmox" section is missing from the configuration.');
+  if (!found) labProblems.push(`Nu există fișier de configurare la ${file}. Copiază infraforge.config.example.yaml și completează datele Proxmox și ale rețelei de laborator.`);
+  if (!config.proxmox) labProblems.push('Secțiunea "proxmox" lipsește din configurare.');
   else {
-    if (!secrets.pveTokenSecret) labProblems.push('PVE_TOKEN_SECRET is not set (the secret half of the Proxmox API token).');
-    if (config.proxmox.vmid_max <= config.proxmox.vmid_min) labProblems.push('proxmox.vmid_max must be greater than vmid_min.');
-    if (Object.keys(config.proxmox.templates).length === 0) labProblems.push('proxmox.templates maps no template profile to a VMID.');
-    if (config.proxmox.console.enabled && (!config.proxmox.console.user || !secrets.pveConsolePassword)) labProblems.push('proxmox.console is enabled but console.user or PVE_CONSOLE_PASSWORD is missing.');
+    if (!secrets.pveTokenSecret) labProblems.push('PVE_TOKEN_SECRET nu este setat (partea secretă a tokenului API Proxmox).');
+    if (config.proxmox.vmid_max <= config.proxmox.vmid_min) labProblems.push('proxmox.vmid_max trebuie să fie mai mare decât vmid_min.');
+    if (Object.keys(config.proxmox.templates).length === 0) labProblems.push('proxmox.templates nu asociază niciun profil de șablon unui VMID.');
+    if (config.proxmox.console.enabled && (!config.proxmox.console.user || !secrets.pveConsolePassword)) labProblems.push('proxmox.console este activată, dar lipsește console.user sau PVE_CONSOLE_PASSWORD.');
   }
-  if (Object.keys(config.lab.networks).length === 0) labProblems.push('lab.networks defines no lab network.');
+  if (Object.keys(config.lab.networks).length === 0) labProblems.push('lab.networks nu definește nicio rețea de laborator.');
   return { config, secrets, file: found, dataDir, labProblems };
 }

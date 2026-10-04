@@ -152,22 +152,22 @@ export function examReadiness(content: Content, ev: Evidence, objectives: Map<st
   const recent = graded.filter((a) => ev.now - a.finishedAt < 14 * 86400000);
   const recentScore = recent.length ? (recent.reduce((s, a) => s + a.score, 0) / (recent.length + 1)) : 0;
   const components = [
-    { id: 'theory', label: 'Theory comprehension', weight: 10, score: avg('theory') },
-    { id: 'commands', label: 'Command mastery', weight: 10, score: avg('commands') },
-    { id: 'guided', label: 'Guided & assisted labs', weight: 10, score: avg('guided') },
-    { id: 'independent', label: 'Independent labs', weight: 20, score: avg('independent') },
-    { id: 'troubleshooting', label: 'Troubleshooting', weight: 15, score: avg('troubleshooting') },
-    { id: 'exam', label: 'Mock exam performance', weight: 20, score: avg('exam') },
-    { id: 'persistence', label: 'Persistence verification', weight: 10, score: persistence },
-    { id: 'recent', label: 'Recent performance (14 days)', weight: 5, score: recentScore },
+    { id: 'theory', label: 'Înțelegerea teoriei', weight: 10, score: avg('theory') },
+    { id: 'commands', label: 'Stăpânirea comenzilor', weight: 10, score: avg('commands') },
+    { id: 'guided', label: 'Laboratoare ghidate și asistate', weight: 10, score: avg('guided') },
+    { id: 'independent', label: 'Laboratoare independente', weight: 20, score: avg('independent') },
+    { id: 'troubleshooting', label: 'Depanare', weight: 15, score: avg('troubleshooting') },
+    { id: 'exam', label: 'Rezultate la examenele de probă', weight: 20, score: avg('exam') },
+    { id: 'persistence', label: 'Verificarea persistenței', weight: 10, score: persistence },
+    { id: 'recent', label: 'Rezultate recente (14 zile)', weight: 5, score: recentScore },
   ].map((c) => ({ ...c, score: c.score === null ? null : Math.round(c.score) }));
   let w = 0; let s = 0;
   for (const c of components) if (c.score !== null) { w += c.weight; s += c.weight * c.score; }
   const raw = w ? Math.round(s / w) : 0;
   const exams = graded.filter((a) => a.kind === 'exam');
   let cap: Readiness['cap'] = null;
-  if (!exams.length) cap = { value: 60, reason: 'No mock exam taken yet: readiness is capped at 60% until you have been tested under exam conditions.' };
-  else if (ev.now - Math.max(...exams.map((e) => e.finishedAt)) > 30 * 86400000) cap = { value: 80, reason: 'Your last mock exam is older than 30 days.' };
+  if (!exams.length) cap = { value: 60, reason: 'Niciun examen de probă dat încă: pregătirea este plafonată la 60% până când ești testat în condiții de examen.' };
+  else if (ev.now - Math.max(...exams.map((e) => e.finishedAt)) > 30 * 86400000) cap = { value: 80, reason: 'Ultimul tău examen de probă este mai vechi de 30 de zile.' };
   return { score: cap ? Math.min(raw, cap.value) : raw, raw, cap, components };
 }
 
@@ -184,7 +184,7 @@ export function recommendations(content: Content, ev: Evidence, skills: Map<stri
   const skillTitle = (s: string) => content.skillIndex.get(s)?.title ?? s;
   const labsFor = (skill: string, modes: string[]) => [...content.labs.values()].filter((l) => modes.includes(l.mode) && (l.skills.includes(skill) || l.tasks.some((t) => t.skills.includes(skill))));
 
-  if (active) out.push({ priority: 100, kind: 'resume', ref: active.refId, title: active.kind === 'exam' ? `Return to mock exam ${active.refId}` : `Return to ${labTitle(active.refId)}`, url: active.kind === 'exam' ? `/exam/session/${active.id}` : `/labs/${active.refId}`, reason: 'You have a running environment; finish or destroy it before it expires.' });
+  if (active) out.push({ priority: 100, kind: 'resume', ref: active.refId, title: active.kind === 'exam' ? `Revino la examenul de probă ${active.refId}` : `Revino la ${labTitle(active.refId)}`, url: `/session/${active.id}`, reason: 'Ai un mediu pornit; termină-l sau șterge-l înainte să expire.' });
 
   // Repeated troubleshooting failures in one skill.
   const trbFails = new Map<string, number>();
@@ -192,15 +192,15 @@ export function recommendations(content: Content, ev: Evidence, skills: Map<stri
   for (const [s, n] of trbFails) if (n >= 2) {
     const lesson = firstLesson(s);
     const next = labsFor(s, ['troubleshooting']).find((l) => !passedLabs.has(l.id));
-    if (lesson) out.push({ priority: 90, kind: 'lesson', ref: lesson.meta.id, title: `Review ${lesson.meta.title}`, url: `/learn/${lesson.meta.id}`, reason: `You failed ${n} ${skillTitle(s)} troubleshooting attempts recently. Re-read the diagnosis section before trying again.` });
-    if (next) out.push({ priority: 85, kind: 'lab', ref: next.id, title: `${next.id} — ${next.title}`, url: `/labs/${next.id}`, reason: `Practise ${skillTitle(s)} diagnosis on a fresh fault.` });
+    if (lesson) out.push({ priority: 90, kind: 'lesson', ref: lesson.meta.id, title: `Recitește ${lesson.meta.title}`, url: `/learn/${lesson.meta.id}`, reason: `Ai picat recent ${n} încercări de depanare la ${skillTitle(s)}. Recitește secțiunea de diagnosticare înainte să încerci din nou.` });
+    if (next) out.push({ priority: 85, kind: 'lab', ref: next.id, title: `${next.id} — ${next.title}`, url: `/labs/${next.id}`, reason: `Exersează diagnosticarea la ${skillTitle(s)} pe un defect nou.` });
   }
 
   // Persistence failures.
   const persistFails = recent.filter((a) => a.rebootTested && a.persistenceOk === false);
   if (persistFails.length >= 2) {
-    const l = content.lessons.get('persistent-mounts-fstab') ?? content.lessons.get('exam-strategy');
-    if (l) out.push({ priority: 88, kind: 'lesson', ref: l.meta.id, title: `Review ${l.meta.title}`, url: `/learn/${l.meta.id}`, reason: `${persistFails.length} recent attempts worked before the reboot but not after it. Configuration must survive a reboot on the exam.` });
+    const l = content.lessons.get('persistent-mounts-swap');
+    if (l) out.push({ priority: 88, kind: 'lesson', ref: l.meta.id, title: `Recitește ${l.meta.title}`, url: `/learn/${l.meta.id}`, reason: `${persistFails.length} încercări recente au funcționat înainte de repornire, dar nu și după. La examen, configurația trebuie să supraviețuiască unei reporniri.` });
   }
 
   // Strong theory, weak practice → practice; strong practice, weak theory → read.
@@ -209,29 +209,29 @@ export function recommendations(content: Content, ev: Evidence, skills: Map<stri
     const practice = Math.max(m.dims.guided.score ?? 0, m.dims.independent.score ?? 0);
     if (theory >= 65 && practice < 40 && (m.dims.guided.available || m.dims.independent.available)) {
       const lab = labsFor(s, ['guided', 'assisted', 'independent']).find((l) => !passedLabs.has(l.id));
-      if (lab) out.push({ priority: 70 + (65 - practice) / 10, kind: 'lab', ref: lab.id, title: `${lab.id} — ${lab.title}`, url: `/labs/${lab.id}`, reason: `You understand ${skillTitle(s)} in theory (${theory}%) but have little hands-on evidence (${practice}%). Practice now rather than reading more.` });
+      if (lab) out.push({ priority: 70 + (65 - practice) / 10, kind: 'lab', ref: lab.id, title: `${lab.id} — ${lab.title}`, url: `/labs/${lab.id}`, reason: `Stăpânești ${skillTitle(s)} în teorie (${theory}%), dar ai puțină practică (${practice}%). Exersează acum în loc să mai citești.` });
     }
     if (practice >= 70 && theory < 40 && m.dims.theory.available) {
       const lesson = firstLesson(s);
-      if (lesson) out.push({ priority: 50, kind: 'lesson', ref: lesson.meta.id, title: lesson.meta.title, url: `/learn/${lesson.meta.id}`, reason: `Your ${skillTitle(s)} labs go well, but quiz results are weak (${theory}%). The theory explains the edge cases the exam tests.` });
+      if (lesson) out.push({ priority: 50, kind: 'lesson', ref: lesson.meta.id, title: lesson.meta.title, url: `/learn/${lesson.meta.id}`, reason: `Laboratoarele de ${skillTitle(s)} îți merg bine, dar rezultatele la teste sunt slabe (${theory}%). Teoria explică situațiile-limită pe care le testează examenul.` });
     }
     // Guided passed, independent never tried.
     const guidedDone = labsFor(s, ['guided', 'assisted']).some((l) => passedLabs.has(l.id));
     const indep = labsFor(s, ['independent', 'exam-task']).find((l) => !attemptedLabs.has(l.id));
-    if (guidedDone && indep) out.push({ priority: 65, kind: 'lab', ref: indep.id, title: `${indep.id} — ${indep.title}`, url: `/labs/${indep.id}`, reason: `You completed the guided ${skillTitle(s)} lab. Repeat the skill without instructions.` });
+    if (guidedDone && indep) out.push({ priority: 65, kind: 'lab', ref: indep.id, title: `${indep.id} — ${indep.title}`, url: `/labs/${indep.id}`, reason: `Ai terminat laboratorul ghidat de ${skillTitle(s)}. Repetă competența fără instrucțiuni.` });
   }
 
   // Failed labs worth redoing.
   const lastByLab = new Map<string, AttemptSummary>();
   for (const a of [...ev.attempts].sort((x, y) => x.finishedAt - y.finishedAt)) if (a.kind === 'lab') lastByLab.set(a.refId, a);
-  for (const a of lastByLab.values()) if (!a.passed) out.push({ priority: 60, kind: 'lab', ref: a.refId, title: `Redo ${a.refId} — ${labTitle(a.refId)}`, url: `/labs/${a.refId}`, reason: `Your last attempt scored ${Math.round(a.score)}%.` });
+  for (const a of lastByLab.values()) if (!a.passed) out.push({ priority: 60, kind: 'lab', ref: a.refId, title: `Reia ${a.refId} — ${labTitle(a.refId)}`, url: `/labs/${a.refId}`, reason: `Ultima ta încercare a obținut ${Math.round(a.score)}%.` });
 
   // Next lesson in course order.
   for (const mod of content.curriculum.modules) {
     const next = mod.lessons.find((l) => typeof l === 'string' && !ev.lessonsCompleted.has(l));
     if (typeof next === 'string') {
       const l = content.lessons.get(next)!;
-      out.push({ priority: 40, kind: 'lesson', ref: l.meta.id, title: l.meta.title, url: `/learn/${l.meta.id}`, reason: `Next lesson in Module ${mod.number} — ${mod.title}.` });
+      out.push({ priority: 40, kind: 'lesson', ref: l.meta.id, title: l.meta.title, url: `/learn/${l.meta.id}`, reason: `Următoarea lecție din modulul ${mod.number} — ${mod.title}.` });
       break;
     }
   }
@@ -240,7 +240,7 @@ export function recommendations(content: Content, ev: Evidence, skills: Map<stri
   const exams = ev.attempts.filter((a) => a.kind === 'exam');
   const lastExam = exams.length ? Math.max(...exams.map((e) => e.finishedAt)) : 0;
   const firstExam = [...content.exams.values()][0];
-  if (firstExam && readiness.raw >= 45 && ev.now - lastExam > 14 * 86400000) out.push({ priority: 75, kind: 'exam', ref: firstExam.id, title: `Take mock exam ${firstExam.title}`, url: '/exam', reason: exams.length ? 'Your last mock exam was more than two weeks ago.' : 'You have enough practice to benefit from a first timed mock exam.' });
+  if (firstExam && readiness.raw >= 45 && ev.now - lastExam > 14 * 86400000) out.push({ priority: 75, kind: 'exam', ref: firstExam.id, title: `Dă examenul de probă ${firstExam.title}`, url: '/exam', reason: exams.length ? 'Ultimul tău examen de probă a fost acum mai mult de două săptămâni.' : 'Ai destulă practică pentru a profita de un prim examen de probă cronometrat.' });
 
   const seen = new Set<string>();
   return out.sort((a, b) => b.priority - a.priority).filter((r) => { const k = `${r.kind}:${r.ref}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);

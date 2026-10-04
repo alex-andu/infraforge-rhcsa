@@ -32,13 +32,13 @@ export function allocateIps(n: TNetworkConfig, used: Set<string>, count: number)
     const ip = intToIp(v);
     if (!used.has(ip) && !reserved.has(ip)) out.push(ip);
   }
-  if (out.length < count) throw new Error(`lab address pool ${n.pool_start}–${n.pool_end} is exhausted (${used.size} addresses in use)`);
+  if (out.length < count) throw new Error(`intervalul de adrese ${n.pool_start}–${n.pool_end} este epuizat (${used.size} adrese folosite)`);
   return out;
 }
 
 export function allocateVmids(min: number, max: number, used: Set<number>, count: number): number[] {
   const out: number[] = [];
   for (let v = min; v <= max && out.length < count; v++) if (!used.has(v)) out.push(v);
-  if (out.length < count) throw new Error(`no free VMIDs left in ${min}–${max}; destroy old labs or widen proxmox.vmid_min/vmid_max`);
+  if (out.length < count) throw new Error(`nu mai sunt VMID-uri libere în ${min}–${max}; șterge laboratoare vechi sau lărgește proxmox.vmid_min/vmid_max`);
   return out;
 }

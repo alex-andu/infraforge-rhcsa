@@ -134,9 +134,9 @@ export class PveClient {
       if (s.status === 'stopped') {
         if (s.exitstatus === 'OK' || s.exitstatus?.startsWith('WARNINGS')) return;
         const log = await this.taskLog(node, upid);
-        throw new PveError(`${what} failed: ${s.exitstatus ?? 'unknown error'}${log ? `\n${log}` : ''}`, 0, upid, 'task');
+        throw new PveError(`${what} a eșuat: ${s.exitstatus ?? 'eroare necunoscută'}${log ? `\n${log}` : ''}`, 0, upid, 'task');
       }
-      if (Date.now() > deadline) throw new PveError(`${what} did not finish within ${Math.round(timeoutMs / 1000)} s`, 0, upid, 'timeout');
+      if (Date.now() > deadline) throw new PveError(`${what} nu s-a terminat în ${Math.round(timeoutMs / 1000)} s`, 0, upid, 'timeout');
       await sleep(1500);
     }
   }

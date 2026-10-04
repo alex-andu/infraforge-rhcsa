@@ -24,8 +24,8 @@ export function userCount(db: DB): number {
 }
 
 export function createUser(db: DB, username: string, displayName: string, password: string, role: 'admin' | 'learner'): User {
-  if (!/^[a-z][a-z0-9._-]{1,31}$/.test(username)) throw new Error('Username: 2–32 characters, lowercase letters, digits, dot, dash or underscore, starting with a letter.');
-  if (password.length < 10) throw new Error('Password: at least 10 characters.');
+  if (!/^[a-z][a-z0-9._-]{1,31}$/.test(username)) throw new Error('Nume de utilizator: 2–32 caractere, litere mici, cifre, punct, cratimă sau underscore, începând cu o literă.');
+  if (password.length < 10) throw new Error('Parola: cel puțin 10 caractere.');
   const r = db.prepare('INSERT INTO users (username, display_name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)').run(username, displayName || username, hashPassword(password), role, Date.now());
   return { id: Number(r.lastInsertRowid), username, display_name: displayName || username, role };
 }

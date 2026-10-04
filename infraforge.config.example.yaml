@@ -1,0 +1,56 @@
+# InfraForge RHCSA server configuration.
+# Copy to infraforge.config.yaml (or point INFRAFORGE_CONFIG at another path) and adjust.
+# This file holds NO secrets. Secrets come from environment variables only:
+#   PVE_TOKEN_SECRET       secret half of the Proxmox API token (required for labs)
+#   PVE_CONSOLE_PASSWORD   password of the console-only Proxmox user (only if proxmox.console.enabled)
+# Neither value is ever sent to the browser. See docs/SECURITY.md.
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  data_dir: ./data              # SQLite database and the lab SSH key; back this directory up (docs/BACKUP.md)
+  session_ttl_hours: 12
+  secure_cookies: false         # true when served over HTTPS through a reverse proxy
+  trust_proxy: false            # true only behind a reverse proxy you control
+
+proxmox:
+  api_url: https://pve.example.lan:8006
+  token_id: infraforge@pve!labs # user@realm!tokenid; secret in PVE_TOKEN_SECRET (docs/PROXMOX.md)
+  verify_tls: true
+  # ca_file: /etc/infraforge/pve-ca.pem   # CA of a self-signed Proxmox certificate (preferred over verify_tls: false)
+  node: pve                     # Proxmox node that runs the lab VMs
+  storage: local-lvm            # storage for clones and extra lab disks
+  pool: infraforge-labs         # every lab VM is created in this pool; the token's rights are scoped to it
+  vmid_min: 9000                # lab VMs only ever get VMIDs in this range
+  vmid_max: 9199
+  clone_mode: linked            # linked (fast, needs a template on thin storage) or full
+  disk_bus: scsi                # scsi -> /dev/sdb, /dev/sdc ... (what the lab text assumes); virtio -> /dev/vdb ...
+  templates:                    # template profile (content/templates.yaml) -> Proxmox template VMID
+    rhel10-rhcsa-base: 8000
+    rhel10-rhcsa-storage: 8000  # one prepared RHEL 10 template can serve every profile
+    rhel10-rhcsa-network: 8000
+  console:
+    enabled: false              # serial console for boot-level tasks (rd.break, emergency mode)
+    # user: infraforge-console@pve
+
+lab:
+  admin_user: infraforge        # account cloud-init creates in each clone; the platform's key logs in as it
+  ssh_key_file: lab_ed25519     # relative to data_dir; generated on first start
+  networks:
+    lab:                        # the network name lab definitions use (topology.network, default "lab")
+      bridge: vmbr1             # an isolated bridge: lab VMs must not reach your production networks
+      # vlan: 120
+      cidr: 10.20.0.0/24
+      gateway: 10.20.0.1
+      dns: [10.20.0.1]
+      domain: lab.example.com
+      pool_start: 10.20.0.50    # static addresses handed to lab VMs through cloud-init
+      pool_end: 10.20.0.199
+      model: virtio
+  # repo_base_url: http://repo.lab.example.com/rhel10   # local BaseOS/AppStream mirror (docs/RHEL_TEMPLATE.md)
+  max_instances: 3              # running environments per server, all users together
+  default_expiry_minutes: 180   # unattended environments are destroyed after this
+  ready_timeout_seconds: 600
+  reboot_timeout_seconds: 420
+  reset_strategy: snapshot      # snapshot (rollback to the prepared state) or recreate
+  memory_reserve_mib: 4096      # refuse new environments when the node would drop below this much free RAM
