@@ -20,6 +20,7 @@ import { resolveFactsLenient } from './lab/shell.ts';
 import type { GradeReport } from './grading/grader.ts';
 import { examBase, generateExam, resolveExam } from './exams.ts';
 import { CATEGORY_ORDER, CATEGORY_TITLES, topologyFor, usesOf } from './content/compose.ts';
+import { completeness } from './content/completeness.ts';
 import type { TComposedExam, TMockExam } from '../shared/schema.ts';
 
 declare module 'fastify' { interface FastifyRequest { user: User | null } }
@@ -33,6 +34,7 @@ export async function buildApp(deps: AppDeps) {
   await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   const index = buildIndex(content);
   const avail = availability(content);
+  const moduleStatus = new Map(completeness(content).map((m) => [m.id, m]));
 
   app.decorateRequest('user', null);
   app.addHook('onRequest', async (req) => { req.user = sessionUser(db, req.cookies[SESSION_COOKIE]); });
@@ -105,6 +107,7 @@ export async function buildApp(deps: AppDeps) {
       course: content.curriculum.course,
       modules: content.curriculum.modules.map((m) => ({
         ...m,
+        completeness: moduleStatus.get(m.id),
         lessons: m.lessons.map((l) => {
           if (typeof l !== 'string') return { ...l, planned: true };
           const x = content.lessons.get(l)!;
@@ -118,6 +121,29 @@ export async function buildApp(deps: AppDeps) {
     terms: [...content.terms.values()],
     templates: [...content.templates.values()],
   }));
+
+  // ------------------------------------------------------------- reference layer
+  const pageSummary = <M extends { id: string; title: string; summary: string; order: number }>(p: { meta: M }) => ({ ...p.meta });
+  const byOrder = <T extends { order: number; title: string }>(a: T, b: T) => a.order - b.order || a.title.localeCompare(b.title);
+  app.get('/api/cheatsheets', async () => [...content.cheatsheets.values()].map(pageSummary).sort(byOrder));
+  app.get<{ Params: { id: string } }>('/api/cheatsheets/:id', async (req, reply) => {
+    const p = content.cheatsheets.get(req.params.id);
+    if (!p) return reply.code(404).send({ error: 'Fișa nu există.' });
+    return { meta: p.meta, body: p.body };
+  });
+  app.get('/api/reference', async () => [...content.reference.values()].map(pageSummary).sort(byOrder));
+  app.get<{ Params: { id: string } }>('/api/reference/:id', async (req, reply) => {
+    const p = content.reference.get(req.params.id);
+    if (!p) return reply.code(404).send({ error: 'Pagina nu există.' });
+    return { meta: p.meta, body: p.body };
+  });
+  app.get('/api/errors', async () => [...content.errors.values()]);
+  app.get('/api/cases', async () => [...content.cases.values()].map(({ id, title, summary, areas, takeaway, objectives }) => ({ id, title, summary, areas, takeaway, objectives })));
+  app.get<{ Params: { id: string } }>('/api/cases/:id', async (req, reply) => {
+    const c = content.cases.get(req.params.id);
+    if (!c) return reply.code(404).send({ error: 'Studiul de caz nu există.' });
+    return c;
+  });
 
   app.get<{ Params: { id: string } }>('/api/lessons/:id', async (req, reply) => {
     const l = content.lessons.get(req.params.id);
