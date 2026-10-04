@@ -1,0 +1,286 @@
+# Exam-style tasks: firewalld (XT-FW-01..06). Each task is self-contained; see docs and the stage brief for the
+# rules. No task changes the default zone; source bindings use documentation address ranges only, never the lab
+# network or serverb, so that other tasks' reachability checks from serverb keep working.
+tasks:
+  - id: XT-FW-01
+    category: firewall
+    level: foundation
+    title: A service and a port in the default zone
+    summary: Allow a predefined service and a TCP port permanently in the default firewall zone.
+    points: 10
+    minutes: 5
+    objectives: [SEC-01, NET-04]
+    skills: [firewalld]
+    commands: [firewall-cmd]
+    needs: { disks: 0, nic2: false, serverb: false }
+    description: |
+      In the default firewall zone of servera, allow incoming connections
+
+      - for the predefined service **`https`**, and
+      - on port **`8164/tcp`**.
+
+      Both rules must be in effect now and after every reboot. Do not change the default zone.
+    checks:
+      - { type: firewall_service, service: https }
+      - { type: firewall_port, port: 8164, protocol: tcp }
+      - { type: firewall_default_zone, zone: public }
+      - { type: firewall_running }
+    solution: |
+      ```bash
+      firewall-cmd --get-default-zone            # public
+      firewall-cmd --permanent --add-service=https
+      firewall-cmd --permanent --add-port=8164/tcp
+      firewall-cmd --reload
+      firewall-cmd --list-services ; firewall-cmd --list-ports
+      ```
+      `--permanent` writes the zone's configuration file; `--reload` loads it into the running firewall. Without
+      `--zone`, firewall-cmd works on the default zone. Adding the rules without `--permanent` and then running
+      `firewall-cmd --runtime-to-permanent` is just as good.
+    tags: [firewalld, services, ports]
+
+  - id: XT-FW-02
+    category: firewall
+    level: foundation
+    title: Close what nobody needs
+    summary: Remove a predefined service and a forgotten port from the default zone without locking out SSH.
+    points: 10
+    minutes: 5
+    objectives: [SEC-01, NET-04]
+    skills: [firewalld]
+    commands: [firewall-cmd]
+    needs: { disks: 0, nic2: false, serverb: false }
+    faults:
+      - component: xtb-fw-rule
+        with: { kind: port, value: 8158/tcp }
+    description: |
+      The default firewall zone of servera allows more than it should. Remove from it, now and permanently:
+
+      - the **`cockpit`** service;
+      - port **`8158/tcp`**.
+
+      SSH must stay allowed. Do not change the default zone.
+    checks:
+      - { type: firewall_service, service: cockpit, allowed: false }
+      - { type: firewall_port, port: 8158, protocol: tcp, allowed: false }
+      - { type: firewall_service, service: ssh }
+      - { type: firewall_default_zone, zone: public }
+      - { type: firewall_running }
+    solution: |
+      ```bash
+      firewall-cmd --list-all
+      firewall-cmd --permanent --remove-service=cockpit
+      firewall-cmd --permanent --remove-port=8158/tcp
+      firewall-cmd --reload
+      firewall-cmd --list-all                  # services: dhcpv6-client ssh, ports: (none)
+      ```
+      Removing a rule only from the runtime configuration would bring it back at the next reload or boot; removing it
+      only with `--permanent` leaves it open until then. `--permanent` followed by `--reload` changes both.
+    tags: [firewalld, remove-service, remove-port]
+
+  - id: XT-FW-03
+    category: firewall
+    level: intermediate
+    title: Zones for two outside networks
+    summary: Bind two source networks to the drop and internal zones and open a port in the internal zone only.
+    points: 15
+    minutes: 10
+    objectives: [SEC-01, NET-04]
+    skills: [firewalld]
+    commands: [firewall-cmd]
+    needs: { disks: 0, nic2: false, serverb: false }
+    faults:
+      - component: xtb-fw-rule
+        with: { kind: source, value: 203.0.113.0/25, zone: drop, runtime: true, permanent: false }
+    description: |
+      Configure firewalld on servera as follows. Every change must be in effect now and after every reboot.
+
+      - All traffic from the network **`203.0.113.0/25`** must be silently discarded by the predefined zone
+        **`drop`**.
+      - Traffic from the network **`203.0.113.192/26`** must be handled by the zone **`internal`**. In that zone, and
+        only there, allow port **`8166/tcp`**.
+
+      Do not change the default zone and do not move any network interface to another zone.
+    checks:
+      - { type: command, run: "firewall-cmd --permanent --zone=drop --list-sources", stdout_regex: '(^|\s)203\.0\.113\.0/25(\s|$)', label: 203.0.113.0/25 is a permanent source of zone drop }
+      - { type: command, run: "firewall-cmd --zone=drop --list-sources", stdout_regex: '(^|\s)203\.0\.113\.0/25(\s|$)', label: 203.0.113.0/25 is a runtime source of zone drop }
+      - { type: command, run: "firewall-cmd --permanent --zone=internal --list-sources", stdout_regex: '(^|\s)203\.0\.113\.192/26(\s|$)', label: 203.0.113.192/26 is a permanent source of zone internal }
+      - { type: command, run: "firewall-cmd --zone=internal --list-sources", stdout_regex: '(^|\s)203\.0\.113\.192/26(\s|$)', label: 203.0.113.192/26 is a runtime source of zone internal }
+      - { type: firewall_port, zone: internal, port: 8166, protocol: tcp }
+      - { type: firewall_port, port: 8166, protocol: tcp, allowed: false, label: 8166/tcp is not open in the default zone }
+      - { type: firewall_default_zone, zone: public }
+      - { type: firewall_running }
+    solution: |
+      ```bash
+      firewall-cmd --get-active-zones          # drop already lists 203.0.113.0/25 ...
+      firewall-cmd --permanent --zone=drop --list-sources   # ... but only at runtime
+      firewall-cmd --permanent --zone=drop --add-source=203.0.113.0/25
+      firewall-cmd --permanent --zone=internal --add-source=203.0.113.192/26
+      firewall-cmd --permanent --zone=internal --add-port=8166/tcp
+      firewall-cmd --reload
+      firewall-cmd --get-active-zones
+      firewall-cmd --zone=internal --list-all
+      ```
+      firewalld first matches a packet's source address against the sources bound to zones; only when none matches
+      does the zone of the incoming interface apply. The `drop` zone discards everything without a reply. The
+      binding for 203.0.113.0/25 existed in the running firewall only, so it would have disappeared at the next
+      reload or boot.
+    tags: [firewalld, zones, sources, runtime-vs-permanent]
+
+  - id: XT-FW-04
+    category: firewall
+    level: intermediate
+    title: Publish the ledger API
+    summary: Start and enable a stopped network service and open its port so other machines can reach it.
+    points: 15
+    minutes: 8
+    objectives: [SEC-01, NET-04, NET-03, DEPLOY-02]
+    skills: [firewalld, systemd]
+    commands: [systemctl, firewall-cmd, ss, curl]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - component: tcp-service
+        with: { name: hazel-ledger, port: 8176, directory: /srv/hazel-ledger, message: Hazel ledger API ready }
+      - component: stopped-service
+        with: { unit: hazel-ledger.service }
+    description: |
+      The service **`hazel-ledger`** on servera answers HTTP requests on port **8176/tcp**, but nobody can reach it.
+
+      - `hazel-ledger` must be running and must start at every boot.
+      - Other machines on the lab network, such as serverb, must be able to reach it at
+        `http://{{servera.fqdn}}:8176/`.
+
+      Do not modify the unit file and do not change the default zone.
+    checks:
+      - { type: service, unit: hazel-ledger.service, active: true, enabled: true }
+      - { type: firewall_port, port: 8176, protocol: tcp }
+      - { type: http, url: "http://{{servera.fqdn}}:8176/", from: serverb, status: 200, body_regex: Hazel ledger API ready }
+      - { type: firewall_default_zone, zone: public }
+      - { type: firewall_running }
+    solution: |
+      ```bash
+      systemctl enable --now hazel-ledger
+      ss -ltnp | grep 8176
+      firewall-cmd --permanent --add-port=8176/tcp
+      firewall-cmd --reload
+      curl http://localhost:8176/            # works locally even without the firewall rule
+      ```
+      A test on servera itself never crosses the firewall; the result counts only when another machine gets an
+      answer. Both halves are needed after a reboot: an enabled service behind a closed port, or an open port with
+      nothing listening, are equally unreachable.
+    tags: [firewalld, systemctl, reachability]
+
+  - id: XT-FW-05
+    category: firewall
+    level: advanced
+    title: The chart room on port 8183
+    summary: Repair a web site that fails on an SELinux port label and a firewall rule in the wrong zone.
+    points: 25
+    minutes: 15
+    objectives: [SEC-01, NET-04, SEC-07, DEPLOY-02]
+    skills: [firewalld, selinux, systemd]
+    commands: [firewall-cmd, semanage, systemctl, journalctl, curl]
+    needs: { disks: 0, nic2: false, serverb: true }
+    uses: [httpd]
+    setup:
+      - component: httpd-site
+        with: { docroot: /srv/kittiwake-charts, port: 8183, content: Kittiwake chart room, label: true, firewall: false, start: true }
+    faults:
+      - component: selinux-port-missing
+        with: { port: 8183 }
+      - component: xtb-fw-rule
+        with: { kind: port, value: 8183/tcp, zone: work }
+    description: |
+      The web site in `/srv/kittiwake-charts` is served by Apache (httpd) on port **8183/tcp**. Since a recent
+      change, nobody can use it.
+
+      - Other machines on the lab network must be able to open `http://{{servera.fqdn}}:8183/`, now and after every
+        reboot. httpd must be running and start at boot.
+      - Port 8183/tcp must be allowed in the zone that actually handles servera's network traffic, and must not stay
+        open in any other zone.
+
+      Do not change the port, the document root or the default zone. SELinux must stay enforcing.
+    checks:
+      - { type: http, url: "http://{{servera.fqdn}}:8183/", from: serverb, status: 200, body_regex: Kittiwake chart room }
+      - { type: service, unit: httpd, active: true, enabled: true }
+      - { type: selinux_port, port: 8183, protocol: tcp, setype: http_port_t }
+      - { type: firewall_port, port: 8183, protocol: tcp }
+      - { type: firewall_port, zone: work, port: 8183, protocol: tcp, allowed: false, label: 8183/tcp is no longer open in zone work }
+      - { type: firewall_default_zone, zone: public }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+      - { type: firewall_running }
+    solution: |
+      ```bash
+      systemctl status httpd                   # failed
+      journalctl -u httpd -b | tail            # could not bind to address 0.0.0.0:8183: Permission denied
+      ausearch -m AVC -ts recent               # name_bind denied for port 8183
+      semanage port -a -t http_port_t -p tcp 8183
+      systemctl enable --now httpd ; systemctl restart httpd
+
+      firewall-cmd --get-active-zones          # public holds the interface
+      for z in $(firewall-cmd --get-zones); do echo "$z: $(firewall-cmd --permanent --zone=$z --list-ports)"; done
+      firewall-cmd --permanent --zone=work --remove-port=8183/tcp
+      firewall-cmd --permanent --add-port=8183/tcp
+      firewall-cmd --reload
+      curl http://{{servera.fqdn}}:8183/
+      ```
+      Two independent faults: SELinux only lets httpd bind ports labelled `http_port_t`, and the port was opened in
+      `work`, a zone with no interface or source, so its rules never match any packet. The traffic arrives on the
+      interface in `public`, the default zone, which is where the port belongs.
+    tags: [firewalld, zones, selinux, semanage-port, httpd, repair]
+
+  - id: XT-FW-06
+    category: firewall
+    level: advanced
+    title: Runtime and permanent disagree
+    summary: Reconcile a firewall whose runtime and permanent rules were changed in a hurry, verified from serverb.
+    points: 20
+    minutes: 12
+    objectives: [SEC-01, NET-04]
+    skills: [firewalld]
+    commands: [firewall-cmd, ss, curl]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - component: tcp-service
+        with: { name: glimmer-catalog, port: 8188, directory: /srv/glimmer-catalog, message: Glimmer catalog online }
+      - component: tcp-service
+        with: { name: glimmer-debug, port: 8189, directory: /srv/glimmer-debug, message: Glimmer debug console }
+    faults:
+      - component: xtb-fw-rule
+        with: { kind: port, value: 8188/tcp, runtime: true, permanent: false }
+      - component: xtb-fw-rule
+        with: { kind: port, value: 8189/tcp, runtime: false, permanent: true }
+      - component: xtb-fw-rule
+        with: { kind: service, value: telnet, runtime: true, permanent: false }
+    description: |
+      Two web services run on servera: the public catalog **`glimmer-catalog`** on port 8188/tcp and the console
+      **`glimmer-debug`** on port 8189/tcp, which is for local use on servera only. Someone changed the firewall in a
+      hurry. Bring the default zone into this state, now and after every reboot:
+
+      - `glimmer-catalog` is reachable from other machines on the lab network.
+      - `glimmer-debug` cannot be reached from other machines. It must keep running.
+      - Telnet is not allowed.
+
+      Do not change the default zone and do not stop any service.
+    checks:
+      - { type: firewall_port, port: 8188, protocol: tcp }
+      - { type: http, url: "http://{{servera.fqdn}}:8188/", from: serverb, status: 200, body_regex: Glimmer catalog online }
+      - { type: firewall_port, port: 8189, protocol: tcp, allowed: false }
+      - { type: tcp_reachable, host: "{{servera.fqdn}}", port: 8189, from: serverb, expect: false }
+      - { type: service, unit: glimmer-debug.service, active: true }
+      - { type: firewall_service, service: telnet, allowed: false }
+      - { type: firewall_default_zone, zone: public }
+      - { type: firewall_running }
+    solution: |
+      ```bash
+      firewall-cmd --list-all                   # runtime: telnet, 8188/tcp
+      firewall-cmd --permanent --list-all       # permanent: 8189/tcp
+      firewall-cmd --permanent --add-port=8188/tcp
+      firewall-cmd --permanent --remove-port=8189/tcp
+      firewall-cmd --permanent --remove-service=telnet   # harmless if it is not there
+      firewall-cmd --reload
+      firewall-cmd --list-all ; firewall-cmd --permanent --list-all   # now identical
+      ```
+      Compare the runtime and the permanent configuration before changing anything. `--runtime-to-permanent` would
+      have saved the telnet rule too, and a plain `--reload` would have closed the catalog and opened the debug
+      console. Making the permanent configuration right and then reloading leaves both layers identical.
+    tags: [firewalld, runtime-vs-permanent, reachability, repair]

@@ -1,0 +1,313 @@
+# Exam-style tasks: services and running systems (XT-SYS-01..06). Each task is self-contained; see docs and the
+# stage brief for the rules.
+tasks:
+  - id: XT-SYS-01
+    category: systemd
+    level: foundation
+    title: One service on, one service locked away
+    summary: Start and enable one service, and stop another one so that nothing can start it again.
+    points: 10
+    minutes: 5
+    objectives: [DEPLOY-02, RUN-09]
+    skills: [systemd]
+    commands: [systemctl]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: xtb-simple-service
+        with: { name: halyard-relay, title: Halyard message relay, enabled: false, started: false }
+      - component: xtb-simple-service
+        with: { name: ketch-beacon, title: Ketch status beacon, enabled: true, started: true }
+    description: |
+      Two services are installed on servera.
+
+      - **`halyard-relay`** must be running and must start automatically at every boot.
+      - **`ketch-beacon`** must be stopped, and it must be impossible to start it in any way (by hand, at boot or as
+        a dependency of another unit) until an administrator explicitly allows it again. Do not delete its unit
+        file.
+    checks:
+      - { type: service, unit: halyard-relay.service, active: true, enabled: true }
+      - { type: service, unit: ketch-beacon.service, active: false }
+      - { type: command, run: "systemctl is-enabled ketch-beacon.service || true", stdout_equals: masked, label: ketch-beacon is masked persistently }
+      - { type: path_exists, path: /usr/lib/systemd/system/ketch-beacon.service, kind: file, label: The ketch-beacon unit file was kept }
+    solution: |
+      ```bash
+      systemctl enable --now halyard-relay
+      systemctl mask --now ketch-beacon          # stops it and links the unit to /dev/null
+      systemctl is-active halyard-relay ketch-beacon
+      systemctl is-enabled halyard-relay ketch-beacon   # enabled / masked
+      ```
+      `disable` only removes the boot-time links: the unit can still be started by hand or pulled in by another
+      unit. `mask` makes `/etc/systemd/system/ketch-beacon.service` a link to `/dev/null`, which hides the unit file
+      in `/usr/lib/systemd/system` without deleting it; `systemctl unmask` undoes it. `mask --runtime` would be lost
+      at the next boot.
+    tags: [systemctl, enable, mask]
+
+  - id: XT-SYS-02
+    category: systemd
+    level: foundation
+    title: Cron jobs for two users
+    summary: Schedule a weekday job and a quarter-hourly job in two users' own crontabs.
+    points: 10
+    minutes: 6
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    commands: [crontab]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: local-users
+        with: { users: jorunn halvard }
+    description: |
+      Schedule these jobs with cron, each in the **user's own crontab**:
+
+      - **`jorunn`**: every Monday to Friday at **07:10**, run `df -h /home` and append its output to
+        `/home/jorunn/home-usage.log`.
+      - **`halvard`**: every **15 minutes**, around the clock, append the output of `date` to
+        `/home/halvard/heartbeat.log`.
+    checks:
+      - type: cron
+        user: jorunn
+        pattern: '^\s*10\s+0?7\s+\*\s+\*\s+(1-5|[Mm]on-[Ff]ri|1,2,3,4,5)\s+(/usr/bin/|/bin/)?df\s+-h\s+/home/?\s*>>\s*/home/jorunn/home-usage\.log(\s+2>&1)?\s*$'
+      - type: cron
+        user: halvard
+        pattern: '^\s*(\*/15|0,15,30,45|0-59/15|0-45/15)\s+\*\s+\*\s+\*\s+\*\s+(/usr/bin/|/bin/)?date\s*>>\s*/home/halvard/heartbeat\.log(\s+2>&1)?\s*$'
+      - { type: service, unit: crond, active: true, enabled: true }
+    solution: |
+      ```bash
+      crontab -u jorunn -e
+      #   10 7 * * 1-5 df -h /home >> /home/jorunn/home-usage.log
+      crontab -u halvard -e
+      #   */15 * * * * date >> /home/halvard/heartbeat.log
+      crontab -l -u jorunn ; crontab -l -u halvard
+      systemctl is-active crond ; systemctl is-enabled crond
+      ```
+      The fields are minute, hour, day of month, month and day of week (`1-5` is Monday to Friday). `crontab -u USER`
+      (or `crontab -e` after `su - USER`) writes the user's spool file in `/var/spool/cron` and checks the syntax;
+      the job then runs with that user's identity and permissions.
+    tags: [cron, crontab, scheduling]
+
+  - id: XT-SYS-03
+    category: systemd
+    level: intermediate
+    title: Calm down a busy server
+    summary: Terminate a CPU-hungry program, lower the priority of a running process and select a tuning profile.
+    points: 15
+    minutes: 10
+    objectives: [RUN-04, RUN-05, RUN-06]
+    skills: [processes, tuning]
+    commands: [top, ps, pgrep, kill, nice, tuned-adm, systemctl]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [tuned]
+    setup:
+      - component: background-process
+        with: { name: kvasir-hash, source: /usr/bin/sha1sum, arg: /dev/zero, user: gisli, count: 2 }
+      - component: background-process
+        with: { name: ironside-scan, user: ingvar }
+      - component: tuned-stopped
+        with: { profile: powersave }
+    description: |
+      - One program on servera keeps the CPU busy. Terminate **every** process running that program. Leave the
+        program file and the account of its owner in place.
+      - The process **`ironside-scan`** must keep running as it is, but with a **niceness of 15**.
+      - servera must use the tuning profile **`latency-performance`**, now and after every reboot.
+    checks:
+      - { type: command, run: "pgrep -x kvasir-hash", expect_exit: 1, persistent: false, label: No kvasir-hash process is running }
+      - { type: path_exists, path: /usr/local/bin/kvasir-hash, kind: file, label: The program file was left in place }
+      - { type: user_exists, user: gisli }
+      - { type: command, run: "ps -o ni=,user= -C ironside-scan", stdout_regex: '^\s*15\s+ingvar\s*$', persistent: false, label: ironside-scan runs as ingvar with niceness 15 }
+      - { type: tuned_profile, profile: latency-performance }
+      - { type: service, unit: tuned, active: true, enabled: true }
+    solution: |
+      ```bash
+      top                                              # or: ps -eo pid,user,ni,%cpu,comm --sort=-%cpu | head
+      pkill -x kvasir-hash ; pgrep -x kvasir-hash || echo gone
+      renice -n 15 -p $(pgrep -x ironside-scan)
+      ps -o pid,ni,user,comm -C ironside-scan
+      systemctl enable --now tuned
+      tuned-adm profile latency-performance
+      tuned-adm active
+      ```
+      Two `kvasir-hash` processes (owned by `gisli`) each use a full CPU; `pkill -x` matches the exact program name
+      and ends them all. `renice` changes a running process in place; `nice` only applies when a program is started.
+      tuned was stopped and disabled: `tuned-adm profile` stores the profile in `/etc/tuned/active_profile`, but it
+      is only applied at boot if the tuned service is enabled. The process requirements are checked before the
+      reboot only.
+    tags: [processes, pkill, renice, tuned]
+
+  - id: XT-SYS-04
+    category: systemd
+    level: intermediate
+    title: Text-mode boot with a journal that remembers
+    summary: Boot into the multi-user target and make the systemd journal persistent despite an overriding drop-in.
+    points: 15
+    minutes: 10
+    objectives: [RUN-08, RUN-07, DEPLOY-03]
+    skills: [logs, boot]
+    commands: [journalctl, systemctl, systemd-analyze]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [default-target, journald]
+    setup:
+      - component: default-target
+        with: { target: graphical.target }
+    faults:
+      - component: xtb-sys-journal-volatile
+    description: |
+      - servera must boot into the text-mode **multi-user** target by default.
+      - The systemd journal must be stored on disk, so that the messages of earlier boots are still available after
+        a reboot (`journalctl --boot=-1`).
+      - The journal may use at most **250M** of disk space (`SystemMaxUse`).
+    checks:
+      - { type: default_target, target: multi-user.target }
+      - { type: journal_persistent }
+      - type: command
+        run: "systemd-analyze cat-config systemd/journald.conf | sed -n 's/^[[:space:]]*SystemMaxUse=[[:space:]]*//p' | tail -n1"
+        stdout_regex: '^250M\s*$'
+        label: The effective journald setting is SystemMaxUse=250M
+    solution: |
+      ```bash
+      systemctl set-default multi-user.target
+      systemd-analyze cat-config systemd/journald.conf | grep -Ev '^#|^$'
+      #   /etc/systemd/journald.conf.d/40-diskless.conf sets Storage=volatile
+      rm /etc/systemd/journald.conf.d/40-diskless.conf
+      vim /etc/systemd/journald.conf        # [Journal]  Storage=persistent  SystemMaxUse=250M
+      systemctl restart systemd-journald
+      ls /var/log/journal/$(cat /etc/machine-id)/
+      journalctl --disk-usage
+      ```
+      Files in `/etc/systemd/journald.conf.d/` are read after `journald.conf` and override it, so setting
+      `Storage=persistent` in the main file alone changes nothing while the drop-in exists (editing the drop-in
+      instead is just as good). `Storage=persistent` creates `/var/log/journal` if it is missing; with `auto`, the
+      directory must exist. After the reboot, `journalctl --list-boots` shows the earlier boot.
+    tags: [journald, persistent-journal, targets]
+
+  - id: XT-SYS-05
+    category: systemd
+    level: advanced
+    title: Time from the lab time server only
+    summary: Bring back a masked chronyd and make the lab NTP server on serverb servera's only time source.
+    points: 20
+    minutes: 12
+    objectives: [DEPLOY-04, DEPLOY-02]
+    skills: [time, systemd]
+    commands: [chronyc, systemctl, timedatectl]
+    needs: { disks: 0, nic2: false, serverb: true }
+    uses: [chrony]
+    setup:
+      - node: serverb
+        component: chrony-server
+    faults:
+      - component: unit-masked
+        with: { unit: chronyd.service }
+    description: |
+      servera must take its time from the lab time server **{{serverb.fqdn}}** and from no other source.
+
+      - Configure the time service client on servera with `{{serverb.fqdn}}` (use this exact name) as its **only**
+        time source.
+      - The time service must be running now and start at every boot, and servera must be synchronised to
+        {{serverb.fqdn}}.
+    checks:
+      - { type: chrony_source, server: "{{serverb.fqdn}}" }
+      - type: command
+        run: "grep -hE '^[[:space:]]*(server|pool|peer)[[:space:]]' /etc/chrony.conf /etc/chrony.d/*.conf 2>/dev/null | awk '{print $2}' | sort -u"
+        stdout_equals: "{{serverb.fqdn}}"
+        label: "{{serverb.fqdn}} is the only configured time source"
+      - { type: service, unit: chronyd, active: true, enabled: true }
+      - type: command
+        run: "chronyc -n sources"
+        stdout_regex: '^\^\*\s+{{serverb.ip}}\s'
+        persistent: false
+        label: servera is synchronised to serverb
+    solution: |
+      ```bash
+      systemctl status chronyd             # Loaded: masked
+      systemctl unmask chronyd
+      vim /etc/chrony.conf
+      #   comment out or delete the existing "pool ..." / "server ..." lines, then add:
+      #   server {{serverb.fqdn}} iburst
+      systemctl enable chronyd
+      systemctl restart chronyd
+      chronyc sources -v                   # ^* {{serverb.fqdn}} once it is selected
+      timedatectl                          # System clock synchronized: yes
+      ```
+      A masked unit cannot be started or enabled until `systemctl unmask` removes its link to `/dev/null`.
+      `iburst` sends a burst of requests at start-up so the first synchronisation takes seconds instead of minutes.
+      The synchronisation itself is checked before the reboot; the configuration and the enabled service after it.
+    tags: [chrony, ntp, unmask]
+
+  - id: XT-SYS-06
+    category: systemd
+    level: advanced
+    title: Timers that never fire
+    summary: Repair a systemd timer that never loads and write a weekly timer for an existing service.
+    points: 25
+    minutes: 15
+    objectives: [DEPLOY-01, DEPLOY-02]
+    skills: [scheduling, systemd]
+    commands: [systemctl, systemd-analyze, journalctl]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: directory
+        with: { path: /var/tmp/kiln }
+      - component: file-content
+        with:
+          path: /etc/systemd/system/kiln-purge.service
+          content: |
+            [Unit]
+            Description=Purge kiln batch files older than two weeks
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/bin/find /var/tmp/kiln -type f -mtime +14 -delete
+    faults:
+      - component: xtb-timer-broken
+        with: { name: gauge-rollup, command: /usr/bin/du -sh /home/gunnhild, timer_line: "OnCalender=*-*-* 02:30:00", user: gunnhild }
+    description: |
+      - The timer **`gauge-rollup.timer`** should start `gauge-rollup.service` every day at **02:30**, but it has
+        never run. Repair it. Do not change `gauge-rollup.service`.
+      - Create a systemd timer **`kiln-purge.timer`** that starts the existing `kiln-purge.service` every
+        **Sunday at 23:45**. If servera is switched off at that time, the job must run as soon as possible after
+        the next boot.
+
+      Both timers must be active now and after every reboot. Do not use cron or at for these jobs.
+    checks:
+      - { type: timer, unit: gauge-rollup.timer, active: true, enabled: true }
+      - type: command
+        run: "systemctl show -P TimersCalendar gauge-rollup.timer"
+        stdout_regex: 'OnCalendar=\*-\*-\* 02:30:00'
+        label: gauge-rollup.timer fires every day at 02:30
+      - { type: command, run: "systemctl show -P User gauge-rollup.service", stdout_equals: gunnhild, label: gauge-rollup.service still runs as gunnhild }
+      - { type: timer, unit: kiln-purge.timer, active: true, enabled: true }
+      - type: command
+        run: "systemctl show -P TimersCalendar kiln-purge.timer"
+        stdout_regex: 'OnCalendar=Sun \*-\*-\* 23:45:00'
+        label: kiln-purge.timer fires on Sundays at 23:45
+      - { type: command, run: "systemctl show -P Persistent kiln-purge.timer", stdout_equals: "yes", label: kiln-purge.timer catches up on missed runs (Persistent=true) }
+      - { type: command, run: "systemctl show -P Unit kiln-purge.timer", stdout_equals: kiln-purge.service, label: kiln-purge.timer starts kiln-purge.service }
+    solution: |
+      ```bash
+      systemctl status gauge-rollup.timer      # bad-setting: "Timer unit lacks value setting. Refusing."
+      systemd-analyze verify /etc/systemd/system/gauge-rollup.timer   # Unknown key name 'OnCalender'
+      sed -i 's/^OnCalender=/OnCalendar=/' /etc/systemd/system/gauge-rollup.timer
+      systemctl daemon-reload
+      systemctl enable --now gauge-rollup.timer
+
+      cat > /etc/systemd/system/kiln-purge.timer <<'EOF'
+      [Unit]
+      Description=Weekly purge of old kiln batch files
+
+      [Timer]
+      OnCalendar=Sun *-*-* 23:45:00
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+      EOF
+      systemctl daemon-reload
+      systemctl enable --now kiln-purge.timer
+      systemctl list-timers gauge-rollup.timer kiln-purge.timer
+      systemd-analyze calendar 'Sun 23:45'
+      ```
+      systemd ignores the misspelled `OnCalender=` key; a timer without any trigger is refused, so it never loaded.
+      A timer starts the service with the same name unless `Unit=` says otherwise, and `Persistent=true` runs a
+      missed calendar event at the next boot. A timer is enabled through its own `[Install]` section
+      (`WantedBy=timers.target`); the service it starts needs none.
+    tags: [timers, systemd, scheduling, repair]
