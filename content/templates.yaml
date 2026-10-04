@@ -1,0 +1,26 @@
+# VM template profiles. Each profile maps to a Proxmox template VMID in the server config
+# (infraforge.config.yaml → proxmox.templates). Several profiles may share one VMID: extra disks and NICs
+# are attached to the clone, so a single prepared RHEL 10 template can serve all of them.
+templates:
+  - id: rhel10-rhcsa-base
+    title: RHEL 10 base
+    description: General RHCSA machine. Minimal RHEL 10 with cloud-init and the QEMU guest agent.
+    cpu: 2
+    memory_mib: 2048
+    os_disk_gib: 20
+    nics: 1
+  - id: rhel10-rhcsa-storage
+    title: RHEL 10 storage
+    description: Base machine plus three blank disks for partitioning, LVM, swap and file system labs.
+    cpu: 2
+    memory_mib: 2048
+    os_disk_gib: 20
+    disks: [{ size_gib: 5 }, { size_gib: 5 }, { size_gib: 10 }]
+    nics: 1
+  - id: rhel10-rhcsa-network
+    title: RHEL 10 network
+    description: Base machine plus a second, unconfigured NIC that the learner owns. NIC 1 stays the platform's management link.
+    cpu: 2
+    memory_mib: 2048
+    os_disk_gib: 20
+    nics: 2

@@ -1,0 +1,52 @@
+{
+  "name": "infraforge-rhcsa",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "InfraForge RHCSA: hands-on RHCSA (EX200, RHEL 10) training platform with real Proxmox-hosted lab VMs and state-based grading.",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,web \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "tsx watch --clear-screen=false server/main.ts",
+    "dev:web": "vite",
+    "build": "npm run content:check && npm run typecheck && vite build",
+    "start": "node --disable-warning=ExperimentalWarning --import tsx server/main.ts",
+    "content:check": "tsx scripts/check-content.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.2",
+    "@fastify/static": "^10.1.5",
+    "@fastify/websocket": "^11.3.3",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "fastify": "^5.12.5",
+    "js-yaml": "^5.4.2",
+    "marked": "^18.0.14",
+    "minisearch": "^7.2.0",
+    "pino": "^10.4.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-router": "^7.18.4",
+    "ssh2": "^1.17.0",
+    "tsx": "^4.23.15",
+    "ws": "^8.22.0",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^26.6.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/ssh2": "^1.15.6",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.1.1",
+    "concurrently": "^10.0.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.2",
+    "vitest": "^5.0.3"
+  }
+}

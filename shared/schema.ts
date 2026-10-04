@@ -1,0 +1,297 @@
+/**
+ * Content schemas. Everything a learner reads or does (objectives, skills, lessons, quizzes, commands, labs,
+ * scenario components, templates, glossary, mock exams) is data under /content, validated against these schemas
+ * at server start and by `npm run content:check`.
+ */
+import { z } from 'zod';
+import { Check } from './checks.ts';
+
+const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/, 'ids use letters, digits and dashes');
+const slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'lowercase letters, digits and dashes');
+const md = z.string();
+export const Level = z.enum(['foundation', 'intermediate', 'advanced']);
+const source = z.object({ title: z.string(), url: z.url() }).strict();
+
+// ---------------- EX200 objectives ----------------
+export const Objectives = z.object({
+  exam: z.string(),
+  title: z.string(),
+  platform: z.string(),
+  source: z.url(),
+  verified: z.string(),
+  note: z.string().optional(),
+  domains: z.array(z.object({
+    id,
+    title: z.string(),
+    objectives: z.array(z.object({ id, text: z.string() }).strict()).min(1),
+  }).strict()).min(1),
+}).strict();
+export type TObjectives = z.infer<typeof Objectives>;
+
+// ---------------- skills ----------------
+export const Skills = z.object({
+  domains: z.array(z.object({
+    id,
+    title: z.string(),
+    skills: z.array(z.object({
+      id: slug,
+      title: z.string(),
+      summary: z.string(),
+      objectives: z.array(id).default([]),
+    }).strict()).min(1),
+  }).strict()).min(1),
+}).strict();
+export type TSkills = z.infer<typeof Skills>;
+
+// ---------------- curriculum ----------------
+const plannedLesson = z.object({
+  id: slug,
+  title: z.string(),
+  planned: z.literal(true),
+  objectives: z.array(id).default([]),
+  skills: z.array(slug).default([]),
+  beyond: z.boolean().optional(),
+}).strict();
+export const Curriculum = z.object({
+  course: z.object({ id: slug, title: z.string(), exam: z.string(), summary: z.string() }).strict(),
+  modules: z.array(z.object({
+    id,
+    number: z.number().int(),
+    title: z.string(),
+    summary: z.string(),
+    /** Written lessons by id, or planned lessons that are announced but not yet written. */
+    lessons: z.array(z.union([slug, plannedLesson])).min(1),
+    /** Mastery-track labs in recommended order. */
+    track: z.array(id).default([]),
+  }).strict()).min(1),
+}).strict();
+export type TCurriculum = z.infer<typeof Curriculum>;
+
+// ---------------- lessons ----------------
+export const LessonMeta = z.object({
+  id: slug,
+  title: z.string(),
+  module: id,
+  minutes: z.number().int().positive(),
+  level: Level,
+  summary: z.string(),
+  objectives: z.array(id).min(1),
+  skills: z.array(slug).min(1),
+  commands: z.array(slug).default([]),
+  labs: z.array(id).default([]),
+  terms: z.array(slug).default([]),
+  related: z.array(slug).default([]),
+  /** The whole lesson goes beyond EX200 (still useful for a working admin). */
+  beyond: z.boolean().default(false),
+  sources: z.array(source).min(1),
+}).strict();
+export type TLessonMeta = z.infer<typeof LessonMeta>;
+
+/** Required lesson sections, in order (## headings). */
+export const LESSON_SECTIONS = [
+  'Introduction', 'Objectives', 'Theory', 'Visualize', 'Commands', 'Annotated Output', 'Verify',
+  'Common Mistakes', 'Why Did This Fail?', 'Exam Focus', 'Lab', 'Quiz', 'Summary', 'Cheat Sheet',
+] as const;
+
+// ---------------- quizzes ----------------
+const option = z.object({ id: z.string().regex(/^[a-z]$/), text: md, correct: z.boolean().optional(), why: md }).strict();
+const qbase = {
+  id,
+  kind: z.enum(['concept', 'command', 'output', 'scenario', 'order']),
+  level: Level,
+  objectives: z.array(id).min(1),
+  skills: z.array(slug).min(1),
+  /** Optional context: a scenario, a log excerpt, command output (markdown). */
+  context: md.optional(),
+  stem: md,
+  explanation: md,
+};
+export const Question = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('single'), ...qbase, options: z.array(option).min(2) }).strict(),
+  z.object({ type: z.literal('multi'), ...qbase, options: z.array(option).min(3), select: z.number().int().min(2) }).strict(),
+  /** Free-text command completion; answers are anchored regular expressions matched after whitespace normalisation. */
+  z.object({ type: z.literal('command'), ...qbase, answers: z.array(z.string()).min(1), placeholder: z.string().optional() }).strict(),
+  /** Items listed in the correct order; the client receives them shuffled. */
+  z.object({ type: z.literal('order'), ...qbase, items: z.array(z.string()).min(3) }).strict(),
+]);
+export type TQuestion = z.infer<typeof Question>;
+export const QuizFile = z.object({ lesson: slug, questions: z.array(Question).min(1) }).strict();
+
+// ---------------- commands ----------------
+export const Command = z.object({
+  id: slug,
+  name: z.string(),
+  group: z.string(),
+  skills: z.array(slug).min(1),
+  objectives: z.array(id).default([]),
+  purpose: md,
+  syntax: z.string(),
+  options: z.array(z.object({ flag: z.string(), meaning: md }).strict()).default([]),
+  examples: z.array(z.object({ run: z.string(), explain: md, output: z.string().optional() }).strict()).min(1),
+  output: md.optional(),
+  verify: md.optional(),
+  mistakes: z.array(md).default([]),
+  related: z.array(slug).default([]),
+  exam: md,
+  beyond: z.boolean().default(false),
+  /** Quick recall drills, graded on the server. */
+  drills: z.array(z.object({ id, prompt: md, answers: z.array(z.string()).min(1), explain: md }).strict()).default([]),
+}).strict();
+export type TCommand = z.infer<typeof Command>;
+export const CommandFile = z.object({ commands: z.array(Command).min(1) }).strict();
+
+// ---------------- glossary ----------------
+export const Term = z.object({
+  id: slug,
+  term: z.string(),
+  expansion: z.string().optional(),
+  definition: md,
+  see: z.array(slug).default([]),
+}).strict();
+export type TTerm = z.infer<typeof Term>;
+export const GlossaryFile = z.object({ terms: z.array(Term).min(1) }).strict();
+
+// ---------------- VM template profiles ----------------
+export const TemplateProfile = z.object({
+  id: slug,
+  title: z.string(),
+  description: z.string(),
+  cpu: z.number().int().positive(),
+  memory_mib: z.number().int().positive(),
+  os_disk_gib: z.number().int().positive(),
+  /** Extra blank disks every clone of this profile receives (unless the lab overrides). */
+  disks: z.array(z.object({ size_gib: z.number().int().positive() }).strict()).default([]),
+  /** Number of NICs; NIC 1 is always the platform-managed management interface. */
+  nics: z.number().int().min(1).max(4).default(1),
+}).strict();
+export type TTemplateProfile = z.infer<typeof TemplateProfile>;
+export const TemplatesFile = z.object({ templates: z.array(TemplateProfile).min(1) }).strict();
+
+// ---------------- scenario components (setup + fault injectors) ----------------
+export const ParamType = z.enum(['name', 'path', 'int', 'string', 'ipv4', 'cidr4', 'port', 'unit', 'url', 'octal', 'bool', 'device', 'text']);
+export const Component = z.object({
+  id: slug,
+  kind: z.enum(['setup', 'fault']),
+  title: z.string(),
+  description: z.string(),
+  params: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.object({
+    type: ParamType,
+    required: z.boolean().default(true),
+    default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    description: z.string().optional(),
+  }).strict()).default({}),
+  /** Bash executed as root on the target node. {{param}} is replaced by the shell-quoted value. */
+  script: z.string().min(1),
+  /** Optional probe: exits 0 when the component's effect is present (confirms a fault was really injected). */
+  verify: z.string().optional(),
+}).strict();
+export type TComponent = z.infer<typeof Component>;
+export const ComponentFile = z.object({ components: z.array(Component).min(1) }).strict();
+
+// ---------------- labs, troubleshooting, mock exams ----------------
+const componentUse = z.object({
+  node: z.string().optional(),
+  component: slug,
+  with: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+}).strict();
+
+export const Topology = z.object({
+  /** Logical network the nodes share (key in the server's lab network config). */
+  network: z.string().default('lab'),
+  nodes: z.array(z.object({
+    name: z.string().regex(/^[a-z][a-z0-9-]{0,30}$/),
+    template: slug,
+    role: z.string(),
+    cpu: z.number().int().positive().optional(),
+    memory_mib: z.number().int().positive().optional(),
+    disks: z.array(z.object({ size_gib: z.number().int().positive() }).strict()).optional(),
+    nics: z.number().int().min(1).max(4).optional(),
+    /** Learner gets a terminal on this node. */
+    terminal: z.boolean().default(true),
+  }).strict()).min(1),
+}).strict();
+
+const guidedStep = z.object({
+  title: z.string(),
+  explain: md,
+  command: z.string().optional(),
+  expected: z.string().optional(),
+  why: md.optional(),
+  verify: z.string().optional(),
+}).strict();
+
+export const Task = z.object({
+  id: slug,
+  title: z.string(),
+  /** The requirement as the learner sees it (markdown, may use {{facts}}). */
+  description: md,
+  /** Mock exams: points for this task. */
+  points: z.number().int().positive().optional(),
+  skills: z.array(slug).default([]),
+  /** Guided labs: explained steps. */
+  steps: z.array(guidedStep).default([]),
+  /** Assisted/troubleshooting: progressive hints (concept → subsystem → command family → near-complete command). */
+  hints: z.array(md).max(6).default([]),
+  checks: z.array(Check).min(1),
+}).strict();
+export type TTask = z.infer<typeof Task>;
+
+export const Diagnosis = z.object({
+  symptom: md,
+  causes: z.array(md).min(2),
+  inspect: z.array(z.object({ run: z.string(), look_for: md }).strict()).min(1),
+  evidence: md,
+  root_cause: md,
+  fix: md,
+  verify: md,
+}).strict();
+export type TDiagnosis = z.infer<typeof Diagnosis>;
+
+export const LabMode = z.enum(['guided', 'assisted', 'independent', 'troubleshooting', 'exam-task', 'command']);
+export const Lab = z.object({
+  id,
+  title: z.string(),
+  version: z.number().int().positive(),
+  mode: LabMode,
+  level: Level,
+  minutes: z.number().int().positive(),
+  summary: z.string(),
+  story: md.optional(),
+  objectives: z.array(id).min(1),
+  skills: z.array(slug).min(1),
+  commands: z.array(slug).default([]),
+  prerequisites: z.array(id).default([]),
+  learning: z.array(z.string()).min(1),
+  topology: Topology,
+  /** Capabilities the lab needs beyond SSH: 'console' (serial console), 'repo' (local package mirror). */
+  requires: z.array(z.enum(['console', 'repo'])).default([]),
+  setup: z.array(componentUse).default([]),
+  faults: z.array(componentUse).default([]),
+  tasks: z.array(Task).min(1),
+  diagnosis: Diagnosis.optional(),
+  grading: z.object({
+    reboot: z.boolean().default(false),
+    pass_score: z.number().min(1).max(100).default(100),
+  }).strict().default({ reboot: false, pass_score: 100 }),
+  solution: md,
+  expiry_minutes: z.number().int().positive().optional(),
+  tags: z.array(z.string()).default([]),
+}).strict();
+export type TLab = z.infer<typeof Lab>;
+
+export const MockExam = z.object({
+  id,
+  title: z.string(),
+  version: z.number().int().positive(),
+  minutes: z.number().int().positive(),
+  summary: z.string(),
+  instructions: md,
+  topology: Topology,
+  requires: z.array(z.enum(['console', 'repo'])).default([]),
+  setup: z.array(componentUse).default([]),
+  faults: z.array(componentUse).default([]),
+  tasks: z.array(Task.extend({ points: z.number().int().positive(), objectives: z.array(id).min(1) })).min(3),
+  pass_score: z.number().min(1).max(100).default(70),
+  solution: md,
+}).strict();
+export type TMockExam = z.infer<typeof MockExam>;

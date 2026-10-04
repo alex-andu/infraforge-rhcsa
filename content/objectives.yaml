@@ -1,0 +1,102 @@
+# EX200 (RHCSA) objectives for Red Hat Enterprise Linux 10.
+# Copied verbatim from the official exam page. Update this file when Red Hat changes the list;
+# ids are stable keys used by lessons, labs, quizzes and the readiness engine. Never reuse a retired id.
+exam: EX200
+title: Red Hat Certified System Administrator (RHCSA) exam
+platform: Red Hat Enterprise Linux 10
+source: https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam
+verified: 2026-10-04
+note: "As with all Red Hat performance-based exams, configurations must persist after reboot without intervention."
+domains:
+  - id: TOOLS
+    title: "Understand and use essential tools"
+    objectives:
+      - { id: TOOLS-01, text: "Access a shell prompt and issue commands with correct syntax" }
+      - { id: TOOLS-02, text: "Use input-output redirection (>, >>, |, 2>, etc.)" }
+      - { id: TOOLS-03, text: "Use grep and regular expressions to analyze text" }
+      - { id: TOOLS-04, text: "Access remote systems using SSH" }
+      - { id: TOOLS-05, text: "Log in and switch users in multi-user targets" }
+      - { id: TOOLS-06, text: "Archive, compress, unpack, and uncompress files using tar, gzip, and bzip2" }
+      - { id: TOOLS-07, text: "Create and edit text files" }
+      - { id: TOOLS-08, text: "Create, delete, copy, and move files and directories" }
+      - { id: TOOLS-09, text: "Create hard and soft links" }
+      - { id: TOOLS-10, text: "List, set, and change standard ugo/rwx permissions" }
+      - { id: TOOLS-11, text: "Locate, read, and use system documentation including man, info, and files in /usr/share/doc" }
+  - id: SW
+    title: "Manage software"
+    objectives:
+      - { id: SW-01, text: "Configure access to RPM repositories" }
+      - { id: SW-02, text: "Install and remove RPM software packages" }
+      - { id: SW-03, text: "Configure access to Flatpak repositories" }
+      - { id: SW-04, text: "Install and remove Flatpak software packages" }
+  - id: SCRIPT
+    title: "Create simple shell scripts"
+    objectives:
+      - { id: SCRIPT-01, text: "Conditionally execute code (use of: if, test, [], etc.)" }
+      - { id: SCRIPT-02, text: "Use Looping constructs (for, etc.) to process file, command line input" }
+      - { id: SCRIPT-03, text: "Process script inputs ($1, $2, etc.)" }
+      - { id: SCRIPT-04, text: "Processing output of shell commands within a script" }
+  - id: RUN
+    title: "Operate running systems"
+    objectives:
+      - { id: RUN-01, text: "Boot, reboot, and shut down a system normally" }
+      - { id: RUN-02, text: "Boot systems into different targets manually" }
+      - { id: RUN-03, text: "Interrupt the boot process in order to gain access to a system" }
+      - { id: RUN-04, text: "Identify CPU/memory intensive processes and kill processes" }
+      - { id: RUN-05, text: "Adjust process scheduling" }
+      - { id: RUN-06, text: "Manage tuning profiles" }
+      - { id: RUN-07, text: "Locate and interpret system log files and journals" }
+      - { id: RUN-08, text: "Preserve system journals" }
+      - { id: RUN-09, text: "Start, stop, and check the status of network services" }
+      - { id: RUN-10, text: "Securely transfer files between systems" }
+  - id: STOR
+    title: "Configure local storage"
+    objectives:
+      - { id: STOR-01, text: "List, create, and delete partitions on GPT disks" }
+      - { id: STOR-02, text: "Create and remove physical volumes" }
+      - { id: STOR-03, text: "Assign physical volumes to volume groups" }
+      - { id: STOR-04, text: "Create and delete logical volumes" }
+      - { id: STOR-05, text: "Configure systems to mount file systems at boot by universally unique ID (UUID) or label" }
+      - { id: STOR-06, text: "Add new partitions and logical volumes, and swap to a system non-destructively" }
+  - id: FS
+    title: "Create and configure file systems"
+    objectives:
+      - { id: FS-01, text: "Create, mount, unmount, and use VFAT, ext4, and XFS file systems" }
+      - { id: FS-02, text: "Mount and unmount network file systems using NFS" }
+      - { id: FS-03, text: "Configure autofs" }
+      - { id: FS-04, text: "Extend existing logical volumes" }
+      - { id: FS-05, text: "Diagnose and correct file permission problems" }
+  - id: DEPLOY
+    title: "Deploy, configure, and maintain systems"
+    objectives:
+      - { id: DEPLOY-01, text: "Schedule tasks using at, cron and systemd timer units" }
+      - { id: DEPLOY-02, text: "Start and stop services and configure services to start automatically at boot" }
+      - { id: DEPLOY-03, text: "Configure systems to boot into a specific target automatically" }
+      - { id: DEPLOY-04, text: "Configure time service clients" }
+      - { id: DEPLOY-05, text: "Install and update software packages from Red Hat Content Delivery Network, a remote repository, or from the local file system" }
+      - { id: DEPLOY-06, text: "Modify the system bootloader" }
+  - id: NET
+    title: "Manage basic networking"
+    objectives:
+      - { id: NET-01, text: "Configure IPv4 and IPv6 addresses" }
+      - { id: NET-02, text: "Configure hostname resolution" }
+      - { id: NET-03, text: "Configure network services to start automatically at boot" }
+      - { id: NET-04, text: "Restrict network access using firewalld and firewall-cmd" }
+  - id: USERS
+    title: "Manage users and groups"
+    objectives:
+      - { id: USERS-01, text: "Create, delete, and modify local user accounts" }
+      - { id: USERS-02, text: "Change passwords and adjust password aging for local user accounts" }
+      - { id: USERS-03, text: "Create, delete, and modify local groups and group memberships" }
+      - { id: USERS-04, text: "Configure privileged access" }
+  - id: SEC
+    title: "Manage security"
+    objectives:
+      - { id: SEC-01, text: "Configure firewall settings using firewall-cmd/firewalld" }
+      - { id: SEC-02, text: "Manage default file permissions" }
+      - { id: SEC-03, text: "Configure key-based authentication for SSH" }
+      - { id: SEC-04, text: "Set enforcing and permissive modes for SELinux" }
+      - { id: SEC-05, text: "List and identify SELinux file and process context" }
+      - { id: SEC-06, text: "Restore default file contexts" }
+      - { id: SEC-07, text: "Manage SELinux port labels" }
+      - { id: SEC-08, text: "Use Boolean settings to modify system SELinux settings" }
