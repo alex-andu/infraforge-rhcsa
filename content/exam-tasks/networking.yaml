@@ -1,0 +1,276 @@
+# Exam-style tasks: host names, name resolution, NetworkManager profiles on the second NIC and SSH
+# (XT-NET-01..06). Tasks on {{servera.nic2}} all share the nic2 resource and are never drawn together; XT-NET-01,
+# XT-NET-03 and XT-NET-06 need no second NIC. The first NIC is never touched, not even by the faults.
+tasks:
+  - id: XT-NET-01
+    category: networking
+    level: foundation
+    title: A new name and a licence server
+    summary: Set a persistent static host name and make a server that is not in DNS resolvable through /etc/hosts.
+    points: 15
+    minutes: 6
+    objectives: [NET-02]
+    skills: [name-resolution]
+    commands: [hostnamectl, getent]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [hostname]
+    description: |
+      - The static host name of servera must be **`ravenmoor01.{{lab.domain}}`**.
+      - The licence server is not registered in DNS. On servera, the names **`licsrv.{{lab.domain}}`** and
+        **`licsrv`** must both resolve to **`192.0.2.140`** through the system resolver.
+    checks:
+      - { type: hostname, name: "ravenmoor01.{{lab.domain}}" }
+      - { type: resolves, name: "licsrv.{{lab.domain}}", address: 192.0.2.140 }
+      - { type: resolves, name: licsrv, address: 192.0.2.140 }
+    solution: |
+      ```bash
+      hostnamectl hostname ravenmoor01.{{lab.domain}}
+      hostnamectl; cat /etc/hostname
+      echo '192.0.2.140 licsrv.{{lab.domain}} licsrv' >> /etc/hosts
+      getent hosts licsrv; getent hosts licsrv.{{lab.domain}}
+      ```
+      `hostnamectl hostname` writes /etc/hostname (the static name read at boot) and renames the running system; the
+      `hostname` command alone changes only the running name. /etc/hosts is consulted before DNS (`hosts: files dns`
+      in /etc/nsswitch.conf); test with `getent`, which uses the same resolver as applications, not with `dig`.
+    tags: [hostnamectl, hosts, getent]
+
+  - id: XT-NET-02
+    category: networking
+    level: foundation
+    title: Static address for the backup link
+    summary: Create a NetworkManager profile with a static IPv4 address and no gateway on the second interface, active at every boot.
+    points: 10
+    minutes: 6
+    objectives: [NET-01, NET-03]
+    skills: [networkmanager, ip-addressing]
+    commands: [nmcli, ip]
+    needs: { disks: 0, nic2: true, serverb: false }
+    description: |
+      Create a NetworkManager connection profile named **`mill-backup`** for the interface **`{{servera.nic2}}`**:
+
+      - IPv4 address **`{{servera.spare_ip2}}/{{lab.prefix}}`**, configured manually,
+      - **no** default gateway on this profile (the default route stays on the first interface),
+      - it must be the active profile on {{servera.nic2}} and come up by itself at every boot.
+    checks:
+      - { type: nm_connection, name: mill-backup, device: "{{servera.nic2}}", method4: manual, address4: "{{servera.spare_ip2}}/{{lab.prefix}}", autoconnect: true }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "{{servera.spare_ip2}}/{{lab.prefix}}" }
+      - { type: command, run: "nmcli -g GENERAL.CONNECTION device show {{servera.nic2}}", stdout_equals: mill-backup, label: "mill-backup is the active profile on {{servera.nic2}}" }
+      - { type: command, run: "ip -4 route show default dev {{servera.nic2}}", stdout_equals: "", label: "No default route through {{servera.nic2}}" }
+    solution: |
+      ```bash
+      nmcli device status; nmcli connection show          # note any automatic profile on {{servera.nic2}}
+      nmcli connection add type ethernet ifname {{servera.nic2}} con-name mill-backup \
+          ipv4.method manual ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}} connection.autoconnect yes
+      nmcli connection up mill-backup
+      ip -br address show {{servera.nic2}}; ip route
+      ```
+      Without `ipv4.gateway` the profile adds only the on-link route of its subnet. If an automatic profile such as
+      "Wired connection 1" was bound to {{servera.nic2}}, delete it (never the profile of the first interface) so
+      that only `mill-backup` can claim the interface at boot.
+    tags: [nmcli, ipv4, autoconnect]
+
+  - id: XT-NET-03
+    category: networking
+    level: intermediate
+    title: Keys and a manifest for lorcan
+    summary: Set up password-less key login from servera to serverb for one user and fetch a file over SSH with the right owner.
+    points: 15
+    minutes: 10
+    objectives: [SEC-03, TOOLS-04, RUN-10]
+    skills: [ssh-keys, remote-access]
+    commands: [ssh-keygen, ssh-copy-id, ssh, scp]
+    needs: { disks: 0, nic2: false, serverb: true }
+    setup:
+      - { node: servera, component: local-users, with: { users: lorcan, password: Lorcan-Remote-2026 } }
+      - { node: serverb, component: local-users, with: { users: lorcan, password: Lorcan-Remote-2026 } }
+      - { node: serverb, component: sshd-password-auth }
+      - node: serverb
+        component: file-content
+        with: { path: /srv/lorcan-drop/manifest.txt, content: "Manifest 7781 prepared on serverb for lorcan", owner: lorcan, group: lorcan, mode: "0640" }
+    description: |
+      The user **`lorcan`** exists on servera and on serverb; his password on both machines is `Lorcan-Remote-2026`.
+
+      - lorcan on servera must be able to log in to **`lorcan@serverb`** with an SSH key, without any password or
+        passphrase prompt.
+      - Copy **`/srv/lorcan-drop/manifest.txt`** from serverb to **`/home/lorcan/inbound/manifest.txt`** on servera
+        over SSH. The copy and the `inbound` directory must be owned by `lorcan`.
+    checks:
+      - { type: ssh_key_login, from_user: lorcan, to_host: serverb, to_user: lorcan }
+      - { type: file_contains, path: /home/lorcan/inbound/manifest.txt, pattern: "Manifest 7781 prepared on serverb for lorcan", fixed: true, label: The manifest was copied from serverb }
+      - { type: owner, path: /home/lorcan/inbound/manifest.txt, user: lorcan }
+      - { type: owner, path: /home/lorcan/inbound, user: lorcan }
+    solution: |
+      ```bash
+      su - lorcan
+      ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+      ssh-copy-id lorcan@serverb                  # password Lorcan-Remote-2026, the last one you type
+      ssh lorcan@serverb hostname                 # no prompt
+      mkdir -p ~/inbound
+      scp lorcan@serverb:/srv/lorcan-drop/manifest.txt ~/inbound/
+      exit
+      ```
+      Do it as lorcan: a key generated by root lands in /root/.ssh, and files copied by root belong to root.
+      ssh-copy-id appends the public key to ~/.ssh/authorized_keys on serverb with the modes sshd requires (700 on
+      the directory, 600 on the file).
+    tags: [ssh, ssh-keygen, ssh-copy-id, scp]
+
+  - id: XT-NET-04
+    category: networking
+    level: intermediate
+    title: Dual-stack storage interface
+    summary: Create a profile with static IPv4 and IPv6 addresses, a DNS server and autoconnect, and give its address a local name.
+    points: 20
+    minutes: 12
+    objectives: [NET-01, NET-02, NET-03]
+    skills: [networkmanager, ip-addressing, name-resolution]
+    commands: [nmcli, ip, getent]
+    needs: { disks: 0, nic2: true, serverb: false }
+    description: |
+      Configure the interface **`{{servera.nic2}}`** with a NetworkManager connection profile named
+      **`nimbus-dual`**:
+
+      | Setting | Value |
+      |---|---|
+      | IPv4 address (manual) | `{{servera.spare_ip2}}/{{lab.prefix}}`, no gateway |
+      | IPv6 address (manual) | `fd7a:3c:51::25/64` |
+      | DNS server | `{{lab.dns}}` |
+      | Starts at boot | yes, and it is the active profile on {{servera.nic2}} |
+
+      On servera, the names **`nimbus-store.{{lab.domain}}`** and **`nimbus-store`** must resolve to
+      **`{{servera.spare_ip2}}`** through `/etc/hosts`.
+    checks:
+      - { type: nm_connection, name: nimbus-dual, device: "{{servera.nic2}}", method4: manual, address4: "{{servera.spare_ip2}}/{{lab.prefix}}", dns4: ["{{lab.dns}}"], method6: manual, address6: "fd7a:3c:51::25/64", autoconnect: true }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "{{servera.spare_ip2}}/{{lab.prefix}}" }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "fd7a:3c:51::25/64" }
+      - { type: command, run: "nmcli -g GENERAL.CONNECTION device show {{servera.nic2}}", stdout_equals: nimbus-dual, label: "nimbus-dual is the active profile on {{servera.nic2}}" }
+      - { type: command, run: "ip -4 route show default dev {{servera.nic2}}", stdout_equals: "", label: "No IPv4 default route through {{servera.nic2}}" }
+      - { type: resolves, name: "nimbus-store.{{lab.domain}}", address: "{{servera.spare_ip2}}" }
+      - { type: resolves, name: nimbus-store, address: "{{servera.spare_ip2}}" }
+      - { type: file_contains, path: /etc/hosts, pattern: '^[[:space:]]*{{servera.spare_ip2}}[[:space:]].*nimbus-store', label: nimbus-store is defined in /etc/hosts }
+    solution: |
+      ```bash
+      nmcli connection add type ethernet ifname {{servera.nic2}} con-name nimbus-dual \
+          ipv4.method manual ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}} ipv4.dns {{lab.dns}} \
+          ipv6.method manual ipv6.addresses fd7a:3c:51::25/64 connection.autoconnect yes
+      nmcli connection up nimbus-dual
+      ip -br address show {{servera.nic2}}
+      echo '{{servera.spare_ip2}} nimbus-store.{{lab.domain}} nimbus-store' >> /etc/hosts
+      getent hosts nimbus-store
+      ```
+      `ipv4.method manual` and `ipv6.method manual` are required for static addresses (nmcli sets them when you give
+      addresses while creating the profile). Leaving `ipv4.gateway` empty keeps the default route on the first
+      interface. `nmcli connection up` applies the stored profile now; autoconnect applies it at boot.
+    tags: [nmcli, ipv4, ipv6, dns, hosts]
+
+  - id: XT-NET-05
+    category: networking
+    level: advanced
+    title: The replication link after maintenance
+    summary: Repair a profile that lost its autoconnect and prefix, is pushed aside by a forgotten test profile, and whose peer name resolves to an old address.
+    points: 25
+    minutes: 20
+    objectives: [NET-01, NET-02, NET-03]
+    skills: [networkmanager, ip-addressing, name-resolution]
+    commands: [nmcli, ip, getent]
+    needs: { disks: 0, nic2: true, serverb: false }
+    setup:
+      - component: nm-static-profile
+        with: { name: oakline-repl, device: "{{servera.nic2}}", address4: "{{servera.spare_ip2}}/{{lab.prefix}}", dns4: "{{lab.dns}}" }
+    faults:
+      - { component: nm-profile-modify, with: { name: oakline-repl, property: ipv4.addresses, value: "{{servera.spare_ip2}}/29" } }
+      - { component: nm-profile-modify, with: { name: oakline-repl, property: connection.autoconnect, value: "no" } }
+      - { component: xtb-net-extra-profile, with: { name: oakline-test, device: "{{servera.nic2}}", address4: 198.51.100.40/24, priority: 20 } }
+      - { component: hosts-entry, with: { address: 192.0.2.66, names: "osprey-sync.{{lab.domain}} osprey-sync" } }
+    description: |
+      servera replicates over the interface **`{{servera.nic2}}`** with the connection profile **`oakline-repl`**.
+      Since a maintenance window the link does not work. Repair it so that:
+
+      - `oakline-repl` is the profile active on {{servera.nic2}}, now and after every reboot, without anyone
+        activating it by hand;
+      - {{servera.nic2}} carries exactly one IPv4 address, **`{{servera.spare_ip2}}/{{lab.prefix}}`**, and it is the
+        only address stored in `oakline-repl`;
+      - on servera, **`osprey-sync`** and **`osprey-sync.{{lab.domain}}`** resolve to **`{{servera.spare_ip2}}`**
+        and to no other address.
+
+      Do not delete or rename `oakline-repl`.
+    checks:
+      - { type: nm_connection, name: oakline-repl, device: "{{servera.nic2}}", method4: manual, address4: "{{servera.spare_ip2}}/{{lab.prefix}}", autoconnect: true }
+      - { type: command, run: "nmcli -g ipv4.addresses connection show oakline-repl", stdout_equals: "{{servera.spare_ip2}}/{{lab.prefix}}", label: oakline-repl stores exactly one IPv4 address }
+      - { type: command, run: "nmcli -g GENERAL.CONNECTION device show {{servera.nic2}}", stdout_equals: oakline-repl, label: "oakline-repl is the active profile on {{servera.nic2}} after boot" }
+      - { type: command, run: "ip -4 -o addr show dev {{servera.nic2}} | awk '{print $4}'", stdout_equals: "{{servera.spare_ip2}}/{{lab.prefix}}", label: "{{servera.nic2}} carries only {{servera.spare_ip2}}/{{lab.prefix}}" }
+      - { type: resolves, name: "osprey-sync.{{lab.domain}}", address: "{{servera.spare_ip2}}" }
+      - { type: resolves, name: osprey-sync, address: "{{servera.spare_ip2}}" }
+      - { type: command, run: "getent hosts osprey-sync | awk '{print $1}' | sort -u", stdout_equals: "{{servera.spare_ip2}}", label: osprey-sync has no other (stale) address }
+    solution: |
+      ```bash
+      nmcli device status                       # {{servera.nic2}} is held by oakline-test, not oakline-repl
+      nmcli -f NAME,UUID,DEVICE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show
+      nmcli -f connection.autoconnect,ipv4.addresses connection show oakline-repl   # autoconnect no, /29
+      nmcli connection delete oakline-test      # or: nmcli connection modify oakline-test connection.autoconnect no
+      nmcli connection modify oakline-repl connection.autoconnect yes ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}}
+      nmcli connection up oakline-repl
+      ip -br address show {{servera.nic2}}
+      sed -i 's/^192\.0\.2\.66[[:space:]]/{{servera.spare_ip2}} /' /etc/hosts
+      getent hosts osprey-sync
+      ```
+      Three independent problems: `oakline-repl` was set to `autoconnect no` and stored with a /29 prefix, and a
+      test profile bound to the same interface has a higher `autoconnect-priority`, so it wins at every boot even
+      after `oakline-repl` is fixed; it has to go (or lose its autoconnect). The old /etc/hosts line wins over DNS
+      because `files` comes first in nsswitch.conf; correct it rather than adding a second line.
+    tags: [nmcli, autoconnect, repair, hosts]
+
+  - id: XT-NET-06
+    category: networking
+    level: advanced
+    title: Keys first, then lock the door
+    summary: Set up key login from serverb to servera, then disable password logins and two more sshd features through a drop-in that really takes effect.
+    points: 20
+    minutes: 18
+    objectives: [SEC-03, TOOLS-04]
+    skills: [ssh-keys, remote-access]
+    commands: [ssh-keygen, ssh-copy-id, ssh, sshd, systemctl]
+    needs: { disks: 0, nic2: false, serverb: true }
+    uses: [sshd]
+    setup:
+      - { node: servera, component: local-users, with: { users: ottavio, password: Ottavio-Shell-2026 } }
+      - { node: serverb, component: local-users, with: { users: ottavio, password: Ottavio-Shell-2026 } }
+      - { node: servera, component: sshd-password-auth }
+      - { node: serverb, component: sshd-password-auth }
+    description: |
+      The user **`ottavio`** exists on servera and on serverb; his password on both machines is
+      `Ottavio-Shell-2026`. You can log in to serverb as ottavio over SSH.
+
+      - ottavio on **serverb** must be able to log in to **`ottavio@servera`** with an SSH key, without any password
+        or passphrase prompt.
+      - sshd on **servera** must use these settings: `PasswordAuthentication no`, `X11Forwarding no` and
+        `ClientAliveInterval 300`. Configure them in a file under `/etc/ssh/sshd_config.d/`, not in
+        `/etc/ssh/sshd_config`.
+      - sshd on servera must keep running and start at boot.
+    checks:
+      - { type: ssh_key_login, node: serverb, from_user: ottavio, to_host: servera, to_user: ottavio }
+      - { type: sshd_option, option: PasswordAuthentication, value: "no" }
+      - { type: sshd_option, option: X11Forwarding, value: "no" }
+      - { type: sshd_option, option: ClientAliveInterval, value: "300" }
+      - { type: command, run: "grep -Eiqs '^[[:space:]]*PasswordAuthentication[[:space:]]+no[[:space:]]*$' /etc/ssh/sshd_config.d/*.conf", label: PasswordAuthentication no is set in a drop-in }
+      - { type: command, run: "grep -Eiqs '^[[:space:]]*X11Forwarding[[:space:]]+no[[:space:]]*$' /etc/ssh/sshd_config.d/*.conf", label: X11Forwarding no is set in a drop-in }
+      - { type: service, unit: sshd, active: true, enabled: true }
+    solution: |
+      Install the key while password logins still work:
+      ```bash
+      ssh ottavio@serverb                       # password Ottavio-Shell-2026
+      ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+      ssh-copy-id ottavio@servera               # password Ottavio-Shell-2026
+      ssh ottavio@servera hostname              # no prompt
+      exit
+      ```
+      Then on servera, as root:
+      ```bash
+      grep -ri -e passwordauthentication -e x11forwarding /etc/ssh/sshd_config.d/   # 00-provisioning.conf: yes, 50-redhat.conf: X11Forwarding yes
+      printf '%s\n' 'PasswordAuthentication no' 'X11Forwarding no' 'ClientAliveInterval 300' > /etc/ssh/sshd_config.d/00-hardening.conf
+      sshd -t && systemctl reload sshd
+      sshd -T | grep -E '^(passwordauthentication|x11forwarding|clientaliveinterval) '
+      ```
+      sshd keeps the **first** value it reads for each keyword, and the drop-ins are read in name order at the top of
+      sshd_config, so the file must sort before `00-provisioning.conf` (or that file must be corrected) and before
+      `50-redhat.conf`. `sshd -T` shows the effective values. Disabling passwords first would make ssh-copy-id fail.
+    tags: [ssh, sshd, drop-in, ssh-copy-id]

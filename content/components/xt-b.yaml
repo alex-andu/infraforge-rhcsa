@@ -131,3 +131,33 @@ components:
       rpm -q "$p" >/dev/null 2>&1 || dnf -y -q install "$p" >/dev/null
     verify: |
       rpm -q {{package}} >/dev/null
+
+  - id: xtb-net-extra-profile
+    kind: fault
+    title: Competing NetworkManager profile on a secondary interface
+    description: >
+      Adds a second connection profile bound to the same secondary interface, with another static IPv4 address,
+      `connection.autoconnect yes` and a higher `connection.autoconnect-priority`, and activates it, as a test profile
+      someone forgot to remove would. The intended profile is deactivated (one device carries one active profile),
+      and at every boot NetworkManager prefers the competing profile because of its priority. Refuses to run against
+      the interface that holds the default route (the management NIC).
+    params:
+      name: { type: name, description: Name of the competing profile }
+      device: { type: name, description: "Interface name, normally {{servera.nic2}}" }
+      address4: { type: cidr4, description: "IPv4 address with prefix of the competing profile, e.g. 198.51.100.40/24" }
+      priority: { type: int, default: 20, description: "connection.autoconnect-priority (higher wins; the default of other profiles is 0)" }
+    script: |
+      name={{name}}; dev={{device}}; a4={{address4}}; prio={{priority}}
+      command -v nmcli >/dev/null || { echo "nmcli is missing (NetworkManager is part of every RHEL 10 template)" >&2; exit 1; }
+      ip link show dev "$dev" >/dev/null 2>&1 || { echo "no interface named $dev" >&2; exit 1; }
+      mgmt=$(ip -o -4 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") print $(i + 1)}' | sort -u)
+      if printf '%s\n' "$mgmt" | grep -qxF -- "$dev"; then echo "$dev holds the default route (management link); refusing to touch it" >&2; exit 1; fi
+      [[ $prio =~ ^[0-9]{1,3}$ ]] && [ "$prio" -ge 1 ] || { echo "priority must be between 1 and 999" >&2; exit 1; }
+      if nmcli -g connection.id connection show "$name" >/dev/null 2>&1; then nmcli connection delete "$name" >/dev/null; fi
+      nmcli connection add type ethernet ifname "$dev" con-name "$name" connection.autoconnect yes \
+        connection.autoconnect-priority "$prio" ipv4.method manual ipv4.addresses "$a4" ipv6.method disabled >/dev/null
+      nmcli connection up "$name" >/dev/null
+    verify: |
+      [ "$(nmcli -g GENERAL.CONNECTION device show {{device}})" = {{name}} ] \
+        && [ "$(nmcli -g connection.autoconnect connection show {{name}})" = yes ] \
+        && ip -o -4 addr show dev {{device}} | grep -qF -- " "{{address4}}" "
