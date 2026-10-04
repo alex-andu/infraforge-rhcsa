@@ -10,6 +10,10 @@ import * as S from '../../shared/schema.ts';
 
 export const CONTENT_DIR = path.resolve(import.meta.dirname, '..', '..', 'content');
 
+/** Answer patterns that would read as regex syntax if shown to a learner. */
+const REGEXY = /[\\()[\]|?*+^$]/;
+const accepts = (answers: string[], text: string) => answers.some((a) => { try { return new RegExp(`^(?:${a})$`).test(text.trim().replace(/\s+/g, ' ')); } catch { return false; } });
+
 export interface Issue { level: 'error' | 'warn'; file: string; message: string }
 export interface Lesson { meta: S.TLessonMeta; body: string; words: number; file: string }
 
@@ -130,7 +134,11 @@ export function loadContent(dir = CONTENT_DIR): Content {
       questions.set(q.id, { ...q, lesson: data.lesson });
       if (q.type === 'single' && q.options.filter((o) => o.correct).length !== 1) err(f, `${q.id}: single needs exactly one correct option`);
       if (q.type === 'multi' && q.options.filter((o) => o.correct).length !== q.select) err(f, `${q.id}: select=${q.select} but ${q.options.filter((o) => o.correct).length} correct`);
-      if (q.type === 'command') for (const a of q.answers) { try { new RegExp(a); } catch { err(f, `${q.id}: invalid answer regex ${a}`); } }
+      if (q.type === 'command') {
+        for (const a of q.answers) { try { new RegExp(a); } catch { err(f, `${q.id}: invalid answer regex ${a}`); } }
+        if (!q.example && REGEXY.test(q.answers[0])) err(f, `${q.id}: answers[0] is a pattern; add an "example" with a literal accepted command`);
+        if (q.example && !accepts(q.answers, q.example)) err(f, `${q.id}: example "${q.example}" is not accepted by its own answers`);
+      }
     }
   }
 
@@ -140,7 +148,11 @@ export function loadContent(dir = CONTENT_DIR): Content {
     for (const x of data?.commands ?? []) {
       if (commands.has(x.id)) err(f, `duplicate command ${x.id}`);
       commands.set(x.id, x);
-      for (const d of x.drills) for (const a of d.answers) { try { new RegExp(a); } catch { err(f, `${x.id}/${d.id}: invalid answer regex`); } }
+      for (const d of x.drills) {
+        for (const a of d.answers) { try { new RegExp(a); } catch { err(f, `${x.id}/${d.id}: invalid answer regex`); } }
+        if (!d.example && REGEXY.test(d.answers[0])) err(f, `${x.id}/${d.id}: answers[0] is a pattern; add an "example" with a literal accepted command`);
+        if (d.example && !accepts(d.answers, d.example)) err(f, `${x.id}/${d.id}: example "${d.example}" is not accepted by its own answers`);
+      }
     }
   }
 

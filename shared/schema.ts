@@ -110,7 +110,7 @@ export const Question = z.discriminatedUnion('type', [
   z.object({ type: z.literal('single'), ...qbase, options: z.array(option).min(2) }).strict(),
   z.object({ type: z.literal('multi'), ...qbase, options: z.array(option).min(3), select: z.number().int().min(2) }).strict(),
   /** Free-text command completion; answers are anchored regular expressions matched after whitespace normalisation. */
-  z.object({ type: z.literal('command'), ...qbase, answers: z.array(z.string()).min(1), placeholder: z.string().optional() }).strict(),
+  z.object({ type: z.literal('command'), ...qbase, answers: z.array(z.string()).min(1), placeholder: z.string().optional(), example: z.string().optional() }).strict(),
   /** Items listed in the correct order; the client receives them shuffled. */
   z.object({ type: z.literal('order'), ...qbase, items: z.array(z.string()).min(3) }).strict(),
 ]);
@@ -135,7 +135,7 @@ export const Command = z.object({
   exam: md,
   beyond: z.boolean().default(false),
   /** Quick recall drills, graded on the server. */
-  drills: z.array(z.object({ id, prompt: md, answers: z.array(z.string()).min(1), explain: md }).strict()).default([]),
+  drills: z.array(z.object({ id, prompt: md, answers: z.array(z.string()).min(1), example: z.string().optional(), explain: md }).strict()).default([]),
 }).strict();
 export type TCommand = z.infer<typeof Command>;
 export const CommandFile = z.object({ commands: z.array(Command).min(1) }).strict();

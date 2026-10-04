@@ -148,7 +148,7 @@ export async function buildApp(deps: AppDeps) {
     const text = normCommand(String(req.body?.text ?? ''));
     const correct = d.answers.some((a) => new RegExp(`^(?:${a})$`).test(text));
     db.prepare('INSERT INTO answers (user_id, source, item_id, ref, correct, response, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(req.user!.id, 'drill', d.id, c.id, correct ? 1 : 0, JSON.stringify(text).slice(0, 1000), Date.now());
-    return { correct, explain: d.explain, example: d.answers[0] };
+    return { correct, explain: d.explain, example: d.example ?? d.answers[0] };
   });
 
   app.get<{ Querystring: { q?: string } }>('/api/search', async (req) => search(index, String(req.query.q ?? '')));
@@ -313,8 +313,22 @@ export async function buildApp(deps: AppDeps) {
       recentLabs: labImpact,
       exams,
       redo,
+      labsPassed: new Set(ev.attempts.filter((a) => a.kind === 'lab' && a.passed).map((a) => a.refId)).size,
       quiz: { answered: answers.n, correct: answers.c ?? 0 },
     };
+  });
+
+  // ------------------------------------------------------------- documentation (docs/*.md, rendered in the app)
+  const docsDir = path.resolve(import.meta.dirname, '..', 'docs');
+  const docList = () => (fs.existsSync(docsDir) ? fs.readdirSync(docsDir) : []).filter((f) => /^[A-Za-z0-9_-]+\.md$/.test(f)).sort().map((f) => {
+    const body = fs.readFileSync(path.join(docsDir, f), 'utf8');
+    return { id: f.replace(/\.md$/, ''), title: body.match(/^# (.+)$/m)?.[1] ?? f, body };
+  });
+  app.get('/api/docs', async () => docList().map(({ id, title }) => ({ id, title })));
+  app.get<{ Params: { id: string } }>('/api/docs/:id', async (req, reply) => {
+    const d = docList().find((x) => x.id === req.params.id);
+    if (!d) return reply.code(404).send({ error: 'No such document.' });
+    return d;
   });
 
   // ------------------------------------------------------------- infrastructure (admin)

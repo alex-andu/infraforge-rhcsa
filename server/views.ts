@@ -44,7 +44,7 @@ export function gradeQuestion(q: TQuestion, response: unknown): { correct: boole
     }
     case 'command': {
       const text = normCommand(r.text ?? '');
-      return { correct: q.answers.some((a) => new RegExp(`^(?:${a})$`).test(text)), answer: q.answers[0], explanation: q.explanation };
+      return { correct: q.answers.some((a) => new RegExp(`^(?:${a})$`).test(text)), answer: q.example ?? q.answers[0], explanation: q.explanation };
     }
     case 'order': {
       const got = r.items ?? [];

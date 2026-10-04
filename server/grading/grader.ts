@@ -11,6 +11,8 @@ import type { Executor } from '../lab/executor.ts';
 export interface CheckResult {
   task: string;
   id: string;
+  /** Check type (drives the "Why did this fail?" explanations). */
+  type: string;
   label: string;
   group: string;
   node: string;
@@ -20,6 +22,8 @@ export interface CheckResult {
   error?: boolean;
   persistent: boolean;
   weight: number;
+  /** Passed before the reboot but not after it (or the system never came back). */
+  lostOnReboot?: boolean;
 }
 export interface TaskResult { id: string; title: string; points: number; score: number; checks: CheckResult[] }
 export interface PhaseResult { tasks: TaskResult[]; at: number }
@@ -64,10 +68,10 @@ async function runCheck(task: TTask, c: TCheck, index: number, env: GradeEnv): P
   const weight = c.weight ?? 1;
   let resolved: TCheck;
   try { resolved = resolveDeep(c, env.facts); } catch (e) {
-    return { task: task.id, id, label: CHECK_LABEL(c), group: CHECK_GROUP(c), node: c.node ?? env.defaultNode, pass: false, observed: `grader error: ${(e as Error).message}`, expected: '', error: true, persistent, weight };
+    return { task: task.id, id, type: c.type, label: CHECK_LABEL(c), group: CHECK_GROUP(c), node: c.node ?? env.defaultNode, pass: false, observed: `grader error: ${(e as Error).message}`, expected: '', error: true, persistent, weight };
   }
   const node = impl.runOn?.(resolved as never) ?? resolved.node ?? env.defaultNode;
-  const base = { task: task.id, id, label: CHECK_LABEL(resolved), group: CHECK_GROUP(resolved), node, persistent, weight };
+  const base = { task: task.id, id, type: c.type, label: CHECK_LABEL(resolved), group: CHECK_GROUP(resolved), node, persistent, weight };
   const ex = env.executors.get(node);
   if (!ex) return { ...base, pass: false, observed: `no connection to node ${node}`, expected: '', error: true };
   try {
@@ -141,11 +145,11 @@ export async function grade(env: GradeEnv, hooks: GradeHooks, opts: { reboot: bo
         const post = after?.checks.find((x) => x.id === c.id);
         if (!report.reboot.ok) {
           report.persistence.failures.push({ task: t.id, label: c.label, observed: 'system did not come back after reboot' });
-          return { ...c, pass: false, observed: `${c.observed} → not verified: system did not come back after reboot` };
+          return { ...c, pass: false, lostOnReboot: c.pass, observed: `${c.observed} → not verified: system did not come back after reboot` };
         }
         if (!post) return c;
         if (c.pass && !post.pass) report.persistence.failures.push({ task: t.id, label: c.label, observed: post.observed });
-        return post.pass && c.pass ? c : { ...c, pass: false, observed: c.pass ? `before reboot ✓, after reboot: ${post.observed}` : c.observed };
+        return post.pass && c.pass ? c : { ...c, pass: false, lostOnReboot: c.pass, observed: c.pass ? `before reboot ✓, after reboot: ${post.observed}` : c.observed };
       });
       return { ...t, checks, score: taskScore(checks) };
     });
