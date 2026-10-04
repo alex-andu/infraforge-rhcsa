@@ -1,0 +1,289 @@
+tasks:
+  - id: XT-USERS-01
+    category: users
+    level: foundation
+    title: Accounts for the audit crew
+    summary: Create a group with a fixed GID and two accounts with fixed UIDs, comments, a login shell and supplementary membership.
+    points: 15
+    minutes: 8
+    objectives: [USERS-01, USERS-03]
+    skills: [users, groups]
+    commands: [groupadd, useradd, passwd, id, getent]
+    needs: { disks: 0, nic2: false, serverb: false }
+    description: |
+      Create the group **`auditcrew`** with GID **5310** and these two accounts, both with a home directory under
+      `/home` and the password `Exam-Pass-2026`:
+
+      | Login | UID | Comment | Login shell | Supplementary group |
+      |---|---|---|---|---|
+      | `adela` | 5311 | `Adela Voss` | `/bin/bash` | `auditcrew` |
+      | `boris` | 5312 | `Boris Lungu` | `/bin/sh` | `auditcrew` |
+
+      Each user keeps a private primary group of their own; `auditcrew` is a supplementary group only.
+    checks:
+      - { type: group_exists, group: auditcrew, gid: 5310 }
+      - { type: user_exists, user: adela, uid: 5311, comment: Adela Voss, shell: /bin/bash, home: /home/adela, primary_group: adela }
+      - { type: user_exists, user: boris, uid: 5312, comment: Boris Lungu, shell: /bin/sh, home: /home/boris, primary_group: boris }
+      - { type: group_member, user: adela, group: auditcrew }
+      - { type: group_member, user: boris, group: auditcrew }
+      - { type: path_exists, path: /home/boris, kind: dir }
+      - { type: password_matches, user: adela, password: Exam-Pass-2026 }
+      - { type: password_matches, user: boris, password: Exam-Pass-2026 }
+    solution: |
+      ```bash
+      groupadd -g 5310 auditcrew
+      useradd -u 5311 -c "Adela Voss" -s /bin/bash -G auditcrew adela
+      useradd -u 5312 -c "Boris Lungu" -s /bin/sh -G auditcrew boris
+      for u in adela boris; do echo 'Exam-Pass-2026' | passwd --stdin "$u"; done
+      id adela; id boris; getent passwd adela boris
+      ```
+
+      `-G` sets supplementary groups; `-g` would replace the private primary group, which the task does not want.
+    tags: [useradd, groupadd, uid, gid]
+
+  - id: XT-USERS-02
+    category: users
+    level: foundation
+    title: Password aging for a temporary analyst
+    summary: Create an account whose password must be changed every 45 days and whose account ends on a fixed date.
+    points: 10
+    minutes: 5
+    objectives: [USERS-02, USERS-01]
+    skills: [passwords, users]
+    commands: [useradd, passwd, chage]
+    needs: { disks: 0, nic2: false, serverb: false }
+    description: |
+      Create the user **`bruno`** with the password `Bruno-Temp-2026`. For this account:
+
+      - the password must be changed at least every **45** days,
+      - bruno is warned **10** days before his password expires,
+      - the whole account stops working after **2031-03-31**.
+    checks:
+      - { type: user_exists, user: bruno }
+      - { type: password_matches, user: bruno, password: Bruno-Temp-2026 }
+      - { type: password_aging, user: bruno, max_days: 45, warn_days: 10 }
+      - { type: password_aging, user: bruno, expire_date: "2031-03-31", label: bruno's account expires on 2031-03-31 }
+    solution: |
+      ```bash
+      useradd bruno
+      echo 'Bruno-Temp-2026' | passwd --stdin bruno
+      chage -M 45 -W 10 -E 2031-03-31 bruno
+      chage -l bruno
+      ```
+
+      `-M`/`-W` are password aging (the password must be changed); `-E` expires the whole account on that date.
+    tags: [chage, password-aging, expiry]
+
+  - id: XT-USERS-03
+    category: users
+    level: intermediate
+    title: Time-service operators
+    summary: Add two existing users to a new group without losing their other groups and delegate two exact commands through sudo, with a password.
+    points: 15
+    minutes: 10
+    objectives: [USERS-03, USERS-04]
+    skills: [groups, sudo]
+    commands: [groupadd, usermod, gpasswd, visudo, sudo, id]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: "farid felix", group: flightdeck, password: Exam-Pass-2026 } }
+    description: |
+      The users **`farid`** and **`felix`** already exist.
+
+      - Create the group **`fleetops`** and make both users members of it. They must stay members of their current
+        groups.
+      - Members of `fleetops` may run exactly these two commands as root with sudo, after typing **their own
+        password**:
+        - `/usr/bin/systemctl restart chronyd`
+        - `/usr/bin/chronyc makestep`
+
+        They get no other sudo rights. All sudoers files must stay valid.
+    checks:
+      - { type: group_exists, group: fleetops }
+      - { type: group_member, user: farid, group: fleetops }
+      - { type: group_member, user: felix, group: fleetops }
+      - { type: group_member, user: farid, group: flightdeck, label: farid is still a member of flightdeck }
+      - { type: group_member, user: felix, group: flightdeck, label: felix is still a member of flightdeck }
+      - { type: sudo_privilege, user: farid, command: /usr/bin/systemctl restart chronyd, nopasswd: false }
+      - { type: sudo_privilege, user: felix, command: /usr/bin/chronyc makestep, nopasswd: false }
+      - { type: sudo_privilege, user: felix, command: /usr/bin/systemctl stop chronyd, allowed: false, label: felix may not stop chronyd }
+      - { type: sudo_privilege, user: farid, command: /usr/bin/bash, allowed: false, label: farid may not start a root shell }
+      - { type: sudoers_valid }
+    solution: |
+      ```bash
+      groupadd fleetops
+      usermod -aG fleetops farid          # -a: append, keep flightdeck
+      gpasswd -a felix fleetops           # same result
+      cat > /etc/sudoers.d/fleetops <<'EOF'
+      %fleetops ALL=(root) /usr/bin/systemctl restart chronyd, /usr/bin/chronyc makestep
+      EOF
+      chmod 440 /etc/sudoers.d/fleetops
+      visudo -c
+      sudo -l -U farid
+      ```
+
+      A command listed with its arguments allows exactly that command line. Without `NOPASSWD:` sudo asks for the
+      user's own password. `usermod -G` without `-a` would have removed `flightdeck`.
+    tags: [sudo, sudoers.d, usermod, groups]
+
+  - id: XT-USERS-04
+    category: users
+    level: intermediate
+    title: Offboarding two team members
+    summary: Remove one account with its home directory and mail spool, and disable another without deleting it.
+    points: 15
+    minutes: 10
+    objectives: [USERS-01, USERS-02, USERS-03]
+    skills: [users, groups, passwords]
+    commands: [userdel, usermod, passwd, gpasswd, id, getent]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: "caius celina", group: coastal, password: Exam-Pass-2026 } }
+      - component: file-content
+        with: { path: /home/caius/handover.txt, content: "Handover notes for the coastal project", owner: caius, group: caius, mode: "0600" }
+    description: |
+      The users **`caius`** and **`celina`** are members of the group **`coastal`**.
+
+      - **caius** has left: remove his account together with his home directory and his mail spool.
+      - **celina** is on long leave: keep her account and her home directory, but
+        - lock her password (the existing password hash stays in place, so it can be unlocked later),
+        - set her login shell to `/sbin/nologin`,
+        - remove her from the group `coastal`.
+      - The group `coastal` itself stays.
+    checks:
+      - { type: user_absent, user: caius, home_removed: true }
+      - { type: path_absent, path: /var/spool/mail/caius }
+      - { type: group_exists, group: coastal }
+      - { type: user_exists, user: celina, home: /home/celina }
+      - { type: path_exists, path: /home/celina, kind: dir }
+      - { type: command, run: "getent shadow celina | cut -d: -f2 | grep -Eq '^!+[$]'", label: "celina's password is locked and its hash is kept" }
+      - { type: command, run: "getent passwd celina | cut -d: -f7 | grep -Eqx '(/usr)?/sbin/nologin'", label: celina's login shell is /sbin/nologin }
+      - { type: group_member, user: celina, group: coastal, member: false }
+    solution: |
+      ```bash
+      userdel -r caius                       # -r: home directory and mail spool
+      passwd -l celina                       # or: usermod -L celina (prefixes the hash with !)
+      usermod -s /sbin/nologin celina
+      gpasswd -d celina coastal
+      getent shadow celina | cut -d: -f2 | cut -c1-5; id celina
+      ```
+
+      Locking prefixes the hash with `!` instead of deleting it, so `passwd -u` restores the old password.
+      `userdel` without `-r` would leave `/home/caius` and the mail spool behind.
+    tags: [userdel, lock, nologin, gpasswd]
+
+  - id: XT-USERS-05
+    category: users
+    level: advanced
+    title: Help-desk account with password-reset rights
+    summary: Change the aging defaults for new accounts, create an account that must change its password and expires, and delegate passwd for every user except root.
+    points: 25
+    minutes: 18
+    objectives: [USERS-01, USERS-02, USERS-04]
+    skills: [users, passwords, sudo]
+    commands: [useradd, passwd, chage, visudo, sudo]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [login-defs]
+    description: |
+      1. Every account **created from now on** must automatically get a maximum password age of **75** days and a
+         warning period of **12** days.
+      2. Create the user **`delia`** with the comment `Delia Ionescu`. She must receive the aging values of step 1
+         from the defaults. Her initial password is `Delia-Start-2026` and she must change it the first time she
+         logs in. Her account expires after **2032-01-15**.
+      3. delia works at the help desk: with sudo she may run `/usr/bin/passwd` followed by a user name, as root and
+         **without** a password, to reset other users' passwords. She must **not** be able to change root's password
+         this way (neither `passwd root` nor `passwd` without arguments), and gets no other sudo rights. All sudoers
+         files must stay valid.
+    checks:
+      - { type: login_defs, key: PASS_MAX_DAYS, value: "75" }
+      - { type: login_defs, key: PASS_WARN_AGE, value: "12" }
+      - { type: user_exists, user: delia, comment: Delia Ionescu }
+      - { type: password_aging, user: delia, max_days: 75, warn_days: 12 }
+      - { type: password_aging, user: delia, expire_date: "2032-01-15", label: delia's account expires on 2032-01-15 }
+      - { type: password_matches, user: delia, password: Delia-Start-2026 }
+      - { type: password_aging, user: delia, must_change: true, label: delia must change her password at first login }
+      - { type: sudo_privilege, user: delia, command: /usr/bin/passwd dorel, nopasswd: true, label: delia may reset another user's password without a password }
+      - { type: sudo_privilege, user: delia, command: /usr/bin/passwd root, allowed: false, label: delia may not change root's password }
+      - { type: sudo_privilege, user: delia, command: /usr/bin/passwd, allowed: false, label: delia may not run passwd without arguments }
+      - { type: sudo_privilege, user: delia, command: /usr/bin/bash, allowed: false, label: delia may not start a root shell }
+      - { type: sudoers_valid }
+    solution: |
+      ```bash
+      vim /etc/login.defs                      # PASS_MAX_DAYS 75, PASS_WARN_AGE 12
+      useradd -c "Delia Ionescu" delia
+      echo 'Delia-Start-2026' | passwd --stdin delia
+      chage -d 0 -E 2032-01-15 delia           # after passwd: setting a password resets the change date
+      chage -l delia                           # maximum 75, warning 12, expires Jan 15, 2032
+
+      cat > /etc/sudoers.d/delia <<'EOF'
+      delia ALL=(root) NOPASSWD: /usr/bin/passwd [A-Za-z]*, !/usr/bin/passwd *root*
+      EOF
+      chmod 440 /etc/sudoers.d/delia
+      visudo -c
+      sudo -l -U delia
+      ```
+
+      `useradd` copies the aging values from `/etc/login.defs` when it creates the account. `[A-Za-z]*` requires an
+      argument that starts with a letter, so neither `passwd` alone (root's own password) nor options match; the
+      negated entry removes root. This is the example from `man sudoers`.
+    tags: [login-defs, chage, sudo, negation]
+
+  - id: XT-USERS-06
+    category: users
+    level: advanced
+    title: The edge team is locked out
+    summary: Repair a sudo delegation that has no effect, an expired account and a user who lost a supplementary group.
+    points: 25
+    minutes: 20
+    objectives: [USERS-02, USERS-03, USERS-04]
+    skills: [sudo, groups, passwords]
+    commands: [sudo, visudo, chage, usermod, id, getent]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: "emil ebba", group: edgeops, password: Exam-Pass-2026 } }
+      - { component: local-users, with: { users: "emil", group: eventview, password: Exam-Pass-2026 } }
+    faults:
+      - component: sudoers-dropin
+        with: { name: edgeops.rules, content: "%edgeop ALL=(root) NOPASSWD: /usr/bin/systemctl restart rsyslog" }
+      - { component: account-expired, with: { user: ebba, date: "2025-12-31" } }
+      - { component: user-groups-replaced, with: { user: emil, groups: eventview } }
+    description: |
+      The members of the group **`edgeops`**, **`emil`** and **`ebba`**, report three problems. Fix the causes; do
+      not change their passwords and do not grant anything beyond what is described.
+
+      - Members of `edgeops` must be able to run `/usr/bin/systemctl restart rsyslog` as root with sudo **without**
+        a password. A rule for this was added under `/etc/sudoers.d`, but sudo ignores it. Nothing else is allowed.
+      - ebba is refused at every login although her password is correct. Her account must **never** expire.
+      - emil cannot reach the team's resources any more since someone changed his groups. He must be a member of
+        `edgeops` again and also stay a member of `eventview`.
+    checks:
+      - { type: sudo_privilege, user: emil, command: /usr/bin/systemctl restart rsyslog, nopasswd: true }
+      - { type: sudo_privilege, user: ebba, command: /usr/bin/systemctl restart rsyslog, nopasswd: true }
+      - { type: sudo_privilege, user: ebba, command: /usr/bin/systemctl stop rsyslog, allowed: false, label: ebba may not stop rsyslog }
+      - { type: sudo_privilege, user: emil, command: /usr/bin/bash, allowed: false, label: emil may not start a root shell }
+      - { type: sudoers_valid }
+      - { type: command, run: "getent shadow ebba | cut -d: -f8 | grep -qx ''", label: ebba's account has no expiry date }
+      - { type: password_matches, user: ebba, password: Exam-Pass-2026 }
+      - { type: group_member, user: emil, group: edgeops }
+      - { type: group_member, user: emil, group: eventview }
+      - { type: password_matches, user: emil, password: Exam-Pass-2026 }
+    solution: |
+      ```bash
+      sudo -l -U emil                       # nothing: the rule is not loaded
+      ls -l /etc/sudoers.d/                 # edgeops.rules: sudo skips files whose name contains a dot
+      cat /etc/sudoers.d/edgeops.rules      # and the group is misspelled: %edgeop
+      mv /etc/sudoers.d/edgeops.rules /etc/sudoers.d/edgeops
+      sed -i 's/^%edgeop /%edgeops /' /etc/sudoers.d/edgeops
+      visudo -c; sudo -l -U ebba
+
+      chage -l ebba                         # Account expires: Dec 31, 2025
+      chage -E -1 ebba
+
+      id emil                               # only eventview left
+      usermod -aG edgeops emil
+      ```
+
+      `@includedir /etc/sudoers.d` ignores file names that end in `~` or contain a `.`, so the rule never loaded,
+      and even when loaded a rule for a non-existent group grants nothing. An expired account (`chage -E`) blocks
+      every PAM login while the password stays valid. `usermod -G` without `-a` replaced emil's groups.
+    tags: [repair, sudoers.d, chage, usermod]

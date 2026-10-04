@@ -1,0 +1,480 @@
+tasks:
+  - id: XT-SHELL-01
+    category: shell
+    level: foundation
+    title: A script that adds two numbers
+    summary: Write a script that checks its argument count, adds its two arguments and reports a usage error with an exit status.
+    points: 10
+    minutes: 8
+    objectives: [SCRIPT-03, SCRIPT-01]
+    skills: [shell-scripting]
+    commands: [bash, test, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    description: |
+      Create the executable script **`/usr/local/bin/birch-sum`**. It takes exactly **two** whole numbers (which may
+      be negative) as arguments.
+
+      - With two arguments `A` and `B` it prints one line, `A + B = SUM`, for example `birch-sum 17 25` prints
+        `17 + 25 = 42`, and exits with status **0**.
+      - With any other number of arguments it prints a usage message on **standard error**, nothing on standard
+        output, and exits with status **2**.
+    checks:
+      - type: script
+        path: /usr/local/bin/birch-sum
+        label: birch-sum adds its two arguments and rejects a wrong argument count
+        runs:
+          - { args: ["17", "25"], expect_exit: 0, stdout_equals: "17 + 25 = 42" }
+          - { args: ["-5", "12"], expect_exit: 0, stdout_equals: "-5 + 12 = 7" }
+          - { args: ["300", "0"], expect_exit: 0, stdout_equals: "300 + 0 = 300" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+          - { args: ["1", "2", "3"], expect_exit: 2, stdout_equals: "" }
+    solution: |
+      ```bash
+      cat > /usr/local/bin/birch-sum <<'EOF'
+      #!/bin/bash
+      if [ "$#" -ne 2 ]; then
+          echo "usage: birch-sum A B" >&2
+          exit 2
+      fi
+      echo "$1 + $2 = $(( $1 + $2 ))"
+      EOF
+      chmod 755 /usr/local/bin/birch-sum
+      birch-sum 17 25; birch-sum 1; echo "exit $?"
+      ```
+
+      `$#` is the number of arguments and `$1`, `$2` the arguments themselves; `$(( ))` does integer arithmetic.
+      `>&2` sends the message to standard error, and `exit 2` sets the status the caller sees in `$?`.
+    tags: [positional-parameters, exit-status, arithmetic]
+
+  - id: XT-SHELL-02
+    category: shell
+    level: foundation
+    title: What kind of path is it?
+    summary: Write a script that uses test conditions to report whether its argument is a link, a directory, a file, something else or missing.
+    points: 10
+    minutes: 8
+    objectives: [SCRIPT-01, SCRIPT-03]
+    skills: [shell-scripting]
+    commands: [bash, test, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: file-content
+        with:
+          path: /srv/crag/data.txt
+          content: |-
+            crag survey data
+            point,height
+            c1,1204
+      - { component: directory, with: { path: /srv/crag/archive } }
+      - { component: symlink, with: { path: /srv/crag/data-link, target: data.txt } }
+      - { component: symlink, with: { path: /srv/crag/old-link, target: /srv/crag/retired.txt } }
+    description: |
+      Create the executable script **`/usr/local/bin/crag-type`**, which takes one argument, a path, and prints
+      exactly one word describing it:
+
+      | The path is ... | Output | Exit status |
+      |---|---|---|
+      | a symbolic link (also a broken one) | `link` | 0 |
+      | a directory | `directory` | 0 |
+      | a regular file | `file` | 0 |
+      | something else that exists (a device, a socket ...) | `other` | 0 |
+      | not existing at all | `missing` | 1 |
+
+      Called without an argument, or with more than one, it prints a usage message on standard error, nothing on
+      standard output, and exits with status 2. You can try it on the entries of `/srv/crag`.
+    checks:
+      - type: script
+        path: /usr/local/bin/crag-type
+        label: crag-type classifies files, directories, links and missing paths
+        runs:
+          - { args: [/srv/crag/data.txt], expect_exit: 0, stdout_equals: file }
+          - { args: [/srv/crag/archive], expect_exit: 0, stdout_equals: directory }
+          - { args: [/srv/crag/data-link], expect_exit: 0, stdout_equals: link }
+          - { args: [/srv/crag/old-link], expect_exit: 0, stdout_equals: link }
+          - { args: [/dev/null], expect_exit: 0, stdout_equals: other }
+          - { args: [/srv/crag/absent.txt], expect_exit: 1, stdout_equals: missing }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+    solution: |
+      ```bash
+      cat > /usr/local/bin/crag-type <<'EOF'
+      #!/bin/bash
+      [ "$#" -eq 1 ] || { echo "usage: crag-type PATH" >&2; exit 2; }
+      if [ -L "$1" ]; then
+          echo link
+      elif [ -d "$1" ]; then
+          echo directory
+      elif [ -f "$1" ]; then
+          echo file
+      elif [ -e "$1" ]; then
+          echo other
+      else
+          echo missing
+          exit 1
+      fi
+      EOF
+      chmod 755 /usr/local/bin/crag-type
+      for p in /srv/crag/* /dev/null /nope; do echo "$p: $(crag-type "$p")"; done
+      ```
+
+      The order of the tests matters: `-d`, `-f` and `-e` follow symbolic links (a link to a file is `-f`, a broken
+      link is not even `-e`), so `-L` must come first. Quote `"$1"` so that paths with spaces stay one word.
+    tags: [test, if-elif, file-tests, exit-status]
+
+  - id: XT-SHELL-03
+    category: shell
+    level: intermediate
+    title: Look up account IDs from a list
+    summary: Write a script that reads login names from a file, prints each account's UID or "unknown", and signals problems through its exit status.
+    points: 15
+    minutes: 12
+    objectives: [SCRIPT-02, SCRIPT-03, SCRIPT-04, SCRIPT-01]
+    skills: [shell-scripting]
+    commands: [bash, test, id, getent, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: file-content
+        with:
+          path: /srv/dovetail/core.txt
+          content: |-
+            # core system accounts
+            root
+
+            daemon
+            nobody
+      - component: file-content
+        with:
+          path: /srv/dovetail/mixed.txt
+          content: |-
+            bin
+            qq-retired
+            adm
+            # left in 2025
+            zz-contractor
+    description: |
+      Create the executable script **`/usr/local/bin/dove-uids`**, which takes one argument, a file that contains
+      one login name per line. Blank lines and lines starting with `#` are ignored.
+
+      - For each name that is a local account, print `NAME UID` (one space between them), for example `root 0`.
+      - For each name that does not exist, print `NAME unknown`.
+      - The lines appear in the same order as the names in the file. The exit status is **0** when every name exists
+        and **1** when at least one is unknown.
+      - Without an argument, or when the file does not exist or cannot be read, print a message on standard error,
+        nothing on standard output, and exit with status **2**.
+
+      Two test lists are in `/srv/dovetail`.
+    checks:
+      - type: script
+        path: /usr/local/bin/dove-uids
+        label: dove-uids reports UIDs in file order with the right exit status
+        runs:
+          - { args: [/srv/dovetail/core.txt], expect_exit: 0, stdout_equals: "root 0\ndaemon 2\nnobody 65534" }
+          - { args: [/srv/dovetail/mixed.txt], expect_exit: 1, stdout_equals: "bin 1\nqq-retired unknown\nadm 3\nzz-contractor unknown" }
+          - { args: [/srv/dovetail/no-such-list.txt], expect_exit: 2, stdout_equals: "" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+    solution: |
+      ```bash
+      cat > /usr/local/bin/dove-uids <<'EOF'
+      #!/bin/bash
+      if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ ! -r "$1" ]; then
+          echo "usage: dove-uids FILE (a readable file)" >&2
+          exit 2
+      fi
+      rc=0
+      while read -r name; do
+          case "$name" in ''|'#'*) continue ;; esac
+          if uid=$(id -u "$name" 2>/dev/null); then
+              echo "$name $uid"
+          else
+              echo "$name unknown"
+              rc=1
+          fi
+      done < "$1"
+      exit $rc
+      EOF
+      chmod 755 /usr/local/bin/dove-uids
+      dove-uids /srv/dovetail/mixed.txt; echo "exit $?"
+      ```
+
+      `while read -r` processes the file line by line (a `for` loop over `$(cat file)` would also split names at
+      spaces and cannot see blank lines). `$(id -u NAME)` captures the command's output; its exit status tells
+      whether the account exists. `getent passwd NAME | cut -d: -f3` works as well.
+    tags: [while-read, command-substitution, exit-status, id]
+
+  - id: XT-SHELL-04
+    category: shell
+    level: intermediate
+    title: Count lines of the files named on standard input
+    summary: Write a filter that reads paths from standard input, counts the lines of each regular file and prints a total.
+    points: 15
+    minutes: 12
+    objectives: [SCRIPT-02, SCRIPT-04, SCRIPT-01]
+    skills: [shell-scripting, redirection]
+    commands: [bash, test, wc, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: file-content
+        with:
+          path: /srv/emberline/alpha.txt
+          content: |-
+            kiln 1 lit
+            kiln 2 lit
+            kiln 3 cold
+      - component: file-content
+        with:
+          path: /srv/emberline/beta.txt
+          content: |-
+            batch 401
+            batch 402
+            batch 403
+            batch 404
+            batch 405
+      - { component: directory, with: { path: /srv/emberline/logs } }
+    description: |
+      Create the executable script **`/usr/local/bin/ember-lines`**. It takes no arguments and reads path names
+      from **standard input**, one per line (blank lines are ignored), so that it can be used as
+      `find ... | ember-lines`.
+
+      - For each path that is a regular file, print `PATH COUNT`, where COUNT is the number of lines in the file
+        (as `wc -l` counts them), for example `/srv/emberline/alpha.txt 3`.
+      - For each path that is not a regular file (a directory, or a path that does not exist), print `PATH skipped`.
+      - After the last input line, print `total N`, where N is the sum of all counts (`total 0` if nothing was
+        counted).
+      - The exit status is **0** when every path was a regular file, otherwise **1**.
+
+      Output lines appear in the order of the input. Test files are in `/srv/emberline`.
+    checks:
+      - type: script
+        path: /usr/local/bin/ember-lines
+        label: ember-lines counts lines per file, totals them and reports skipped paths
+        runs:
+          - { stdin: "/srv/emberline/alpha.txt\n/srv/emberline/beta.txt\n", expect_exit: 0, stdout_equals: "/srv/emberline/alpha.txt 3\n/srv/emberline/beta.txt 5\ntotal 8" }
+          - { stdin: "/srv/emberline/beta.txt\n/srv/emberline/logs\n\n/srv/emberline/gone.txt\n/srv/emberline/alpha.txt\n", expect_exit: 1, stdout_equals: "/srv/emberline/beta.txt 5\n/srv/emberline/logs skipped\n/srv/emberline/gone.txt skipped\n/srv/emberline/alpha.txt 3\ntotal 8" }
+          - { stdin: "", expect_exit: 0, stdout_equals: "total 0" }
+    solution: |
+      ```bash
+      cat > /usr/local/bin/ember-lines <<'EOF'
+      #!/bin/bash
+      total=0
+      rc=0
+      while read -r path; do
+          [ -z "$path" ] && continue
+          if [ -f "$path" ]; then
+              n=$(wc -l < "$path")
+              echo "$path $n"
+              total=$(( total + n ))
+          else
+              echo "$path skipped"
+              rc=1
+          fi
+      done
+      echo "total $total"
+      exit $rc
+      EOF
+      chmod 755 /usr/local/bin/ember-lines
+      find /srv/emberline | ember-lines; echo "exit $?"
+      ```
+
+      A `while read` loop without a redirection reads the script's standard input. `wc -l < FILE` prints only the
+      number; `wc -l FILE` would also print the file name. The loop runs in the main shell (no pipe into it inside
+      the script), so `total` and `rc` keep their values after the loop.
+    tags: [stdin, while-read, command-substitution, arithmetic, wc]
+
+  - id: XT-SHELL-05
+    category: shell
+    level: advanced
+    title: Repair the log report script
+    summary: Make a broken script run again and fix its logic so that its output and exit statuses match the specification.
+    points: 20
+    minutes: 15
+    objectives: [SCRIPT-01, SCRIPT-03, SCRIPT-04]
+    skills: [shell-scripting, grep-regex]
+    commands: [bash, test, awk, grep, sed, file, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: file-content
+        with:
+          path: /srv/faultline/app.log
+          content: |-
+            2026-09-14T10:02:11 INFO service started
+            2026-09-14T10:02:15 ERROR cannot open /var/lib/faultline/queue
+            2026-09-14T10:03:40 WARN queue length above 500
+            2026-09-14T10:04:02 INFO retry after ERROR backoff succeeded
+            2026-09-14T10:05:19 ERROR upstream timeout
+            2026-09-14T10:06:33 WARN disk usage 81%
+            2026-09-14T10:07:00 ERROR upstream timeout
+            2026-09-14T10:08:12 INFO WARN threshold reset
+      - component: file-content
+        with:
+          path: /usr/local/bin/faultline-report
+          mode: "0644"
+          content: |-
+            #!/bin/bash
+            # faultline-report - count the entries of one level in a log file
+            # usage: faultline-report LOGFILE [LEVEL]
+            log=$1
+            level=${2:ERROR}
+
+            if [ -r $log ]; then
+                echo "cannot read $log" >&2
+                exit 2
+            fi
+
+            count=$(grep -c $level $log)
+            echo "$level: $count"
+            if [ $count -gt 0 ]; then
+                exit 0
+            else
+                exit 1
+            fi
+    faults:
+      - { component: script-crlf, with: { path: /usr/local/bin/faultline-report } }
+    description: |
+      The script **`/usr/local/bin/faultline-report`** was edited on another computer and copied back. It no longer
+      runs, and its logic was never right. Repair it (keep the path) so that it behaves exactly as follows:
+
+      - Usage: `faultline-report LOGFILE [LEVEL]`. LEVEL defaults to **`ERROR`** when it is not given.
+      - Every line of the log has the form `TIMESTAMP LEVEL MESSAGE...`. The script counts the lines whose
+        **second field** is exactly LEVEL (a level word inside the message does not count) and prints one line,
+        `LEVEL: COUNT`, for example `WARN: 2`.
+      - Exit status **0** when COUNT is 0, **1** when COUNT is greater than 0.
+      - Without a LOGFILE argument, or when LOGFILE is not a readable file, it prints a message on standard error,
+        nothing on standard output, and exits with status **2**.
+
+      `/srv/faultline/app.log` is a sample log to test with.
+    checks:
+      - type: script
+        path: /usr/local/bin/faultline-report
+        label: faultline-report runs and counts entries by level with the specified exit statuses
+        runs:
+          - { args: [/srv/faultline/app.log], expect_exit: 1, stdout_equals: "ERROR: 3" }
+          - { args: [/srv/faultline/app.log, WARN], expect_exit: 1, stdout_equals: "WARN: 2" }
+          - { args: [/srv/faultline/app.log, CRIT], expect_exit: 0, stdout_equals: "CRIT: 0" }
+          - { args: [/srv/faultline/missing.log], expect_exit: 2, stdout_equals: "" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+    solution: |
+      ```bash
+      faultline-report /srv/faultline/app.log        # Permission denied (not executable)
+      bash /usr/local/bin/faultline-report /srv/faultline/app.log   # $'\r': command not found ...
+      file /usr/local/bin/faultline-report            # ... with CRLF line terminators
+      sed -i 's/\r$//' /usr/local/bin/faultline-report
+      chmod 755 /usr/local/bin/faultline-report
+      vim /usr/local/bin/faultline-report
+      ```
+
+      The corrected script:
+
+      ```bash
+      #!/bin/bash
+      # faultline-report - count the entries of one level in a log file
+      # usage: faultline-report LOGFILE [LEVEL]
+      log=$1
+      level=${2:-ERROR}
+
+      if [ -z "$log" ] || [ ! -f "$log" ] || [ ! -r "$log" ]; then
+          echo "cannot read log file: $log" >&2
+          exit 2
+      fi
+
+      count=$(awk -v lvl="$level" '$2 == lvl' "$log" | wc -l)
+      echo "$level: $count"
+      if [ "$count" -gt 0 ]; then
+          exit 1
+      else
+          exit 0
+      fi
+      ```
+
+      Six problems: CRLF line endings (`bad interpreter: /bin/bash^M`), no execute permission, `${2:ERROR}` (a
+      substring expansion, not a default: `${2:-ERROR}` is), the inverted and unquoted `-r` test (with an empty
+      `$log`, `[ -r ]` is a one-word test and is always true), `grep -c` counting the word anywhere in the line
+      instead of the level field, and swapped exit statuses. `grep -c "^[^ ]* $level "` also counts the field
+      correctly.
+    tags: [repair, crlf, parameter-expansion, test, awk, exit-status]
+
+  - id: XT-SHELL-06
+    category: shell
+    level: advanced
+    title: Report large files for every user
+    summary: Write a script any user can run that validates two arguments and lists the files of a directory above a size limit, largest first, with a summary line.
+    points: 20
+    minutes: 18
+    objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
+    skills: [shell-scripting, permissions]
+    commands: [bash, test, stat, sort, wc, chmod]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - { component: local-users, with: { users: fenna, password: Exam-Pass-2026 } }
+      - component: xta-file-tree
+        with:
+          root: /srv/ebbtide
+          spec: |
+            big archive.tar|2048|40|root|0644
+            report-q3.csv|1200|12|root|0644
+            images.zip|640|20|root|0644
+            notes.txt|96|3|root|0644
+            tiny.cfg|4|1|root|0644
+            nested|dir|5|root|0755
+            nested/huge.bin|3000|9|root|0644
+    description: |
+      Create the script **`/usr/local/bin/ebb-size`**, which **every user** on the system can run. Usage:
+      `ebb-size DIR LIMIT`, where LIMIT is a whole number of KiB.
+
+      - It considers the regular files **directly inside** DIR (not in its subdirectories) whose size is **larger
+        than** LIMIT KiB. The size of a file in KiB is its size in bytes divided by 1024, rounded down.
+      - For each such file it prints `SIZE NAME` (size in KiB, one space, the file name without the directory), largest
+        file first. File names may contain spaces.
+      - The last line is always `N files over LIMIT KiB`, where N is the number of files listed (for example
+        `0 files over 900 KiB`).
+      - Exit status **0** when at least one file was listed, **1** when none was.
+      - With a number of arguments other than two, a LIMIT that is not a whole number, or a DIR that is not a
+        directory, it prints a message on standard error, nothing on standard output, and exits with status **2**.
+
+      The directory `/srv/ebbtide` holds files to test with. The script is graded as the user **`fenna`**.
+    checks:
+      - type: script
+        path: /usr/local/bin/ebb-size
+        as_user: fenna
+        label: ebb-size lists large files, largest first, and validates its arguments (run as fenna)
+        runs:
+          - { args: [/srv/ebbtide, "500"], expect_exit: 0, stdout_equals: "2048 big archive.tar\n1200 report-q3.csv\n640 images.zip\n3 files over 500 KiB" }
+          - { args: [/srv/ebbtide, "640"], expect_exit: 0, stdout_equals: "2048 big archive.tar\n1200 report-q3.csv\n2 files over 640 KiB" }
+          - { args: [/srv/ebbtide, "4096"], expect_exit: 1, stdout_equals: "0 files over 4096 KiB" }
+          - { args: [/srv/ebbtide], expect_exit: 2, stdout_equals: "" }
+          - { args: [/srv/ebbtide, "5k"], expect_exit: 2, stdout_equals: "" }
+          - { args: [/srv/ebbtide/notes.txt, "10"], expect_exit: 2, stdout_equals: "" }
+    solution: |
+      ```bash
+      cat > /usr/local/bin/ebb-size <<'EOF'
+      #!/bin/bash
+      usage() { echo "usage: ebb-size DIR LIMIT_KIB" >&2; exit 2; }
+      [ "$#" -eq 2 ] || usage
+      dir=$1
+      limit=$2
+      [ -d "$dir" ] || usage
+      [[ $limit =~ ^[0-9]+$ ]] || usage
+
+      list=$(for f in "$dir"/*; do
+          [ -f "$f" ] || continue
+          kib=$(( $(stat -c %s "$f") / 1024 ))
+          if [ "$kib" -gt "$limit" ]; then
+              echo "$kib $(basename "$f")"
+          fi
+      done | sort -rn)
+
+      count=0
+      if [ -n "$list" ]; then
+          echo "$list"
+          count=$(echo "$list" | wc -l)
+      fi
+      echo "$count files over $limit KiB"
+      [ "$count" -gt 0 ]
+      EOF
+      chmod 755 /usr/local/bin/ebb-size
+      su - fenna -c 'ebb-size /srv/ebbtide 500; echo "exit $?"'
+      ```
+
+      `for f in "$dir"/*` keeps names with spaces intact (`for f in $(ls)` would split them). `stat -c %s` gives the
+      exact size in bytes; `du` reports allocated blocks instead. `[[ $limit =~ ^[0-9]+$ ]]` rejects anything that
+      is not a whole number before it reaches `-gt`. The script's last command sets its exit status. Mode `755`
+      lets every user run it; a script needs read permission as well as execute permission.
+    tags: [arguments, validation, for-loop, command-substitution, sort, exit-status]

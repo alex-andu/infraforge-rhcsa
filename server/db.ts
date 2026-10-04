@@ -141,6 +141,21 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, kind, ref)
   );
   `,
+  `
+  -- Mock exams drawn at random from the exam-task catalog: the composition of each attempt is kept so that the
+  -- workspace, the results and the mastery evidence always show the tasks that were actually drawn.
+  CREATE TABLE generated_exams (
+    id TEXT PRIMARY KEY,
+    base_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seed INTEGER NOT NULL,
+    task_ids TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  -- The realistic practice exam was MOCK-01; it is MOCK-03 since the exams are ordered by difficulty.
+  UPDATE lab_instances SET ref_id = 'MOCK-03' WHERE kind = 'exam' AND ref_id = 'MOCK-01';
+  UPDATE lab_attempts SET ref_id = 'MOCK-03' WHERE kind = 'exam' AND ref_id = 'MOCK-01';
+  `,
 ];
 
 export type DB = DatabaseSync;

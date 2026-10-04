@@ -1,0 +1,259 @@
+# Exam-style tasks: SELinux (XT-SEL-01..06). Each task is self-contained; see docs and stage brief for the rules.
+tasks:
+  - id: XT-SEL-01
+    category: selinux
+    level: foundation
+    title: Public content outside the default paths
+    summary: Give a non-default directory tree a persistent SELinux file-context rule and apply it.
+    points: 10
+    minutes: 8
+    objectives: [SEC-05, SEC-06]
+    skills: [selinux]
+    commands: [semanage, restorecon, ls]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: file-content
+        with: { path: /srv/quillpress/index.txt, content: "Quill Press public catalogue" }
+      - component: file-content
+        with: { path: /srv/quillpress/2026/spring-list.txt, content: "Spring 2026 titles" }
+    description: |
+      The directory **`/srv/quillpress`** holds read-only public content for several network services.
+
+      - `/srv/quillpress`, everything in it, and every file created in it later must have the SELinux type
+        **`public_content_t`**.
+      - The labels must come from a rule in the SELinux policy, so that a full relabel of the file system keeps them.
+    checks:
+      - { type: selinux_default_type, path: /srv/quillpress, setype: public_content_t }
+      - { type: selinux_default_type, path: /srv/quillpress/2026/spring-list.txt, setype: public_content_t }
+      - { type: selinux_default_type, id: future-files, path: /srv/quillpress/autumn/new-title.txt, setype: public_content_t, label: Files created later in /srv/quillpress get public_content_t }
+      - { type: selinux_file_type, path: /srv/quillpress, setype: public_content_t, recursive: true }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+    solution: |
+      ```bash
+      semanage fcontext -a -t public_content_t '/srv/quillpress(/.*)?'
+      restorecon -Rv /srv/quillpress
+      ls -ldZ /srv/quillpress /srv/quillpress/2026/spring-list.txt
+      matchpathcon /srv/quillpress/autumn/new-title.txt      # what a relabel would apply
+      ```
+      `chcon -R -t public_content_t` would change the labels on disk only; the next relabel or `restorecon` would
+      put `var_t` back. The `(/.*)?` part of the expression makes the rule cover the directory and everything below it.
+    tags: [selinux, semanage-fcontext, restorecon]
+
+  - id: XT-SEL-02
+    category: selinux
+    level: foundation
+    title: A page moved from root's home
+    summary: Restore the default SELinux context of web content that was moved instead of copied.
+    points: 10
+    minutes: 6
+    objectives: [SEC-06, SEC-05]
+    skills: [selinux]
+    commands: [restorecon, ls]
+    needs: { disks: 0, nic2: false, serverb: false }
+    setup:
+      - component: directory
+        with: { path: /var/www/html/ravenlog }
+    faults:
+      - component: httpd-content-moved
+        with: { docroot: /var/www/html/ravenlog, content: "Ravenlog status page - all systems nominal" }
+    description: |
+      The page **`/var/www/html/ravenlog/index.html`** was prepared in root's home directory and then moved into
+      place. The web server is not allowed to read it.
+
+      Give `/var/www/html/ravenlog` and everything in it the SELinux context that the policy defines for that
+      location. Do not change the SELinux policy, and do not recreate or edit the page.
+    checks:
+      - { type: selinux_file_type, path: /var/www/html/ravenlog, setype: httpd_sys_content_t, recursive: true }
+      - { type: selinux_default_type, path: /var/www/html/ravenlog/index.html, setype: httpd_sys_content_t }
+      - { type: file_contains, path: /var/www/html/ravenlog/index.html, pattern: "Ravenlog status page", fixed: true, label: The page content is unchanged }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+    solution: |
+      ```bash
+      ls -lZ /var/www/html/ravenlog          # index.html is admin_home_t
+      restorecon -Rv /var/www/html/ravenlog  # relabels it httpd_sys_content_t
+      ```
+      `mv` keeps a file's context, `cp` gives the copy the context of its new directory. The policy already labels
+      everything under `/var/www` as `httpd_sys_content_t`, so no `semanage fcontext` rule is needed: restoring the
+      default context is enough, and it survives a relabel.
+    tags: [selinux, restorecon, contexts]
+
+  - id: XT-SEL-03
+    category: selinux
+    level: intermediate
+    title: Booleans for the web application
+    summary: Set two SELinux booleans persistently, one of which was already set at runtime only.
+    points: 15
+    minutes: 8
+    objectives: [SEC-08]
+    skills: [selinux]
+    commands: [getsebool, setsebool, semanage]
+    needs: { disks: 0, nic2: false, serverb: false }
+    faults:
+      - component: exam-boolean-runtime
+        with: { name: httpd_can_network_connect_db, value: true }
+    description: |
+      The web application on servera is being prepared for production. Configure SELinux, persistently, so that:
+
+      - the web server is allowed to connect to **database servers** on the network;
+      - the web server is allowed to serve content from **users' home directories**.
+
+      Both settings must be active now and after every reboot. Do not change the SELinux mode.
+    checks:
+      - { type: selinux_boolean, name: httpd_can_network_connect_db, value: true }
+      - { type: selinux_boolean, name: httpd_enable_homedirs, value: true }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+    solution: |
+      ```bash
+      semanage boolean -l | grep -E 'httpd.*(db|home)'
+      getsebool httpd_can_network_connect_db httpd_enable_homedirs
+      setsebool -P httpd_can_network_connect_db on
+      setsebool -P httpd_enable_homedirs on
+      semanage boolean -l | grep -E '^httpd_(can_network_connect_db|enable_homedirs) '   # (on , on)
+      ```
+      `httpd_can_network_connect_db` was already `on`, but only at runtime: `semanage boolean -l` showed
+      `(on , off)`, so it would have been off again after the next boot. `-P` writes the value into the policy.
+    tags: [selinux, booleans, persistence]
+
+  - id: XT-SEL-04
+    category: selinux
+    level: intermediate
+    title: Back to enforcing, and record daemon contexts
+    summary: Return SELinux to enforcing mode now and at boot, and list the contexts of two system daemons.
+    points: 15
+    minutes: 8
+    objectives: [SEC-04, SEC-05]
+    skills: [selinux]
+    commands: [getenforce, setenforce, sestatus, ps]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [selinux-mode]
+    faults:
+      - { component: selinux-permissive }
+    description: |
+      - SELinux on servera must run in **enforcing** mode, now and after every reboot.
+      - Write the **full SELinux context** of the running `auditd` and `systemd-logind` processes into
+        **`/root/daemon-contexts.txt`**: one line per distinct context, only the context, nothing else.
+    checks:
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+      - { type: output_file, path: /root/daemon-contexts.txt, reference: "ps -C auditd,systemd-logind -o label= | sort -u" }
+    solution: |
+      ```bash
+      getenforce; grep ^SELINUX= /etc/selinux/config     # Permissive, SELINUX=permissive
+      setenforce 1
+      sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+      ps -C auditd,systemd-logind -o label= | sort -u > /root/daemon-contexts.txt
+      cat /root/daemon-contexts.txt
+      ```
+      `setenforce` changes only the running mode; `/etc/selinux/config` decides the mode at boot, so both are needed.
+      `ps -eZ | grep -E 'auditd|systemd-logind' | awk '{print $1}' | sort -u` gives the same lines.
+    tags: [selinux, enforcing, contexts, ps]
+
+  - id: XT-SEL-05
+    category: selinux
+    level: advanced
+    title: The price list site is down
+    summary: Repair an Apache site on a custom directory and port that SELinux blocks, without disabling SELinux.
+    points: 25
+    minutes: 15
+    objectives: [SEC-05, SEC-06, SEC-07, RUN-09]
+    skills: [selinux, systemd]
+    commands: [systemctl, journalctl, ausearch, semanage, restorecon, ls, curl]
+    needs: { disks: 0, nic2: false, serverb: true }
+    uses: [httpd]
+    setup:
+      - component: httpd-site
+        with: { docroot: /srv/sorrel-site, port: 8274, content: "Sorrel cooperative - weekly price list", label: false, firewall: true, start: false }
+    faults:
+      - component: httpd-content-moved
+        with: { docroot: /srv/sorrel-site, content: "Sorrel cooperative - weekly price list" }
+      - component: selinux-port-missing
+        with: { port: 8274 }
+    description: |
+      Apache on servera is configured to serve the directory **`/srv/sorrel-site`** on **TCP port 8274**. The
+      configuration is correct and must not be changed, but the service does not run and the page cannot be read.
+
+      Make **`http://{{servera.fqdn}}:8274/`** deliver the existing page to other machines on the network, now and
+      after every reboot. Do not move, edit or recreate the content. All SELinux labels involved must come from the
+      policy, so that a full relabel keeps them.
+    checks:
+      - { type: service, unit: httpd, active: true, enabled: true }
+      - { type: selinux_port, port: 8274, protocol: tcp, setype: http_port_t }
+      - { type: selinux_default_type, path: /srv/sorrel-site/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, path: /srv/sorrel-site, setype: httpd_sys_content_t, recursive: true }
+      - { type: http, url: "http://{{servera.fqdn}}:8274/", from: serverb, status: 200, body_regex: "Sorrel cooperative" }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+      - { type: firewall_running }
+    solution: |
+      ```bash
+      systemctl status httpd          # failed: could not bind to address [::]:8274 (Permission denied)
+      ausearch -m AVC -ts recent      # name_bind on 8274, then read on index.html (admin_home_t)
+      semanage port -a -t http_port_t -p tcp 8274
+      ls -ldZ /srv/sorrel-site /srv/sorrel-site/index.html    # var_t and admin_home_t
+      semanage fcontext -a -t httpd_sys_content_t '/srv/sorrel-site(/.*)?'
+      restorecon -Rv /srv/sorrel-site
+      systemctl enable --now httpd; systemctl restart httpd
+      firewall-cmd --list-ports       # 8274/tcp is already open
+      curl http://localhost:8274/
+      ```
+      Two independent SELinux problems: the port is not labeled for web servers, so httpd cannot bind to it, and the
+      page kept the `admin_home_t` label from root's home. `/srv` has no web rule in the policy, so `restorecon` alone
+      would only give `var_t`: the directory needs its own `semanage fcontext` rule first.
+    tags: [selinux, httpd, semanage-port, semanage-fcontext, troubleshooting]
+
+  - id: XT-SEL-06
+    category: selinux
+    level: advanced
+    title: Ferry timetable goes live
+    summary: Bring a new Apache site live on a custom directory and port with a writable upload area, a boolean and the firewall.
+    points: 25
+    minutes: 18
+    objectives: [SEC-06, SEC-07, SEC-08, SEC-01, DEPLOY-02]
+    skills: [selinux, firewalld, systemd]
+    commands: [semanage, restorecon, setsebool, firewall-cmd, systemctl, curl]
+    needs: { disks: 0, nic2: false, serverb: true }
+    uses: [httpd]
+    setup:
+      - component: httpd-site
+        with: { docroot: /srv/tidewater, port: 8336, content: "Tidewater ferry timetable", label: false, firewall: false, start: false }
+      - component: file-content
+        with: { path: /srv/tidewater/uploads/README.txt, content: "Upload area for timetable changes" }
+    description: |
+      Apache on servera is already configured to serve **`/srv/tidewater`** on **TCP port 8336** (do not change the
+      configuration). Bring the site live:
+
+      - `httpd` runs now and starts at every boot, and **`http://{{servera.fqdn}}:8336/`** is reachable from other
+        machines on the network.
+      - `/srv/tidewater` and its content have the SELinux type **`httpd_sys_content_t`**.
+      - `/srv/tidewater/uploads`, its content, and every file created in it later have the type
+        **`httpd_sys_rw_content_t`**.
+      - The web application authenticates its editors against an **LDAP** server: allow the web server to connect to
+        LDAP, persistently.
+
+      All SELinux settings must come from the policy, so that they survive a reboot and a full relabel.
+    checks:
+      - { type: selinux_default_type, path: /srv/tidewater/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_default_type, id: uploads-future, path: /srv/tidewater/uploads/changes-2026.csv, setype: httpd_sys_rw_content_t, label: Files created later in uploads get httpd_sys_rw_content_t }
+      - { type: selinux_file_type, path: /srv/tidewater/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, path: /srv/tidewater/uploads, setype: httpd_sys_rw_content_t, recursive: true }
+      - { type: selinux_port, port: 8336, protocol: tcp, setype: http_port_t }
+      - { type: selinux_boolean, name: httpd_can_connect_ldap, value: true }
+      - { type: firewall_port, port: 8336, protocol: tcp }
+      - { type: service, unit: httpd, active: true, enabled: true }
+      - { type: http, url: "http://{{servera.fqdn}}:8336/", from: serverb, status: 200, body_regex: "Tidewater ferry timetable" }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+      - { type: firewall_running }
+    solution: |
+      ```bash
+      semanage fcontext -a -t httpd_sys_content_t '/srv/tidewater(/.*)?'
+      semanage fcontext -a -t httpd_sys_rw_content_t '/srv/tidewater/uploads(/.*)?'
+      restorecon -Rv /srv/tidewater
+      semanage port -a -t http_port_t -p tcp 8336
+      setsebool -P httpd_can_connect_ldap on
+      firewall-cmd --permanent --add-port=8336/tcp
+      firewall-cmd --reload
+      systemctl enable --now httpd
+      curl http://localhost:8336/
+      ls -lZ /srv/tidewater /srv/tidewater/uploads
+      ```
+      The more specific rule for `uploads` wins over the rule for the whole tree, so both can exist side by side.
+      `semanage boolean -l | grep ldap` finds the boolean when you do not remember its name.
+    tags: [selinux, httpd, firewalld, semanage-fcontext, semanage-port, booleans]

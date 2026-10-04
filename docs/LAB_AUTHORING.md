@@ -16,7 +16,8 @@ content/
   glossary/*.yaml        terms used by [[term]] links and hover cards
   components/*.yaml      scenario components: setup and fault injectors (see FAULTS.md)
   labs/*.yaml            labs
-  exams/*.yaml           mock exams
+  exam-tasks/*.yaml      exam-style task catalog (short tasks, no hints)
+  exams/*.yaml           mock exams: hand-written, a fixed list of catalog tasks, or a random draw
 ```
 
 ## Labs
@@ -118,11 +119,47 @@ NIC 1 is how the platform reaches the VM. Never ask learners to reconfigure it; 
 - **Faults must be real.** Each fault component has a `verify` probe; the platform refuses to start a troubleshooting
   lab whose fault did not take effect.
 
+## Exam-task catalog
+
+`content/exam-tasks/*.yaml` hold short exam-style tasks (`ExamTask` schema in `shared/schema.ts`): one requirement
+with exact values, no hints, no steps, state checks graded after a reboot, and a solution shown only after a graded
+attempt. Each task has a `category` (users, permissions, files, packages, systemd, networking, selinux, firewall,
+storage, lvm, nfs, shell), a `level`, `points` and `minutes`. The catalog page (`/exam-tasks`) lists them by
+category.
+
+Every task is used two ways, without extra authoring:
+
+- **Alone.** The loader turns it into an `exam-task` lab with the same id (`labFromTask` in
+  `server/content/compose.ts`): servera on `rhel10-rhcsa-base`, plus what `needs` asks for.
+- **In mock exams.** Fixed exams list task ids; generated exams draw tasks at random for every attempt.
+
+Because tasks are combined, each one must stand alone:
+
+- `needs` declares the extra disks (highest `disk` index used), the second NIC and the helper node serverb. The
+  loader rejects a task that refers to `{{servera.disk2}}`, `{{servera.nic2}}` or serverb without asking for it.
+- `uses` lists every shared resource the task changes (`hostname`, `default-target`, `tuned`, `journald`, `chrony`,
+  `sshd`, `httpd`, `repos`, `login-defs`, `selinux-mode`, `umask-default`, `autofs-master`, `firewall-default-zone`,
+  `kernel-args`, `grub`). Disks and the second NIC are added automatically from the facts the task uses. Two tasks
+  that share a resource are never drawn together, and a fixed exam that lists two of them fails validation.
+- Names (users, groups, paths, ports, volume groups, mount points) are unique across the whole catalog.
+- Setup and faults never change global state that another task relies on (SELinux mode, firewalld, NIC 1, SSH).
+
 ## Mock exams
 
-`content/exams/*.yaml` follow the `MockExam` schema: like a lab, without modes, hints or steps, with
-`instructions`, `minutes`, `pass_score` and per-task `points` and `objectives`. Exams are always graded after a
-reboot and cannot be reset. Keep tasks independent where possible so that one failure does not cascade.
+`content/exams/*.yaml` take one of three shapes:
+
+1. **Hand-written** (`MockExam` schema): like a lab, without modes, hints or steps, with `instructions`, `minutes`,
+   `pass_score` and per-task `points` and `objectives`.
+2. **Fixed list** from the catalog: `compose: { tasks: [XT-USERS-01, ...] }`. The exam's topology, setup, faults,
+   instructions and solution are built from the tasks (`examFromTasks`).
+3. **Generated**: `compose: { random: { count: 15, max_per_category: 2, levels: [...] } }`. Each start draws a new
+   set (`drawTasks`): one task per category first, then the rest, never two tasks with a common resource, never a
+   task whose `requires` this server cannot meet. The draw is stored in `generated_exams` (id
+   `MOCK-05-<seed>`), so results and history always show the exact tasks the learner had.
+
+Every exam has a `difficulty` (beginner, intermediate, realistic, difficult, generated) that orders the simulator
+page. Exams are always graded after a reboot and cannot be reset. Keep tasks independent so that one failure does
+not cascade.
 
 ## Lessons
 
@@ -155,7 +192,7 @@ prefix.
 
 ```bash
 npm run content:check              # schema, cross-references, objective coverage
-npx vitest run server/content      # renders every component and check of every lab and exam
+npx vitest run server/content      # renders every component and check of every lab and exam (and sample draws)
 npm run dev                        # read the lesson, start the lab against your Proxmox
 ```
 

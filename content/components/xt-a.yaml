@@ -1,0 +1,64 @@
+components:
+  # ------------------------------------------------------------ setup
+  - id: xta-file-tree
+    kind: setup
+    title: Directory tree with sizes, ages, owners and modes
+    description: >
+      Builds a tree of files and directories under ROOT from a spec, one entry per line in the form
+      "relative/path|size_kib|age_days|owner|mode" (size_kib "dir" creates a directory instead of a file). Files are
+      filled with zeros to exactly size_kib KiB, owned by OWNER and its primary group, and get a modification time
+      age_days days in the past. Used by find, redirection and scripting tasks that need predictable sizes, ages,
+      owners and unreadable directories. Owners must already exist. Blank lines and lines starting with # are skipped.
+    params:
+      root: { type: path, description: "Directory the tree is created in (created if missing, root:root 0755)" }
+      spec: { type: text, description: "One entry per line: relative/path|size_kib|age_days|owner|mode, size_kib may be dir" }
+    script: |
+      root={{root}}
+      spec={{spec}}
+      mkdir -p "$root"
+      now=$(date +%s)
+      while IFS='|' read -r rel kib age owner mode; do
+        [ -z "$rel" ] && continue
+        case "$rel" in \#*) continue ;; esac
+        case "$rel" in /*|*..*) echo "path must be relative and stay below the root: $rel" >&2; exit 1 ;; esac
+        [[ $age =~ ^[0-9]+$ && $mode =~ ^[0-7]{3,4}$ ]] || { echo "bad spec line: $rel" >&2; exit 1; }
+        id "$owner" >/dev/null 2>&1 || { echo "no such user: $owner" >&2; exit 1; }
+        p="$root/$rel"
+        if [ "$kib" = dir ]; then
+          mkdir -p "$p"
+        else
+          [[ $kib =~ ^[0-9]+$ ]] || { echo "bad size in spec line: $rel" >&2; exit 1; }
+          mkdir -p "$(dirname "$p")"
+          head -c "$(( kib * 1024 ))" /dev/zero > "$p"
+        fi
+        chown "$owner": "$p"
+        chmod "$mode" "$p"
+        touch -d "@$(( now - age * 86400 ))" "$p"
+      done <<< "$spec"
+      restorecon -RF "$root" 2>/dev/null || true
+    verify: |
+      root={{root}}
+      while IFS='|' read -r rel kib age owner mode; do
+        [ -z "$rel" ] && continue
+        case "$rel" in \#*) continue ;; esac
+        if [ "$kib" = dir ]; then [ -d "$root/$rel" ] || exit 1; else [ -f "$root/$rel" ] || exit 1; fi
+      done <<< {{spec}}
+
+  # ------------------------------------------------------------ faults
+  - id: xta-dangling-symlink
+    kind: fault
+    title: Symbolic link pointing to a path that does not exist
+    description: >
+      Creates (or replaces) a symbolic link whose stored target does not exist, as happens when the directory a link
+      points into is renamed or a typo is made in `ln -s`. Commands that follow the link fail with "No such file or
+      directory" although `ls -l` shows the link. The target must not exist when the fault is injected.
+    params:
+      path: { type: path, description: "The link to create" }
+      target: { type: string, description: "Stored target, written verbatim; must not exist" }
+    script: |
+      p={{path}}
+      t={{target}}
+      mkdir -p "$(dirname "$p")"
+      ln -sfn -- "$t" "$p"
+    verify: |
+      [ -L {{path}} ] && [ ! -e {{path}} ]

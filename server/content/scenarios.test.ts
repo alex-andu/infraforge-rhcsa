@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { loadContent } from './loader.ts';
+import { drawTasks, examFromTasks } from './compose.ts';
 import { renderComponent, resolveDeep, resolveFacts, type Facts } from '../lab/shell.ts';
 import { checkImpl } from '../grading/checks.ts';
 import { Check, type TCheck } from '../../shared/checks.ts';
@@ -30,7 +31,17 @@ function fakeFacts(env: TLab | TMockExam): Facts {
 
 const bashOk = (script: string) => execFileSync('bash', ['-n'], { input: script, stdio: ['pipe', 'pipe', 'pipe'] });
 
-const envs: [string, TLab | TMockExam][] = [...[...content.labs.values()].map((l) => [l.id, l] as [string, TLab]), ...[...content.exams.values()].map((e) => [e.id, e] as [string, TMockExam])];
+// Generated exams: a sample of draws per generator, rendered like any fixed exam.
+const ALL = new Set(['repo', 'internet', 'console']);
+const drawn: [string, TMockExam][] = [...content.generators.values()].flatMap((g) => {
+  const rules = 'random' in g.compose ? g.compose.random : undefined;
+  if (!rules) return [];
+  return Array.from({ length: 12 }, (_, i) => {
+    const id = `${g.id}-s${i + 1}`;
+    return [id, examFromTasks({ ...g, id }, drawTasks([...content.examTasks.values()], rules, i + 1, ALL), content.templates)] as [string, TMockExam];
+  });
+});
+const envs: [string, TLab | TMockExam][] = [...[...content.labs.values()].map((l) => [l.id, l] as [string, TLab]), ...[...content.exams.values()].map((e) => [e.id, e] as [string, TMockExam]), ...drawn];
 
 describe('content loads cleanly', () => {
   it('has no content errors', () => {

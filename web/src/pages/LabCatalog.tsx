@@ -6,7 +6,8 @@ import type { AttemptRow, LabMode, EngineStatus } from '../types.ts';
 import { Alert, Empty, LevelBadge, MODE_LABEL, ModeBadge, useTitle } from '../components/ui.tsx';
 import { Icon } from '../components/icons.tsx';
 
-const MODES: LabMode[] = ['guided', 'assisted', 'independent', 'exam-task', 'command'];
+// Exam-style tasks have their own catalog (/exam-tasks).
+const MODES: LabMode[] = ['guided', 'assisted', 'independent', 'command'];
 
 export function LabCatalog({ kind }: { kind: 'labs' | 'troubleshooting' }) {
   const m = useMeta();
@@ -22,7 +23,7 @@ export function LabCatalog({ kind }: { kind: 'labs' | 'troubleshooting' }) {
     return out;
   }, [attempts.data]);
 
-  const labs = m.meta.labs.filter((l) => (kind === 'troubleshooting' ? l.mode === 'troubleshooting' : l.mode !== 'troubleshooting'))
+  const labs = m.meta.labs.filter((l) => l.mode !== 'exam-task' && (kind === 'troubleshooting' ? l.mode === 'troubleshooting' : l.mode !== 'troubleshooting'))
     .filter((l) => mode === 'all' || l.mode === mode)
     .filter((l) => domain === 'all' || l.objectives.some((o) => m.objectives.get(o)?.domain === domain))
     .filter((l) => !q || `${l.id} ${l.title} ${l.summary} ${l.tags.join(' ')} ${l.symptom ?? ''}`.toLowerCase().includes(q.toLowerCase()));

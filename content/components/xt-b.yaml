@@ -1,0 +1,230 @@
+# Components for the exam-style task catalog (packages, systemd, networking, firewall). Scripts run as root on the
+# target node with `set -euo pipefail`; every {{param}} is replaced by a validated, shell-quoted value.
+components:
+  - id: xtb-simple-service
+    kind: setup
+    title: Small long-running systemd service
+    description: >
+      Installs a copy of an existing program under the service name in /usr/local/bin (default: a copy of sleep that
+      waits forever) and a unit /usr/lib/systemd/system/NAME.service that runs it as a given user, the way a vendor
+      package ships a service (so `systemctl mask` and `systemctl edit` work on it), then sets the unit's boot
+      (enabled) and runtime (started) state. Used for exercises on starting, enabling, masking and tuning services
+      without touching the services of the operating system.
+    params:
+      name: { type: unit, description: "Service name without .service, e.g. ledger-sync" }
+      title: { type: string, default: "Line-of-business agent", description: Value of Description= }
+      source: { type: path, default: /usr/bin/sleep, description: Program copied to /usr/local/bin/NAME }
+      arg: { type: string, default: infinity, description: Single argument passed to the program }
+      user: { type: name, default: root, description: "Account the service runs as (created if missing)" }
+      enabled: { type: bool, default: true }
+      started: { type: bool, default: true }
+    script: |
+      n={{name}}; title={{title}}; src={{source}}; arg={{arg}}; u={{user}}
+      [[ $n =~ ^[a-z][a-z0-9-]*$ ]] || { echo "service name must be lowercase letters, digits and dashes" >&2; exit 1; }
+      [[ $arg =~ ^[A-Za-z0-9/._-]+$ ]] || { echo "arg must be a single word or path" >&2; exit 1; }
+      [[ $title =~ ^[A-Za-z0-9\ .,:()_-]+$ ]] || { echo "title may only contain letters, digits and simple punctuation" >&2; exit 1; }
+      [ -x "$src" ] || { echo "$src is not an executable program" >&2; exit 1; }
+      install -m 0755 "$src" "/usr/local/bin/$n"
+      restorecon -F "/usr/local/bin/$n" 2>/dev/null || true
+      id "$u" >/dev/null 2>&1 || useradd -m "$u"
+      cat > "/usr/lib/systemd/system/$n.service" <<EOF
+      [Unit]
+      Description=$title
+      After=network.target
+
+      [Service]
+      ExecStart=/usr/local/bin/$n $arg
+      User=$u
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      restorecon -F "/usr/lib/systemd/system/$n.service" 2>/dev/null || true
+      systemctl daemon-reload
+      if [ {{enabled}} = true ]; then systemctl enable -q "$n.service"; else systemctl disable -q "$n.service" 2>/dev/null || true; fi
+      if [ {{started}} = true ]; then systemctl restart "$n.service"; else systemctl stop "$n.service" 2>/dev/null || true; fi
+    verify: |
+      n={{name}}
+      [ -f "/usr/lib/systemd/system/$n.service" ] || exit 1
+      if [ {{started}} = true ]; then systemctl is-active -q "$n.service"; else ! systemctl is-active -q "$n.service"; fi
+
+  - id: xtb-timer-broken
+    kind: fault
+    title: systemd timer with a faulty line
+    description: >
+      Writes a oneshot service NAME.service and a timer NAME.timer whose [Timer] section contains one given line
+      verbatim (for example a misspelled `OnCalender=` key), reloads systemd and tries to enable and start the timer.
+      With a misspelled key systemd ignores the line, finds no trigger and refuses to load the timer ("Timer unit
+      lacks value setting"), so the job never runs. Realistic: a timer typed by hand and never checked.
+    params:
+      name: { type: unit, description: "Timer and service name without suffix, e.g. stock-audit" }
+      command: { type: string, description: "ExecStart= of the service (absolute path and arguments)" }
+      timer_line: { type: string, description: "The [Timer] line, written verbatim, e.g. OnCalender=*-*-* 02:30:00" }
+      user: { type: name, default: root, description: "Account the service runs as (created if missing)" }
+    script: |
+      n={{name}}; cmd={{command}}; line={{timer_line}}; u={{user}}
+      [[ $n =~ ^[a-z][a-z0-9-]*$ ]] || { echo "unit name must be lowercase letters, digits and dashes" >&2; exit 1; }
+      [[ $cmd =~ ^/[A-Za-z0-9/._\ -]+$ ]] || { echo "command must be an absolute path with simple arguments" >&2; exit 1; }
+      [[ $line =~ ^[A-Za-z]+=[A-Za-z0-9*:\ ./-]+$ ]] || { echo "timer_line must look like Key=value" >&2; exit 1; }
+      id "$u" >/dev/null 2>&1 || useradd -m "$u"
+      cat > "/etc/systemd/system/$n.service" <<EOF
+      [Unit]
+      Description=Scheduled job $n
+
+      [Service]
+      Type=oneshot
+      User=$u
+      ExecStart=$cmd
+      EOF
+      cat > "/etc/systemd/system/$n.timer" <<EOF
+      [Unit]
+      Description=Schedule for $n
+
+      [Timer]
+      $line
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+      EOF
+      restorecon -F "/etc/systemd/system/$n.service" "/etc/systemd/system/$n.timer" 2>/dev/null || true
+      systemctl daemon-reload
+      systemctl enable -q --now "$n.timer" >/dev/null 2>&1 || true
+    verify: |
+      [ -f /etc/systemd/system/{{name}}.timer ] && ! systemctl is-active -q {{name}}.timer
+
+  - id: xtb-flatpak-remote
+    kind: setup
+    title: System-wide Flatpak remote
+    description: >
+      Adds a Flatpak remote with the given name and URL to the system installation without contacting it (no
+      signature verification, no metadata download), then enables or disables it. Used as an existing remote that a
+      task asks to change or remove; works without internet access.
+    params:
+      name: { type: name, description: Remote name }
+      url: { type: url, description: Repository URL }
+      enabled: { type: bool, default: true }
+    script: |
+      rpm -q flatpak >/dev/null || { echo "flatpak is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      name={{name}}; url={{url}}
+      if ! flatpak remotes --system --show-disabled --columns=name | grep -qxF -- "$name"; then
+        # remote-add writes the configuration first; an unreachable URL only makes the optional metadata update fail.
+        timeout 90 flatpak remote-add --system --no-gpg-verify "$name" "$url" >/dev/null 2>&1 || true
+      fi
+      flatpak remote-modify --system --url="$url" "$name"
+      if [ {{enabled}} = true ]; then flatpak remote-modify --system --enable "$name"; else flatpak remote-modify --system --disable "$name"; fi
+    verify: |
+      flatpak remotes --system --show-disabled --columns=name | grep -qxF -- {{name}}
+
+  - id: xtb-package-installed
+    kind: setup
+    title: Package installed from the configured repositories
+    description: >
+      Installs one package with dnf from the repositories already configured on the node (labs with
+      `requires: [repo]`, after a repo-file component). Used for tasks that start from software someone installed
+      by mistake.
+    params:
+      package: { type: name, description: "Package name, e.g. vsftpd" }
+    script: |
+      p={{package}}
+      rpm -q "$p" >/dev/null 2>&1 || dnf -y -q install "$p" >/dev/null
+    verify: |
+      rpm -q {{package}} >/dev/null
+
+  - id: xtb-net-extra-profile
+    kind: fault
+    title: Competing NetworkManager profile on a secondary interface
+    description: >
+      Adds a second connection profile bound to the same secondary interface, with another static IPv4 address,
+      `connection.autoconnect yes` and a higher `connection.autoconnect-priority`, and activates it, as a test profile
+      someone forgot to remove would. The intended profile is deactivated (one device carries one active profile),
+      and at every boot NetworkManager prefers the competing profile because of its priority. Refuses to run against
+      the interface that holds the default route (the management NIC).
+    params:
+      name: { type: name, description: Name of the competing profile }
+      device: { type: name, description: "Interface name, normally {{servera.nic2}}" }
+      address4: { type: cidr4, description: "IPv4 address with prefix of the competing profile, e.g. 198.51.100.40/24" }
+      priority: { type: int, default: 20, description: "connection.autoconnect-priority (higher wins; the default of other profiles is 0)" }
+    script: |
+      name={{name}}; dev={{device}}; a4={{address4}}; prio={{priority}}
+      command -v nmcli >/dev/null || { echo "nmcli is missing (NetworkManager is part of every RHEL 10 template)" >&2; exit 1; }
+      ip link show dev "$dev" >/dev/null 2>&1 || { echo "no interface named $dev" >&2; exit 1; }
+      mgmt=$(ip -o -4 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") print $(i + 1)}' | sort -u)
+      if printf '%s\n' "$mgmt" | grep -qxF -- "$dev"; then echo "$dev holds the default route (management link); refusing to touch it" >&2; exit 1; fi
+      [[ $prio =~ ^[0-9]{1,3}$ ]] && [ "$prio" -ge 1 ] || { echo "priority must be between 1 and 999" >&2; exit 1; }
+      if nmcli -g connection.id connection show "$name" >/dev/null 2>&1; then nmcli connection delete "$name" >/dev/null; fi
+      nmcli connection add type ethernet ifname "$dev" con-name "$name" connection.autoconnect yes \
+        connection.autoconnect-priority "$prio" ipv4.method manual ipv4.addresses "$a4" ipv6.method disabled >/dev/null
+      nmcli connection up "$name" >/dev/null
+    verify: |
+      [ "$(nmcli -g GENERAL.CONNECTION device show {{device}})" = {{name}} ] \
+        && [ "$(nmcli -g connection.autoconnect connection show {{name}})" = yes ] \
+        && ip -o -4 addr show dev {{device}} | grep -qF -- " "{{address4}}" "
+
+  # ------------------------------------------------------------ systemd and firewall tasks (xtb-sys-*, xtb-fw-*)
+  - id: xtb-sys-journal-volatile
+    kind: fault
+    title: Journal kept in memory by a journald drop-in
+    description: >
+      Writes a journald drop-in (default /etc/systemd/journald.conf.d/40-diskless.conf) with Storage=volatile, left
+      over from the time the host ran as a diskless test client, and restarts systemd-journald. The journal then
+      lives in /run/log/journal and is lost at every reboot whatever /etc/systemd/journald.conf says, because
+      drop-ins override the main file.
+    params:
+      file: { type: path, default: /etc/systemd/journald.conf.d/40-diskless.conf, description: "Drop-in file, /etc/systemd/journald.conf.d/NAME.conf" }
+    script: |
+      f={{file}}
+      case "$f" in /etc/systemd/journald.conf.d/*.conf) ;; *) echo "file must be /etc/systemd/journald.conf.d/NAME.conf" >&2; exit 1 ;; esac
+      mkdir -p /etc/systemd/journald.conf.d
+      printf '%s\n' '# Diskless test client: keep the journal in memory only' '[Journal]' 'Storage=volatile' > "$f"
+      chmod 0644 "$f"
+      restorecon -F /etc/systemd/journald.conf.d "$f" 2>/dev/null || true
+      systemctl restart systemd-journald
+    verify: |
+      [ "$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null | sed -n 's/^[[:space:]]*Storage=[[:space:]]*//p' | tail -n1)" = volatile ]
+
+  - id: xtb-fw-rule
+    kind: fault
+    volatile: true
+    title: firewalld rule with a chosen runtime and permanent state
+    description: >
+      Puts one port, service or source of a firewalld zone (default: the default zone) into an exact state in the
+      runtime and in the permanent configuration, without a reload, so runtime state left by other components is
+      kept. runtime=true, permanent=false is a rule added without --permanent (gone after the next reload or boot);
+      runtime=false, permanent=true is a rule added with --permanent and never loaded (it appears after the next
+      reload or boot); both true opens it for good; both false removes it. Sources must be addresses outside the lab
+      network, such as the documentation ranges 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24; private ranges are
+      refused so the platform can never lose access to the node.
+    params:
+      kind: { type: name, description: "port, service or source" }
+      value: { type: string, description: "e.g. 8158/tcp, cockpit or 203.0.113.0/24" }
+      zone: { type: string, default: "", description: Zone; empty means the default zone }
+      runtime: { type: bool, default: true, description: The rule is present in the running firewall }
+      permanent: { type: bool, default: true, description: The rule is present in the permanent configuration }
+    script: |
+      k={{kind}}; v={{value}}; zone={{zone}}; rt={{runtime}}; pm={{permanent}}
+      systemctl is-active -q firewalld || { echo "firewalld is not running" >&2; exit 1; }
+      case "$k" in
+        port) [[ $v =~ ^[0-9]{1,5}/(tcp|udp)$ ]] || { echo "port must look like 8158/tcp" >&2; exit 1; } ;;
+        service) [[ $v =~ ^[a-z0-9][a-z0-9_.-]*$ ]] || { echo "invalid service name $v" >&2; exit 1; } ;;
+        source)
+          [[ $v =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] || { echo "source must be an IPv4 address or network" >&2; exit 1; }
+          case "$v" in 10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|192.168.*|0.*) echo "refusing source $v: it could cut off the lab network" >&2; exit 1 ;; esac
+          ;;
+        *) echo "kind must be port, service or source" >&2; exit 1 ;;
+      esac
+      [ -n "$zone" ] || zone=$(firewall-cmd --get-default-zone)
+      [[ $zone =~ ^[A-Za-z0-9_-]+$ ]] || { echo "invalid zone $zone" >&2; exit 1; }
+      for layer in permanent runtime; do
+        if [ "$layer" = permanent ]; then opt=(--permanent); want=$pm; else opt=(); want=$rt; fi
+        if firewall-cmd -q "${opt[@]}" --zone="$zone" "--query-$k=$v"; then have=true; else have=false; fi
+        if [ "$want" = true ] && [ "$have" = false ]; then firewall-cmd -q "${opt[@]}" --zone="$zone" "--add-$k=$v"; fi
+        if [ "$want" = false ] && [ "$have" = true ]; then firewall-cmd -q "${opt[@]}" --zone="$zone" "--remove-$k=$v"; fi
+      done
+    verify: |
+      k={{kind}}; v={{value}}; zone={{zone}}
+      [ -n "$zone" ] || zone=$(firewall-cmd --get-default-zone)
+      if firewall-cmd -q --zone="$zone" "--query-$k=$v"; then rt=true; else rt=false; fi
+      if firewall-cmd -q --permanent --zone="$zone" "--query-$k=$v"; then pm=true; else pm=false; fi
+      [ "$rt" = {{runtime}} ] && [ "$pm" = {{permanent}} ]

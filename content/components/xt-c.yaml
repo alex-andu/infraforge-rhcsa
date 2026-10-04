@@ -1,0 +1,32 @@
+# Components for the exam-style task catalog (selinux, storage, lvm, nfs). Scripts run as root on the target node
+# with `set -euo pipefail`; every {{param}} is replaced by a validated, shell-quoted value.
+components:
+  - id: xtc-export-owners
+    kind: setup
+    title: Exported home directories owned by numeric IDs
+    description: >
+      On an NFS server, gives subdirectories of an exported directory to numeric UIDs (as "name:uid" pairs; the
+      subdirectory is DIR/name and its group is the same number), mode 0755, without creating accounts on the server.
+      A client shows the owner by name only when it has a local user with the same UID, which is what home-directory
+      tasks with matching UIDs check. Run it after nfs-export.
+    params:
+      dir: { type: path, description: Exported directory that holds the per-user subdirectories }
+      owners: { type: string, description: "Space-separated name:uid pairs, e.g. \"ronja:6251 soren:6252\"" }
+    script: |
+      dir={{dir}}
+      [ -d "$dir" ] || { echo "$dir does not exist (run nfs-export first)" >&2; exit 1; }
+      read -r -a list <<< {{owners}}
+      [ "${#list[@]}" -gt 0 ] || { echo "no owners given" >&2; exit 1; }
+      for pair in "${list[@]}"; do
+        n=${pair%%:*}; uid=${pair#*:}
+        [[ $n =~ ^[a-z0-9_-]+$ && $uid =~ ^[0-9]+$ ]] || { echo "invalid owner spec $pair" >&2; exit 1; }
+        mkdir -p "$dir/$n"
+        chown -R "$uid:$uid" "$dir/$n"
+        chmod 0755 "$dir/$n"
+      done
+    verify: |
+      dir={{dir}}
+      read -r -a list <<< {{owners}}
+      for pair in "${list[@]}"; do
+        [ "$(stat -c %u "$dir/${pair%%:*}")" = "${pair#*:}" ] || exit 1
+      done

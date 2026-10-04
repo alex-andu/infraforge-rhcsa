@@ -288,10 +288,12 @@ export const Lab = z.object({
 }).strict();
 export type TLab = z.infer<typeof Lab>;
 
+export const ExamDifficulty = z.enum(['beginner', 'intermediate', 'realistic', 'difficult', 'generated']);
 export const MockExam = z.object({
   id,
   title: z.string(),
   version: z.number().int().positive(),
+  difficulty: ExamDifficulty.default('realistic'),
   minutes: z.number().int().positive(),
   summary: z.string(),
   instructions: md,
@@ -304,3 +306,70 @@ export const MockExam = z.object({
   solution: md,
 }).strict();
 export type TMockExam = z.infer<typeof MockExam>;
+
+// ---------------- exam-style task catalog ----------------
+export const ExamTaskCategory = z.enum(['users', 'permissions', 'files', 'packages', 'systemd', 'networking', 'selinux', 'firewall', 'storage', 'lvm', 'nfs', 'shell']);
+export type TExamTaskCategory = z.infer<typeof ExamTaskCategory>;
+/**
+ * One short exam-style task. It can be practised alone (the loader turns it into an `exam-task` lab with the same id)
+ * and combined with others into a mock exam, either a fixed list (`compose.tasks`) or a random draw (`compose.random`).
+ * Tasks always run on servera; serverb is a helper node (NFS server, time server, client) without a terminal.
+ */
+export const ExamTask = z.object({
+  id: z.string().regex(/^XT-[A-Z]+-\d{2}$/, 'exam task ids look like XT-USERS-01'),
+  category: ExamTaskCategory,
+  level: Level,
+  title: z.string(),
+  /** One sentence for the catalog. */
+  summary: z.string(),
+  points: z.number().int().positive().default(10),
+  minutes: z.number().int().positive().default(10),
+  objectives: z.array(id).min(1),
+  skills: z.array(slug).min(1),
+  commands: z.array(slug).default([]),
+  /** What servera and serverb must provide: extra disks (disk1..diskN), a second NIC, the helper node serverb. */
+  needs: z.object({
+    disks: z.number().int().min(0).max(3).default(0),
+    nic2: z.boolean().default(false),
+    serverb: z.boolean().default(false),
+  }).strict().default({ disks: 0, nic2: false, serverb: false }),
+  requires: z.array(Requirement).default([]),
+  /**
+   * Shared resources this task changes (disk1, nic2, httpd, hostname, default-target, tuned, journald, chrony, sshd,
+   * repos, selinux-mode...). Two tasks that use the same resource are never combined in one exam.
+   */
+  uses: z.array(z.string().regex(/^[a-z0-9:_-]+$/)).default([]),
+  setup: z.array(componentUse).default([]),
+  faults: z.array(componentUse).default([]),
+  description: md,
+  checks: z.array(Check).min(1),
+  solution: md,
+  tags: z.array(z.string()).default([]),
+}).strict();
+export type TExamTask = z.infer<typeof ExamTask>;
+export const ExamTaskFile = z.object({ tasks: z.array(ExamTask).min(1) }).strict();
+
+/** A mock exam built from the catalog: a fixed list of task ids, or a random draw for every attempt. */
+export const ComposedExam = z.object({
+  id,
+  title: z.string(),
+  version: z.number().int().positive(),
+  difficulty: ExamDifficulty,
+  minutes: z.number().int().positive(),
+  summary: z.string(),
+  /** Extra instructions shown after the standard exam rules. */
+  instructions: md.default(''),
+  pass_score: z.number().min(1).max(100).default(70),
+  compose: z.union([
+    z.object({ tasks: z.array(z.string()).min(3) }).strict(),
+    z.object({
+      random: z.object({
+        count: z.number().int().min(3).max(30),
+        max_per_category: z.number().int().min(1).default(2),
+        /** Draw only from these levels (default: all). */
+        levels: z.array(Level).optional(),
+      }).strict(),
+    }).strict(),
+  ]),
+}).strict();
+export type TComposedExam = z.infer<typeof ComposedExam>;

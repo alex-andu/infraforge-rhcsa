@@ -44,4 +44,7 @@ export function useMeta(): MetaIndex {
   return v;
 }
 
+/** The mock exam an attempt belongs to: generated exams have ids such as MOCK-05-k3x9 for the generator MOCK-05. */
+export const examFor = (exams: Meta['exams'], ref: string | null | undefined) => (ref ? exams.find((e) => e.id === ref || ref.startsWith(`${e.id}-`)) : undefined);
+
 export const labUrl = (l: { id: string; mode: string }) => (l.mode === 'troubleshooting' ? `/troubleshooting/${l.id}` : `/labs/${l.id}`);

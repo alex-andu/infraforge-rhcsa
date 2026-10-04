@@ -7,6 +7,7 @@ import path from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import type { z } from 'zod';
 import * as S from '../../shared/schema.ts';
+import { conflicts, examFromTasks, labFromTask, missingNeeds } from './compose.ts';
 
 export const CONTENT_DIR = path.resolve(import.meta.dirname, '..', '..', 'content');
 
@@ -32,6 +33,10 @@ export interface Content {
   components: Map<string, S.TComponent>;
   labs: Map<string, S.TLab>;
   exams: Map<string, S.TMockExam>;
+  /** Exam-style task catalog; every task is also in `labs` as an exam-task lab with the same id. */
+  examTasks: Map<string, S.TExamTask>;
+  /** Mock exams drawn at random from the catalog for every attempt (compose.random). */
+  generators: Map<string, S.TComposedExam>;
   issues: Issue[];
 }
 
@@ -171,11 +176,39 @@ export function loadContent(dir = CONTENT_DIR): Content {
     labs.set(lab.id, lab);
     labFiles.set(lab.id, f);
   }
+  const examTasks = new Map<string, S.TExamTask>();
+  for (const f of walk(path.join(dir, 'exam-tasks'), '.yaml')) {
+    for (const t of parse(S.ExamTaskFile, readYaml(f), f)?.tasks ?? []) {
+      if (examTasks.has(t.id) || labs.has(t.id)) { err(f, `duplicate id ${t.id}`); continue; }
+      for (const m of missingNeeds(t)) err(f, `${t.id}: ${m}`);
+      examTasks.set(t.id, t);
+      try { labs.set(t.id, labFromTask(t, templates)); labFiles.set(t.id, f); } catch (e) { err(f, `${t.id}: ${(e as Error).message}`); }
+    }
+  }
   const exams = new Map<string, S.TMockExam>();
   const examFiles = new Map<string, string>();
+  const generators = new Map<string, S.TComposedExam>();
   for (const f of walk(path.join(dir, 'exams'), '.yaml')) {
-    const ex = parse(S.MockExam, readYaml(f), f);
+    const data = readYaml(f);
+    let ex: S.TMockExam | null = null;
+    if (data && typeof data === 'object' && 'compose' in data) {
+      const c = parse(S.ComposedExam, data, f);
+      if (!c) continue;
+      if ('random' in c.compose) {
+        if (exams.has(c.id) || generators.has(c.id)) err(f, `duplicate exam ${c.id}`);
+        generators.set(c.id, c);
+        const pool = [...examTasks.values()].filter((t) => !('random' in c.compose) || !c.compose.random.levels || c.compose.random.levels.includes(t.level));
+        if (pool.length < c.compose.random.count) err(f, `the catalog has ${pool.length} eligible tasks, fewer than the ${c.compose.random.count} to draw`);
+        continue;
+      }
+      const picked = c.compose.tasks.map((id) => examTasks.get(id));
+      c.compose.tasks.forEach((id, i) => { if (!picked[i]) err(f, `unknown exam task ${id}`); });
+      const list = picked.filter((t): t is S.TExamTask => !!t);
+      for (const m of conflicts(list)) err(f, `tasks conflict: ${m}`);
+      try { ex = examFromTasks(c, list, templates); } catch (e) { err(f, (e as Error).message); continue; }
+    } else ex = parse(S.MockExam, data, f);
     if (!ex) continue;
+    if (exams.has(ex.id) || generators.has(ex.id)) err(f, `duplicate exam ${ex.id}`);
     exams.set(ex.id, ex);
     examFiles.set(ex.id, f);
   }
@@ -272,5 +305,5 @@ export function loadContent(dir = CONTENT_DIR): Content {
     if (!lesson) warn(path.join(dir, 'objectives.yaml'), `objective ${o.id} is not mapped to any lesson (written or planned)`);
   }
 
-  return { objectives, objectiveIndex, skills, skillIndex, curriculum, lessons, quizzes, questions, commands, terms, templates, components, labs, exams, issues };
+  return { objectives, objectiveIndex, skills, skillIndex, curriculum, lessons, quizzes, questions, commands, terms, templates, components, labs, exams, examTasks, generators, issues };
 }

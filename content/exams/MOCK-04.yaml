@@ -1,0 +1,12 @@
+id: MOCK-04
+title: Practice exam 4 - difficult
+version: 1
+difficulty: difficult
+minutes: 180
+summary: Fourteen advanced tasks on two machines, most of them repairs of systems someone else broke. Exact sizes, cross-domain fixes (SELinux with a web service, firewall runtime against permanent) and little time to spare.
+pass_score: 70
+instructions: |
+  Most machines here were left in a broken state. Find what is wrong before you change anything, fix the cause and
+  keep what already works. Budget your time: some tasks are worth more than others.
+compose:
+  tasks: [XT-USERS-06, XT-PERM-06, XT-FILES-06, XT-SHELL-05, XT-PKG-06, XT-SYS-05, XT-SYS-06, XT-NET-05, XT-FW-06, XT-SEL-05, XT-STG-06, XT-LVM-05, XT-NFS-04, XT-NFS-05]

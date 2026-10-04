@@ -1,0 +1,9 @@
+id: MOCK-05
+title: Practice exam 5 - generated
+version: 1
+difficulty: generated
+minutes: 150
+summary: A different exam for every attempt, drawn from the exam-style task catalog. One task from each area first, then more, never two tasks that change the same resource. No hints; graded after a reboot.
+pass_score: 70
+compose:
+  random: { count: 15, max_per_category: 2 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, useApi } from '../api.ts';
-import { useMeta, labUrl } from '../meta.tsx';
+import { useMeta, labUrl, examFor } from '../meta.tsx';
 import type { AttemptRow, GradeReport } from '../types.ts';
 import { ReportView } from '../components/Report.tsx';
 import { Empty, ErrorBox, Loading, ModeBadge, Tabs, fmtDate, fmtDuration, scoreKind, useTitle } from '../components/ui.tsx';
@@ -43,7 +43,7 @@ export function HistoryPage() {
   const compare = async () => {
     try { const [a, b] = await Promise.all(sel.map((id) => api<Full>(`/api/attempts/${id}`))); setCmp(a.finished_at < b.finished_at ? [a, b] : [b, a]); } catch (e) { setError((e as Error).message); }
   };
-  const title = (a: AttemptRow) => (a.kind === 'exam' ? m.meta.exams.find((e) => e.id === a.ref_id)?.title : m.labs.get(a.ref_id!)?.title) ?? a.ref_id;
+  const title = (a: AttemptRow) => (a.kind === 'exam' ? examFor(m.meta.exams, a.ref_id)?.title : m.labs.get(a.ref_id!)?.title) ?? a.ref_id;
   const selRows = (r.data ?? []).filter((x) => sel.includes(x.id));
 
   return (
@@ -94,7 +94,7 @@ export function AttemptPage() {
   if (!r.data) return <div className="page"><ErrorBox error={r.error} /></div>;
   const a = r.data;
   const lab = a.kind === 'lab' ? m.labs.get(a.ref_id!) : undefined;
-  const exam = a.kind === 'exam' ? m.meta.exams.find((e) => e.id === a.ref_id) : undefined;
+  const exam = a.kind === 'exam' ? examFor(m.meta.exams, a.ref_id) : undefined;
   return (
     <div className="page narrow">
       <div className="crumbs"><Link to="/history">Istoric</Link> › încercarea #{a.id}</div>

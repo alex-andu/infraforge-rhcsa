@@ -1,0 +1,250 @@
+# Exam-style tasks: LVM (XT-LVM-01..06).
+# Disk plan (shared with storage.yaml): LVM-02 disk1, LVM-01/06 disk2, LVM-03/04 disk3, LVM-05 disk1 + disk2.
+tasks:
+  - id: XT-LVM-01
+    category: lvm
+    level: foundation
+    title: A volume group with large extents
+    summary: Create a volume group with a given physical extent size and a logical volume of an exact number of extents.
+    points: 10
+    minutes: 7
+    objectives: [STOR-02, STOR-03, STOR-04]
+    skills: [lvm]
+    commands: [pvcreate, vgcreate, lvcreate, vgdisplay, lvs]
+    needs: { disks: 2, nic2: false, serverb: false }
+    description: |
+      Using storage on **{{servera.disk2}}** (the whole disk or a partition on it), create the volume group
+      **`vgquartz`** with a physical extent size of **8 MiB**. In it, create the logical volume **`lvslate`** with
+      exactly **60 extents**.
+    checks:
+      - { type: vg, vg: vgquartz, pe_size_mib: 8 }
+      - { type: lv, vg: vgquartz, lv: lvslate, extents: 60 }
+      - type: command
+        label: vgquartz uses a physical volume on the second spare disk
+        run: "d=$(realpath -e {{servera.disk2}}); pvs --noheadings -o pv_name,vg_name | awk -v v=vgquartz '$2==v {print $1}' | xargs -r -n1 realpath -e | grep -q \"^$d\""
+    solution: |
+      ```bash
+      parted -s {{servera.disk2}} mklabel gpt mkpart quartz 1MiB 1025MiB set 1 lvm on
+      udevadm settle
+      pvcreate {{servera.disk2}}1
+      vgcreate -s 8M vgquartz {{servera.disk2}}1
+      lvcreate -l 60 -n lvslate vgquartz
+      vgdisplay vgquartz | grep 'PE Size'; lvs -o lv_name,lv_size,seg_size_pe vgquartz
+      ```
+      `-s` sets the extent size when the VG is created; `-l` counts extents, `-L` takes a size. 60 extents of 8 MiB
+      are 480 MiB. `pvcreate {{servera.disk2}}` on the whole disk works as well.
+    tags: [lvm, vgcreate, extents]
+
+  - id: XT-LVM-02
+    category: lvm
+    level: foundation
+    title: A logical volume for the fern project
+    summary: Create a volume group and a logical volume of a given size, format it with XFS and mount it persistently.
+    points: 15
+    minutes: 10
+    objectives: [STOR-02, STOR-03, STOR-04, STOR-05]
+    skills: [lvm, filesystems, fstab]
+    commands: [pvcreate, vgcreate, lvcreate, lvs, mkfs, mount, findmnt]
+    needs: { disks: 1, nic2: false, serverb: false }
+    description: |
+      On **{{servera.disk1}}**, create the volume group **`vgfern`** and in it the logical volume **`lvfrond`** of
+      **700 MiB**. Format it with **XFS** and mount it on **`/srv/frond`**, now and at every boot.
+    checks:
+      - { type: lv, vg: vgfern, lv: lvfrond, size_mib: 700 }
+      - { type: filesystem, device: /dev/vgfern/lvfrond, fstype: xfs }
+      - { type: mount, mountpoint: /srv/frond, fstype: xfs, source: /dev/vgfern/lvfrond }
+      - { type: fstab, mountpoint: /srv/frond, fstype: xfs }
+      - { type: fstab_valid }
+      - type: command
+        label: vgfern uses a physical volume on the first spare disk
+        run: "d=$(realpath -e {{servera.disk1}}); pvs --noheadings -o pv_name,vg_name | awk -v v=vgfern '$2==v {print $1}' | xargs -r -n1 realpath -e | grep -q \"^$d\""
+    solution: |
+      ```bash
+      parted -s {{servera.disk1}} mklabel gpt mkpart fern 1MiB 1025MiB set 1 lvm on
+      udevadm settle
+      pvcreate {{servera.disk1}}1
+      vgcreate vgfern {{servera.disk1}}1
+      lvcreate -L 700M -n lvfrond vgfern
+      mkfs.xfs /dev/vgfern/lvfrond
+      mkdir -p /srv/frond
+      echo '/dev/vgfern/lvfrond /srv/frond xfs defaults 0 0' >> /etc/fstab
+      findmnt --verify && systemctl daemon-reload && mount /srv/frond
+      ```
+      The LV path `/dev/vgfern/lvfrond` (or `/dev/mapper/vgfern-lvfrond`, or the file system UUID) is a stable name
+      for fstab; kernel names such as `/dev/dm-3` are not.
+    tags: [lvm, xfs, fstab]
+
+  - id: XT-LVM-03
+    category: lvm
+    level: intermediate
+    title: More room on the docks volume
+    summary: Grow a logical volume and its ext4 file system online without losing data.
+    points: 15
+    minutes: 8
+    objectives: [FS-04, STOR-04]
+    skills: [lvm, filesystems]
+    commands: [lvs, vgs, lvextend, df]
+    needs: { disks: 3, nic2: false, serverb: false }
+    setup:
+      - component: lvm-volume
+        with: { disk: "{{servera.disk3}}", part_mib: 3072, vg: vgharbor, lv: lvdocks, lv_mib: 768, fstype: ext4, mountpoint: /srv/docks, seed: "Docks manifest 2026: must survive the resize" }
+    description: |
+      The logical volume **`vgharbor/lvdocks`** is mounted on `/srv/docks` and nearly full. Grow it to **2 GiB**,
+      together with its file system, **while it stays mounted**. The data in `/srv/docks` must stay intact.
+    checks:
+      - { type: lv, vg: vgharbor, lv: lvdocks, size_mib: 2048, tolerance_pct: 2 }
+      - { type: fs_size, mountpoint: /srv/docks, min_mib: 1800 }
+      - { type: mount, mountpoint: /srv/docks, fstype: ext4, source: /dev/vgharbor/lvdocks }
+      - { type: file_contains, path: /srv/docks/IMPORTANT.txt, pattern: "Docks manifest 2026", fixed: true, label: The docks data is intact }
+      - { type: fstab_valid }
+    solution: |
+      ```bash
+      vgs vgharbor                       # enough free space in the VG
+      lvextend -r -L 2G vgharbor/lvdocks # -r grows the ext4 file system too (resize2fs, online)
+      df -h /srv/docks; lvs vgharbor
+      ```
+      Without `-r`, run `resize2fs /dev/vgharbor/lvdocks` afterwards. ext4 and XFS both grow online; only ext4 can
+      shrink, and never while mounted.
+    tags: [lvm, lvextend, ext4, resize]
+
+  - id: XT-LVM-04
+    category: lvm
+    level: intermediate
+    title: Swap on a logical volume
+    summary: Create a volume group with a given extent size and a swap logical volume that is active at boot.
+    points: 15
+    minutes: 10
+    objectives: [STOR-02, STOR-03, STOR-04, STOR-06]
+    skills: [lvm, swap, fstab]
+    commands: [pvcreate, vgcreate, lvcreate, mkswap, swapon, free]
+    needs: { disks: 3, nic2: false, serverb: false }
+    description: |
+      On **{{servera.disk3}}**, create the volume group **`vgtern`** with a physical extent size of **16 MiB**. In it,
+      create the logical volume **`lvtswap`** with exactly **32 extents** and use it as **additional swap space**,
+      active now and at every boot. The swap space servera already uses must stay in use.
+    checks:
+      - { type: vg, vg: vgtern, pe_size_mib: 16 }
+      - { type: lv, vg: vgtern, lv: lvtswap, extents: 32 }
+      - { type: swap, device: /dev/vgtern/lvtswap, active: true, in_fstab: true }
+      - { type: fstab_valid }
+    solution: |
+      ```bash
+      parted -s {{servera.disk3}} mklabel gpt mkpart tern 1MiB 2049MiB set 1 lvm on
+      udevadm settle
+      pvcreate {{servera.disk3}}1
+      vgcreate -s 16M vgtern {{servera.disk3}}1
+      lvcreate -l 32 -n lvtswap vgtern
+      mkswap /dev/vgtern/lvtswap
+      echo '/dev/vgtern/lvtswap none swap defaults 0 0' >> /etc/fstab
+      findmnt --verify && systemctl daemon-reload && swapon -a
+      swapon --show
+      ```
+      32 extents of 16 MiB are 512 MiB. `swapon -a` activates the new fstab line, which proves it is correct before
+      the reboot.
+    tags: [lvm, swap, extents]
+
+  - id: XT-LVM-05
+    category: lvm
+    level: advanced
+    title: Retire bramble, grow cedar
+    summary: Remove an obsolete volume group cleanly and reuse its disk to grow another volume group, logical volume and file system.
+    points: 25
+    minutes: 18
+    objectives: [STOR-02, STOR-03, STOR-04, FS-04, STOR-05]
+    skills: [lvm, fstab, filesystems]
+    commands: [umount, lvremove, vgs, pvs, pvcreate, vgextend, lvextend, xfs-growfs, findmnt]
+    needs: { disks: 2, nic2: false, serverb: false }
+    setup:
+      - component: lvm-volume
+        with: { disk: "{{servera.disk1}}", part_mib: 1024, vg: vgbramble, lv: lvthorn, lv_mib: 512, fstype: xfs, mountpoint: /srv/thorn, seed: "Old thorn project files, no longer needed" }
+      - component: lvm-volume
+        with: { disk: "{{servera.disk2}}", part_mib: 1024, vg: vgcedar, lv: lvring, lv_mib: 896, fstype: xfs, mountpoint: /srv/ring, seed: "Cedar ring measurements: must survive" }
+    description: |
+      servera has two volume groups. **`vgbramble`** (on {{servera.disk1}}, mounted on `/srv/thorn`) is obsolete; its
+      data is no longer needed. **`vgcedar`** (on {{servera.disk2}}, logical volume `lvring` mounted on `/srv/ring`)
+      needs more space.
+
+      - Remove `vgbramble` completely: its logical volume, the volume group itself, and its mount configuration.
+        `/srv/thorn` is no longer mounted.
+      - Add storage from **{{servera.disk1}}** to **`vgcedar`**.
+      - Grow **`vgcedar/lvring`** to **1.75 GiB** together with its file system, while `/srv/ring` stays mounted. The
+        data in `/srv/ring` must stay intact.
+    checks:
+      - { type: vg, id: bramble-gone, vg: vgbramble, present: false }
+      - { type: mount, id: thorn-unmounted, mountpoint: /srv/thorn, mounted: false }
+      - type: command
+        label: /etc/fstab has no entry for /srv/thorn
+        run: "! awk '$1 !~ /^#/ {print $2}' /etc/fstab | grep -qxE '/srv/thorn/?'"
+      - type: command
+        label: vgcedar uses a physical volume on the first spare disk
+        run: "d=$(realpath -e {{servera.disk1}}); pvs --noheadings -o pv_name,vg_name | awk -v v=vgcedar '$2==v {print $1}' | xargs -r -n1 realpath -e | grep -q \"^$d\""
+      - { type: lv, vg: vgcedar, lv: lvring, size_mib: 1792, tolerance_pct: 2 }
+      - { type: fs_size, mountpoint: /srv/ring, min_mib: 1700 }
+      - { type: mount, mountpoint: /srv/ring, fstype: xfs, source: /dev/vgcedar/lvring }
+      - { type: file_contains, path: /srv/ring/IMPORTANT.txt, pattern: "Cedar ring measurements", fixed: true, label: The cedar data is intact }
+      - { type: fstab_valid }
+    solution: |
+      ```bash
+      # retire vgbramble
+      umount /srv/thorn
+      sed -i '\#[[:space:]]/srv/thorn[[:space:]]#d' /etc/fstab
+      systemctl daemon-reload
+      lvremove -y vgbramble/lvthorn
+      vgremove vgbramble
+      pvremove {{servera.disk1}}1
+
+      # reuse the partition for vgcedar and grow lvring online
+      pvcreate {{servera.disk1}}1
+      vgextend vgcedar {{servera.disk1}}1
+      lvextend -r -L 1.75G vgcedar/lvring      # -r runs xfs_growfs on the mounted file system
+      findmnt --verify; df -h /srv/ring; vgs vgcedar
+      ```
+      Remove from the top down: unmount and drop the fstab line first, otherwise the next boot waits for a device that
+      no longer exists. `pvremove` followed by `pvcreate` is optional (`vgextend` re-initialises a free PV), but it
+      makes the clean removal of `vgbramble` explicit.
+    tags: [lvm, vgremove, vgextend, lvextend, xfs-growfs]
+
+  - id: XT-LVM-06
+    category: lvm
+    level: advanced
+    title: The renamed lichen volume
+    summary: Repair a mount broken by an LV rename, keep the new name, then grow the volume and its file system.
+    points: 25
+    minutes: 15
+    objectives: [STOR-04, STOR-05, FS-04]
+    skills: [lvm, fstab, filesystems]
+    commands: [lvs, findmnt, blkid, mount, lvextend, xfs-growfs, df]
+    needs: { disks: 2, nic2: false, serverb: false }
+    setup:
+      - component: lvm-volume
+        with: { disk: "{{servera.disk2}}", part_mib: 2048, vg: vgmoss, lv: lichen, lv_mib: 512, fstype: xfs, mountpoint: /srv/lichen, seed: "Lichen herbarium index: must survive" }
+    faults:
+      - component: lv-renamed
+        with: { vg: vgmoss, old_lv: lichen, new_lv: lv_lichen, mountpoint: /srv/lichen }
+    description: |
+      The logical volume in **`vgmoss`** that holds `/srv/lichen` was renamed to **`lv_lichen`** to follow a new naming
+      rule. Since then `/srv/lichen` is empty, and servera may not boot cleanly.
+
+      - `/srv/lichen` must be mounted from **`vgmoss/lv_lichen`** (keep the new name), now and at every boot, with
+        its data intact. `/etc/fstab` must be free of errors.
+      - Then grow `vgmoss/lv_lichen` to **1 GiB**, together with its file system.
+    checks:
+      - { type: lv, vg: vgmoss, lv: lv_lichen, size_mib: 1024, tolerance_pct: 2 }
+      - { type: lv, id: old-name-gone, vg: vgmoss, lv: lichen, present: false, label: The volume keeps its new name }
+      - { type: mount, mountpoint: /srv/lichen, fstype: xfs, source: /dev/vgmoss/lv_lichen }
+      - { type: fstab, mountpoint: /srv/lichen, fstype: xfs }
+      - { type: fstab_valid }
+      - { type: fs_size, mountpoint: /srv/lichen, min_mib: 950 }
+      - { type: file_contains, path: /srv/lichen/IMPORTANT.txt, pattern: "Lichen herbarium index", fixed: true, label: The lichen data is intact }
+    solution: |
+      ```bash
+      findmnt --verify --verbose        # unreachable source /dev/vgmoss/lichen
+      lvs vgmoss                        # the LV is now lv_lichen
+      sed -i 's#^/dev/vgmoss/lichen #/dev/vgmoss/lv_lichen #' /etc/fstab   # or UUID=<blkid of the LV>
+      findmnt --verify && systemctl daemon-reload && mount /srv/lichen
+      lvextend -r -L 1G vgmoss/lv_lichen
+      df -h /srv/lichen; cat /srv/lichen/IMPORTANT.txt
+      ```
+      `lvrename` changes `/dev/VG/LV` and `/dev/mapper/VG-LV`, but not the file system UUID: an fstab entry by UUID
+      would have survived the rename. Renaming the volume back would mount it too, but breaks the naming rule.
+    tags: [lvm, lvrename, fstab, lvextend, troubleshooting]
