@@ -343,7 +343,8 @@ export class LabEngine {
       const bySerial = diskRows.filter((d) => /^ifrd\d+$/.test(d[1] ?? ''));
       if (bySerial.length) for (const d of bySerial) facts[`disk${d[1].slice(4)}`] = `/dev/${d[0]}`;
       else diskRows.filter((d) => !rootDisk.includes(d[0])).sort((a, b) => a[0].localeCompare(b[0])).forEach((d, i) => { facts[`disk${i + 1}`] = `/dev/${d[0]}`; });
-      const links = JSON.parse(linksTxt || '[]') as { ifname: string; address?: string }[];
+      let links: { ifname: string; address?: string }[] = [];
+      try { links = JSON.parse(linksTxt?.trim() || '[]'); } catch { this.event(id, 'warn', `${row.name}: could not read network interfaces (ip -j link)`); }
       macs.forEach((m, i) => { const l = links.find((x) => x.address?.toLowerCase() === m); if (l) facts[`nic${i + 1}`] = l.ifname; });
       this.db.prepare('UPDATE lab_nodes SET facts = ? WHERE instance_id = ? AND name = ?').run(JSON.stringify(facts), id, row.name);
 
@@ -353,7 +354,7 @@ export class LabEngine {
         `hostnamectl set-hostname ${shq(`${row.name}.${domain}`)}`,
         `sed -i '/# infraforge-lab-hosts/,/# end infraforge-lab-hosts/d' /etc/hosts`,
         `printf '%s\\n' '# infraforge-lab-hosts' ${shq(hosts)} '# end infraforge-lab-hosts' >> /etc/hosts`,
-        'touch /etc/cloud/cloud-init.disabled',
+        'if [ -d /etc/cloud ]; then touch /etc/cloud/cloud-init.disabled; fi',
       ].join('\n'), `base preparation on ${row.name}`);
     }
     const facts = this.facts(id);
