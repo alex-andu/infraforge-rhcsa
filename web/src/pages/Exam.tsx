@@ -1,22 +1,42 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { post, useApi } from '../api.ts';
-import { useMeta } from '../meta.tsx';
-import type { AttemptRow, ExamView } from '../types.ts';
+import { examFor, useMeta } from '../meta.tsx';
+import type { AttemptRow, ExamDifficulty, ExamView } from '../types.ts';
 import { Topology } from '../components/Topology.tsx';
 import { Alert, Empty, ErrorBox, Modal, Sparkline, fmtAgo, fmtDuration, useTitle } from '../components/ui.tsx';
 import { Icon } from '../components/icons.tsx';
 
+export const DIFFICULTY_RO: Record<ExamDifficulty, { label: string; kind: string }> = {
+  beginner: { label: 'începător', kind: 'ok' },
+  intermediate: { label: 'intermediar', kind: 'info' },
+  realistic: { label: 'realist', kind: 'warn' },
+  difficult: { label: 'dificil', kind: 'bad' },
+  generated: { label: 'generat aleator', kind: 'outline' },
+};
+
+interface ExamCardData {
+  exam: Omit<ExamView, 'tasks'> & {
+    difficulty: ExamDifficulty; generated: boolean; points: number | null;
+    tasks: { id: string; title: string; points: number; objectives: string[] }[] | number;
+    pool?: number; categories?: { id: string; title: string; tasks: number }[];
+  };
+  blockers: string[];
+}
+
 function ExamCard({ id }: { id: string }) {
   const m = useMeta();
   const navigate = useNavigate();
-  const r = useApi<{ exam: Omit<ExamView, 'tasks'> & { tasks: { id: string; title: string; points: number; objectives: string[] }[] }; blockers: string[] }>(`/api/exams/${id}`);
+  const r = useApi<ExamCardData>(`/api/exams/${id}`);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!r.data) return <div className="card"><ErrorBox error={r.error} /></div>;
   const { exam, blockers } = r.data;
-  const domains = [...new Set(exam.tasks.flatMap((t) => t.objectives.map((o) => m.objectives.get(o)?.domainTitle)).filter(Boolean))];
+  const tasks = Array.isArray(exam.tasks) ? exam.tasks : [];
+  const count = Array.isArray(exam.tasks) ? exam.tasks.length : exam.tasks;
+  const domains = [...new Set(tasks.flatMap((t) => t.objectives.map((o) => m.objectives.get(o)?.domainTitle)).filter(Boolean))];
+  const diff = DIFFICULTY_RO[exam.difficulty] ?? DIFFICULTY_RO.realistic;
   const start = async () => {
     setBusy(true); setError(null);
     try { const x = await post<{ instance: string }>(`/api/exams/${id}/start`); navigate(`/session/${x.instance}`); } catch (e) { setError((e as Error).message); setBusy(false); setConfirm(false); }
@@ -25,16 +45,21 @@ function ExamCard({ id }: { id: string }) {
     <div className="card">
       <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: 20 }}>
         <div>
-          <h2 style={{ marginBottom: 4 }}>{exam.title}</h2>
+          <div className="row wrap" style={{ gap: 8, marginBottom: 4 }}><h2 style={{ margin: 0 }}>{exam.title}</h2><span className={`badge ${diff.kind}`}>{diff.label}</span></div>
           <p className="muted">{exam.summary}</p>
           <div className="row wrap" style={{ gap: 6, marginBottom: 12 }}>
             <span className="badge outline"><Icon name="clock" width={11} /> {exam.minutes} minute</span>
-            <span className="badge outline">{exam.tasks.length} sarcini · {exam.tasks.reduce((s, t) => s + t.points, 0)} puncte</span>
+            <span className="badge outline">{count} sarcini{exam.generated ? '' : ` · ${tasks.reduce((s, t) => s + t.points, 0)} puncte`}</span>
             <span className="badge outline">prag {exam.pass_score}%</span>
             <span className="badge outline"><Icon name="server" width={11} /> {exam.topology.nodes.length} VM</span>
             <span className="badge warn"><Icon name="power" width={11} /> repornire înainte de evaluare</span>
           </div>
-          <div className="small muted" style={{ marginBottom: 12 }}>Acoperă: {domains.join(' · ')}</div>
+          {exam.generated ? (
+            <div className="small muted" style={{ marginBottom: 12 }}>
+              Sarcinile se aleg la pornire din {exam.pool} sarcini de examen, câte cel mult două pe categorie, fără sarcini care se contrazic.
+              Fiecare încercare primește alt set. Categorii: {(exam.categories ?? []).map((c) => `${c.title} (${c.tasks})`).join(' · ')}
+            </div>
+          ) : <div className="small muted" style={{ marginBottom: 12 }}>Acoperă: {domains.join(' · ')}</div>}
           {error && <div className="mb"><ErrorBox error={error} /></div>}
           {blockers.length > 0 ? <Alert kind="warn" icon="server"><b>Nu poate porni încă pe acest server.</b><ul>{blockers.map((b) => <li key={b}>{b}</li>)}</ul></Alert>
             : <button className="btn primary lg" onClick={() => setConfirm(true)}><Icon name="play" /> Începe examenul de probă</button>}
@@ -77,7 +102,7 @@ export function ExamPage() {
             <thead><tr><th>Examen</th><th>Terminat</th><th>Scor</th><th>Rezultat</th><th>Timp</th><th>Persistență</th></tr></thead>
             <tbody>{attempts.data!.map((a) => (
               <tr key={a.id} className="clickable" onClick={() => navigate(`/attempts/${a.id}`)}>
-                <td>{m.meta.exams.find((e) => e.id === a.ref_id)?.title ?? a.ref_id}</td><td>{fmtAgo(a.finished_at)}</td><td><b>{Math.round(a.score)}%</b></td>
+                <td>{examFor(m.meta.exams, a.ref_id)?.title ?? a.ref_id}</td><td>{fmtAgo(a.finished_at)}</td><td><b>{Math.round(a.score)}%</b></td>
                 <td>{a.passed ? <span className="badge ok">promovat</span> : <span className="badge bad">nepromovat</span>}</td><td>{fmtDuration(a.duration_s)}</td>
                 <td>{a.persistence_ok ? <span className="badge ok">păstrată</span> : <span className="badge bad">probleme</span>}</td>
               </tr>
@@ -85,7 +110,7 @@ export function ExamPage() {
           </table>
         </div>
       )}
-      <div className="small muted mt">Exersează mai întâi sarcini individuale în stil de examen la <Link to="/labs">Laboratoare</Link> (modul: sarcină de examen).</div>
+      <div className="small muted mt">Exersează mai întâi sarcini individuale în stil de examen la <Link to="/exam-tasks">Sarcini de examen</Link>.</div>
     </div>
   );
 }

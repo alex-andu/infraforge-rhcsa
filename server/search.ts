@@ -35,7 +35,7 @@ export function buildDocs(c: Content): SearchDoc[] {
   }
   for (const o of c.objectiveIndex.values()) docs.push({ id: `obj:${o.id}`, group: 'objectives', title: `${o.id} — ${o.text}`, context: o.domainTitle, text: o.text, url: `/objectives#${o.id}` });
   for (const t of c.terms.values()) docs.push({ id: `term:${t.id}`, group: 'glossary', title: t.term, context: t.expansion ?? '', text: strip(t.definition), url: `/glossary/${t.id}` });
-  for (const e of c.exams.values()) docs.push({ id: `exam:${e.id}`, group: 'exams', title: e.title, context: e.summary, text: '', url: '/exam' });
+  for (const e of [...c.exams.values(), ...c.generators.values()]) docs.push({ id: `exam:${e.id}`, group: 'exams', title: e.title, context: e.summary, text: '', url: '/exam' });
   return docs;
 }
 

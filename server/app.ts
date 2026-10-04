@@ -18,6 +18,9 @@ import { availability, examReadiness, objectiveReadiness, recommendations, skill
 import { attachConsole, attachSshTerminal } from './terminal/gateway.ts';
 import { resolveFactsLenient } from './lab/shell.ts';
 import type { GradeReport } from './grading/grader.ts';
+import { examBase, generateExam, resolveExam } from './exams.ts';
+import { CATEGORY_ORDER, CATEGORY_TITLES, topologyFor, usesOf } from './content/compose.ts';
+import type { TComposedExam, TMockExam } from '../shared/schema.ts';
 
 declare module 'fastify' { interface FastifyRequest { user: User | null } }
 
@@ -110,7 +113,7 @@ export async function buildApp(deps: AppDeps) {
       })),
     },
     labs: [...content.labs.values()].map(labSummary),
-    exams: [...content.exams.values()].map((e) => ({ id: e.id, title: e.title, minutes: e.minutes, summary: e.summary, tasks: e.tasks.length, points: e.tasks.reduce((s, t) => s + t.points, 0), pass_score: e.pass_score, nodes: e.topology.nodes.length })),
+    exams: examList(),
     commands: [...content.commands.values()].map((c) => ({ id: c.id, name: c.name, group: c.group, skills: c.skills, objectives: c.objectives, purpose: c.purpose, syntax: c.syntax, drills: c.drills.length, beyond: c.beyond })),
     terms: [...content.terms.values()],
     templates: [...content.templates.values()],
@@ -181,9 +184,37 @@ export async function buildApp(deps: AppDeps) {
     return { solution: lab.solution, diagnosis: lab.diagnosis ?? null };
   });
   app.get<{ Params: { id: string } }>('/api/exams/:id', async (req, reply) => {
+    const gen = content.generators.get(req.params.id);
+    if (gen) {
+      const pool = generatorPool(gen);
+      const topology = topologyFor(pool, content.templates);
+      const view = examView({ ...gen, instructions: gen.instructions, topology, requires: [], setup: [], faults: [], tasks: [], solution: '' }, content);
+      const byCategory = CATEGORY_ORDER.map((c) => ({ id: c, title: CATEGORY_TITLES[c], tasks: pool.filter((t) => t.category === c).length })).filter((c) => c.tasks > 0);
+      return { exam: { ...view, ...generatorSummary(gen), tasks: [], pool: pool.length, categories: byCategory }, blockers: engine.blockers({ kind: 'exam', id: gen.id, title: gen.title, version: gen.version, mode: 'exam', topology, requires: [], setup: [], faults: [], tasks: [], passScore: gen.pass_score, reboot: true, minutes: gen.minutes }) };
+    }
     const ex = content.exams.get(req.params.id);
     if (!ex) return reply.code(404).send({ error: 'Examenul nu există.' });
     return { exam: { ...examView(ex, content), tasks: ex.tasks.map((t) => ({ id: t.id, title: t.title, points: t.points, objectives: t.objectives })) }, blockers: engine.blockers(examEnvironment(ex)) };
+  });
+
+  // ------------------------------------------------------------- mock exams and the exam-task catalog
+  const DIFFICULTY = ['beginner', 'intermediate', 'realistic', 'difficult', 'generated'];
+  const fixedSummary = (e: TMockExam) => ({ id: e.id, title: e.title, difficulty: e.difficulty, generated: false, minutes: e.minutes, summary: e.summary, tasks: e.tasks.length, points: e.tasks.reduce((s, t) => s + t.points, 0), pass_score: e.pass_score, nodes: e.topology.nodes.length });
+  const generatorPool = (g: TComposedExam) => [...content.examTasks.values()].filter((t) => !('random' in g.compose) || !g.compose.random.levels || g.compose.random.levels.includes(t.level));
+  const generatorSummary = (g: TComposedExam) => ({ id: g.id, title: g.title, difficulty: g.difficulty, generated: true, minutes: g.minutes, summary: g.summary, tasks: 'random' in g.compose ? g.compose.random.count : 0, points: null, pass_score: g.pass_score, nodes: topologyFor(generatorPool(g), content.templates).nodes.length });
+  function examList() {
+    return [...[...content.exams.values()].map(fixedSummary), ...[...content.generators.values()].map(generatorSummary)]
+      .sort((a, b) => DIFFICULTY.indexOf(a.difficulty) - DIFFICULTY.indexOf(b.difficulty) || a.id.localeCompare(b.id));
+  }
+  app.get('/api/exam-tasks', async (req) => {
+    const passed = new Set((db.prepare(`SELECT DISTINCT ref_id FROM lab_attempts WHERE user_id = ? AND kind = 'lab' AND passed = 1`).all(req.user!.id) as { ref_id: string }[]).map((r) => r.ref_id));
+    const tried = new Set((db.prepare(`SELECT DISTINCT ref_id FROM lab_attempts WHERE user_id = ? AND kind = 'lab' AND score IS NOT NULL`).all(req.user!.id) as { ref_id: string }[]).map((r) => r.ref_id));
+    const available = engine.capabilities();
+    return [...content.examTasks.values()].map((t) => ({
+      id: t.id, category: t.category, level: t.level, title: t.title, summary: t.summary, points: t.points, minutes: t.minutes, objectives: t.objectives, skills: t.skills,
+      nodes: t.needs.serverb ? 2 : 1, disks: t.needs.disks, nic2: t.needs.nic2, requires: t.requires, runnable: t.requires.every((r) => available.has(r)),
+      status: passed.has(t.id) ? 'passed' : tried.has(t.id) ? 'attempted' : 'new', uses: [...usesOf(t)],
+    }));
   });
 
   // ------------------------------------------------------------- lab engine
@@ -203,9 +234,14 @@ export async function buildApp(deps: AppDeps) {
     } catch (e) { return fail(reply, e); }
   });
   app.post<{ Params: { id: string } }>('/api/exams/:id/start', async (req, reply) => {
-    const ex = content.exams.get(req.params.id);
-    if (!ex) return reply.code(404).send({ error: 'Examenul nu există.' });
-    try { const id = await engine.createLab(req.user!.id, examEnvironment(ex)); return { instance: id }; } catch (e) { return fail(reply, e); }
+    const gen = content.generators.get(req.params.id);
+    const fixed = content.exams.get(req.params.id);
+    if (!gen && !fixed) return reply.code(404).send({ error: 'Examenul nu există.' });
+    try {
+      const ex = gen ? generateExam(content, db, req.user!.id, gen.id, engine.capabilities()) : fixed!;
+      const id = await engine.createLab(req.user!.id, examEnvironment(ex));
+      return { instance: id };
+    } catch (e) { return fail(reply, e); }
   });
   app.get('/api/instances/active', async (req) => {
     return db.prepare(`SELECT id, kind, ref_id, state, stage, created_at, expires_at FROM lab_instances WHERE user_id = ? AND state != 'destroyed' ORDER BY created_at DESC`).all(req.user!.id);
@@ -223,7 +259,7 @@ export async function buildApp(deps: AppDeps) {
     const last = db.prepare('SELECT id, score, passed, report, finished_at FROM lab_attempts WHERE instance_id = ? AND score IS NOT NULL ORDER BY id DESC LIMIT 1').get(inst.id) as { id: number; report: string } | undefined;
     const marks = Object.fromEntries((db.prepare('SELECT task_id, mark FROM task_marks WHERE instance_id = ?').all(inst.id) as { task_id: string; mark: string }[]).map((m) => [m.task_id, m.mark]));
     const isExam = inst.kind === 'exam';
-    const def = isExam ? examView(content.exams.get(inst.ref_id)!, content, facts) : labView(content.labs.get(inst.ref_id)!, content, facts);
+    const def = isExam ? { ...examView(resolveExam(content, db, inst.ref_id)!, content, facts), base: examBase(inst.ref_id, content) } : labView(content.labs.get(inst.ref_id)!, content, facts);
     const diag = db.prepare(`SELECT level FROM hints_revealed WHERE instance_id = ? AND task_id = '__diagnosis' ORDER BY level`).all(inst.id) as { level: number }[];
     const lab = !isExam ? content.labs.get(inst.ref_id) : undefined;
     return {

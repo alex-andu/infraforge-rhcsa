@@ -16,6 +16,7 @@ import { allocateIps, allocateVmids, prefixOf, validateNetwork } from './ipam.ts
 import { AgentExecutor, ChannelError, FallbackExecutor, SshExecutor, connectSsh, tcpOpen, type Executor } from './executor.ts';
 import { renderComponent, resolveFactsLenient, shq, ScenarioError, type Facts } from './shell.ts';
 import { grade, type GradeReport } from '../grading/grader.ts';
+import { resolveExam } from '../exams.ts';
 
 export type LabState = 'pending' | 'provisioning' | 'preparing' | 'ready' | 'running' | 'grading' | 'passed' | 'failed' | 'resetting' | 'destroying' | 'destroyed' | 'error';
 export const ACTIVE_STATES: LabState[] = ['pending', 'provisioning', 'preparing', 'ready', 'running', 'grading', 'passed', 'failed', 'resetting', 'error'];
@@ -104,6 +105,15 @@ export class LabEngine {
     }
   }
 
+  /** Capabilities beyond SSH that this server can give a lab (see Requirement). */
+  capabilities(): Set<string> {
+    const out = new Set<string>();
+    if (this.labCfg.repo_base_url) out.add('repo');
+    if (this.labCfg.internet) out.add('internet');
+    if (this.px?.console.enabled && this.cfg.secrets.pveConsolePassword) out.add('console');
+    return out;
+  }
+
   /** Reasons a given environment cannot run here (missing template mapping, repo, console). Empty when runnable. */
   blockers(env: Environment): string[] {
     const out: string[] = [];
@@ -120,7 +130,7 @@ export class LabEngine {
   instance(id: string): InstanceRow | undefined { return this.db.prepare('SELECT * FROM lab_instances WHERE id = ?').get(id) as unknown as InstanceRow | undefined; }
   nodes(id: string): NodeRow[] { return this.db.prepare('SELECT * FROM lab_nodes WHERE instance_id = ? ORDER BY rowid').all(id) as unknown as NodeRow[]; }
   environmentFor(row: Pick<InstanceRow, 'kind' | 'ref_id'>): Environment {
-    if (row.kind === 'exam') { const e = this.content.exams.get(row.ref_id); if (!e) throw new LabError(`examenul de probă ${row.ref_id} nu mai există`, 404); return examEnvironment(e); }
+    if (row.kind === 'exam') { const e = resolveExam(this.content, this.db, row.ref_id); if (!e) throw new LabError(`examenul de probă ${row.ref_id} nu mai există`, 404); return examEnvironment(e); }
     const l = this.content.labs.get(row.ref_id);
     if (!l) throw new LabError(`laboratorul ${row.ref_id} nu mai există`, 404);
     return labEnvironment(l);

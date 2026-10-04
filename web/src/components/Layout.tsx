@@ -14,6 +14,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/troubleshooting', label: 'Depanare', icon: 'wrench' },
   { to: '/commands', label: 'Stăpânirea comenzilor', icon: 'terminal' },
   { to: '/skills', label: 'Competențe', icon: 'chart' },
+  { to: '/exam-tasks', label: 'Sarcini de examen', icon: 'flag' },
   { to: '/exam', label: 'Simulator de examen', icon: 'timer' },
   { to: '/objectives', label: 'Obiectivele examenului', icon: 'target' },
   { to: '/glossary', label: 'Glosar', icon: 'glossary' },

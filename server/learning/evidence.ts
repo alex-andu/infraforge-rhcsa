@@ -1,6 +1,7 @@
 /** Collects a learner's evidence from the database for the mastery engine. */
 import type { DB } from '../db.ts';
 import type { Content } from '../content/loader.ts';
+import { resolveExam } from '../exams.ts';
 import type { GradeReport } from '../grading/grader.ts';
 import { labDimension, type AttemptSummary, type Evidence, type EvidenceItem } from './mastery.ts';
 
@@ -37,7 +38,7 @@ export function gatherEvidence(db: DB, content: Content, userId: number, now = D
         items.push({ dim, value: t.score * hintFactor, at: r.finished_at, skills: [...new Set([...lab.skills, ...(def?.skills ?? [])])], objectives: lab.objectives, ref: lab.id });
       }
     } else {
-      const ex = content.exams.get(r.ref_id);
+      const ex = resolveExam(content, db, r.ref_id);
       if (!ex) continue;
       for (const t of tasks) {
         const def = ex.tasks.find((x) => x.id === t.id);

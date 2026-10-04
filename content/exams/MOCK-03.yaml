@@ -1,6 +1,7 @@
-id: MOCK-01
-title: Practice exam 1
+id: MOCK-03
+title: Practice exam 3 - realistic
 version: 1
+difficulty: realistic
 minutes: 150
 summary: A full practical exam on two RHEL 10 machines covering users, permissions, services, SELinux, firewall, storage, LVM, NFS, autofs, scheduling, logs and scripting. No hints; graded on the final state after a reboot.
 instructions: |
