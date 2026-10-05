@@ -479,3 +479,26 @@ button.list-item { background: none; font: inherit; text-align: left; width: 100
   .obj-row { grid-template-columns: 60px 1fr; }
   .page { padding: 18px 16px 50px; }
 }
+
+/* reference layer */
+a.card.tile { display: block; transition: border-color .12s; }
+a.card.tile:hover { border-color: var(--accent); text-decoration: none; }
+.mono-msg { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; background: var(--surface-2, rgba(127,127,127,.08)); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; display: inline-block; margin: 2px 4px 2px 0; }
+.cause { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; }
+.cause-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 8px; }
+.cause-n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-bg); color: var(--accent); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+.evidence { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0 10px; }
+.evidence td { border-top: 1px solid var(--border); padding: 6px 8px; vertical-align: top; }
+.evidence td:first-child { width: 48%; }
+.complete-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 14px; margin-top: 8px; }
+.complete-list > div { display: flex; gap: 6px; align-items: baseline; font-size: 12.5px; }
+@media print {
+  .sidebar, .topbar, .no-print, nav.toc { display: none !important; }
+  .app, .main, .content { display: block !important; height: auto !important; overflow: visible !important; }
+  .lesson { display: block !important; }
+  body, .main, .page { background: #fff !important; }
+  .page { padding: 0 !important; max-width: none !important; }
+  table, pre, .code, .diagram { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  td code { white-space: pre-wrap; overflow-wrap: anywhere; }
+}

@@ -1,0 +1,276 @@
+# "Why did this fail?" case studies: SELinux.
+cases:
+  - id: selinux-boolean-without-p
+    title: Everything worked until the grader rebooted
+    summary: "A practice task passed every check, then failed after the reboot: the SELinux boolean was set in memory only. The same 'now versus at boot' trap exists in every subsystem."
+    areas: [selinux, systemd]
+    objectives: [SEC-08]
+    skills: [selinux]
+    story: |
+      Practising an exam-style task, the administrator had to let Apache on **servera** serve pages from an NFS share
+      mounted at `/var/www/html/docs`. The pages returned 403 Forbidden, the audit log pointed to a boolean, and one
+      command fixed it. Every check passed, so the machine was handed to the grader, which reboots before grading.
+    did: |
+      ```console
+      # setsebool httpd_use_nfs on
+      # getsebool httpd_use_nfs
+      httpd_use_nfs --> on
+      # curl -s -o /dev/null -w '%{http_code}\n' http://localhost/docs/
+      200
+      ```
+    observed: |
+      After the reboot the pages return 403 again, and a new denial appears in the audit log:
+
+      ```console
+      # getsebool httpd_use_nfs
+      httpd_use_nfs --> off
+      # ausearch -m AVC -ts boot -c httpd | tail -1
+      type=AVC msg=audit(...): avc:  denied  { read } for  pid=1622 comm="httpd" name="index.html" ... tcontext=system_u:object_r:nfs_t:s0 tclass=file permissive=0
+      ```
+    why: |
+      `setsebool` without `-P` changes the boolean only in the policy loaded in the kernel. The value the system
+      starts with is stored in the policy store on disk, and only `-P` writes it there. `semanage boolean -l` shows
+      both at once, current value first:
+
+      ```console
+      # semanage boolean -l | grep httpd_use_nfs
+      httpd_use_nfs                  (on   ,  off)  Allow httpd to use nfs
+      ```
+
+      `(on , off)` means "on now, off at the next boot". Nearly every administrative change on RHEL comes in the same
+      two flavours, and the grader only sees the second one:
+
+      | Change | Runtime only (lost at reboot) | Persistent |
+      |---|---|---|
+      | SELinux boolean | `setsebool NAME on` | `setsebool -P NAME on` |
+      | SELinux mode | `setenforce 1` | `SELINUX=enforcing` in `/etc/selinux/config` |
+      | File label | `chcon -t TYPE` | `semanage fcontext -a` + `restorecon` |
+      | Firewall rule | `firewall-cmd --add-service=X` | `--permanent`, then `--reload` |
+      | Service | `systemctl start UNIT` | `systemctl enable UNIT` (`--now` for both) |
+      | Mount / swap | `mount`, `swapon` | line in `/etc/fstab`, tested with `mount -a` / `swapon -a` |
+      | IP address | `ip addr add` | `nmcli connection modify` + `nmcli connection up` |
+      | Host name | `hostname NAME` | `hostnamectl set-hostname NAME` |
+      | Boot target | `systemctl isolate T` | `systemctl set-default T` |
+    fix: |
+      ```console
+      # setsebool -P httpd_use_nfs on
+      ```
+
+      `-P` sets both the current and the boot value, so no reboot is needed for it to take effect.
+    verify: |
+      ```console
+      # semanage boolean -l | grep httpd_use_nfs
+      httpd_use_nfs                  (on   ,  on)  Allow httpd to use nfs
+      ```
+
+      Both values must say `on`. Then reboot, check `getsebool httpd_use_nfs` and request the page again. Before any
+      graded reboot, walk through the table above for every change you made today.
+    takeaway: "Every 'it works now' needs a second question: what will set this again at boot?"
+    lessons: [selinux-troubleshooting, selinux-fundamentals, exam-strategy]
+    labs: [EXAM-02, INT-01, SEL-01]
+    errors: [selinux-change-lost]
+
+  - id: chcon-label-reverted
+    title: The label that came back wrong
+    summary: "A web directory labelled with chcon worked for weeks, then returned 403 after a colleague ran restorecon: chcon changed the files, not the rule."
+    areas: [selinux]
+    objectives: [SEC-05, SEC-06]
+    skills: [selinux]
+    story: |
+      A catalogue site on **servera** serves its pages from `/srv/catalog`. On launch day it returned 403 Forbidden.
+      The administrator saw the wrong SELinux type on the directory, changed it, and the site came up. Three weeks
+      later a colleague tidied up labels under `/srv`, and the site was down again.
+    did: |
+      ```console
+      # ls -Zd /srv/catalog
+      unconfined_u:object_r:var_t:s0 /srv/catalog
+      # chcon -R -t httpd_sys_content_t /srv/catalog
+      # curl -s http://localhost/ | head -1
+      <h1>Catalog</h1>
+      ```
+    observed: |
+      The colleague's clean-up, three weeks later:
+
+      ```console
+      # restorecon -Rv /srv
+      Relabeled /srv/catalog from unconfined_u:object_r:httpd_sys_content_t:s0 to unconfined_u:object_r:var_t:s0
+      Relabeled /srv/catalog/index.html from unconfined_u:object_r:httpd_sys_content_t:s0 to unconfined_u:object_r:var_t:s0
+      ```
+
+      From then on every request returns 403 and the audit log shows httpd denied access to files of type `var_t`.
+      A full relabel (`touch /.autorelabel` and a reboot) would have done exactly the same.
+    why: |
+      A file's [[security-context|SELinux context]] lives in an extended attribute on the file. The *intended* context
+      lives in the policy's [[fcontext-rule|file-context rules]]. `chcon` writes the attribute and nothing else.
+      `restorecon`, an autorelabel and package installation all ignore the attribute and apply the rules.
+
+      ```flow
+      title: Who decides the label
+      steps:
+        - { title: "chcon -t httpd_sys_content_t", text: "attribute changed; no rule for /srv/catalog" }
+        - { title: "restorecon / relabel", text: "asks the rules: /srv/catalog matches only the /srv default" }
+        - { title: "var_t", text: "the attribute is overwritten with the rule's type" }
+        - { title: "403", text: "httpd_t may not read var_t" }
+      ```
+
+      With no rule for `/srv/catalog`, `var_t` is the correct label as far as the policy knows, so restorecon did its
+      job. The bug was never on the colleague's side.
+    fix: |
+      Write the rule, then apply it:
+
+      ```console
+      # semanage fcontext -a -t httpd_sys_content_t '/srv/catalog(/.*)?'
+      # restorecon -Rv /srv/catalog
+      Relabeled /srv/catalog from unconfined_u:object_r:var_t:s0 to unconfined_u:object_r:httpd_sys_content_t:s0
+      Relabeled /srv/catalog/index.html from unconfined_u:object_r:var_t:s0 to unconfined_u:object_r:httpd_sys_content_t:s0
+      ```
+
+      The regular expression `'(/.*)?'` covers the directory and everything below it; quote it so the shell leaves it
+      alone. Setting SELinux to permissive would also make the 403 disappear, and would also stop protecting every
+      confined service on the host: it is never the fix.
+    verify: |
+      ```console
+      # semanage fcontext -l -C | grep catalog
+      /srv/catalog(/.*)?                                 all files          system_u:object_r:httpd_sys_content_t:s0
+      # restorecon -Rnv /srv/catalog
+      # curl -s http://localhost/ | head -1
+      <h1>Catalog</h1>
+      ```
+
+      `restorecon -Rnv` (dry run) printing nothing proves that the files already match the rules, so no future
+      relabel can change them. Reboot and repeat the curl, ideally from another host.
+    takeaway: "chcon changes a file; semanage fcontext changes the rule, and restorecon always obeys the rule."
+    lessons: [selinux-fundamentals, selinux-troubleshooting]
+    labs: [SEL-01, SEL-03, SEL-TRB-01]
+    errors: [selinux-change-lost, httpd-403-forbidden]
+
+  - id: httpd-403-after-mv
+    title: 403 after moving the new site into place
+    summary: "Pages prepared in root's home and moved into /var/www/html return 403 although the permissions are 644: mv kept their old SELinux label."
+    areas: [selinux, permissions]
+    objectives: [SEC-05, SEC-06, FS-05]
+    skills: [selinux, permissions]
+    story: |
+      A developer handed over version 2 of the intranet site as a directory in `/root/site-v2` on **servera**. The
+      administrator moved the files into the document root, where the old version had worked for years.
+    did: |
+      ```console
+      # mv /root/site-v2/* /var/www/html/
+      # ls -l /var/www/html/index.html
+      -rw-r--r--. 1 root root 1532 Oct  2 09:14 /var/www/html/index.html
+      ```
+    observed: |
+      Every page now returns 403 Forbidden. The classic permissions look fine (644, readable by everyone). The Apache
+      error log says only that permissions deny access; the type gives it away:
+
+      ```console
+      # tail -1 /var/log/httpd/error_log
+      [...] [core:error] [pid 2481:tid 2507] (13)Permission denied: [client 10.20.0.12:51544] AH00132: file permissions deny server access: /var/www/html/index.html
+      # ls -Z /var/www/html/index.html
+      unconfined_u:object_r:admin_home_t:s0 /var/www/html/index.html
+      # ausearch -m AVC -ts recent -c httpd | tail -1
+      type=AVC msg=audit(...): avc:  denied  { getattr } for  pid=2481 comm="httpd" path="/var/www/html/index.html" ... tcontext=unconfined_u:object_r:admin_home_t:s0 tclass=file permissive=0
+      ```
+    why: |
+      A new file gets its label from the directory it is created in. `mv` does not create a new file: it moves the
+      existing one, and the SELinux label travels with it like the owner and the mode. Files from `/root` keep
+      `admin_home_t` (from a user's home, `user_home_t`), and `httpd_t` is not allowed to read either. `cp`, by
+      contrast, creates new files that inherit `httpd_sys_content_t` from `/var/www/html`, which is why the old
+      version, once copied, never had this problem.
+
+      Unlike a custom directory, `/var/www/html` already has a [[fcontext-rule|file-context rule]]. Nothing is wrong
+      with the policy; the files simply do not match it yet.
+    fix: |
+      ```console
+      # restorecon -Rv /var/www/html
+      Relabeled /var/www/html/index.html from unconfined_u:object_r:admin_home_t:s0 to unconfined_u:object_r:httpd_sys_content_t:s0
+      ...
+      ```
+
+      No `semanage fcontext` is needed: the rule exists. Do not use `chcon` either; restorecon gives the files exactly
+      the label the rule defines, and the result survives any relabel.
+    verify: |
+      ```console
+      # restorecon -Rnv /var/www/html
+      # ls -Z /var/www/html/index.html
+      unconfined_u:object_r:httpd_sys_content_t:s0 /var/www/html/index.html
+      ```
+
+      The dry run prints nothing, so every file matches the rules. Request the page from serverb with
+      `curl http://servera/`. A reboot changes nothing here, because the label now equals what the policy would set.
+    takeaway: "mv carries the old label with it; after moving files into a service's directory, run restorecon -Rv on the target."
+    lessons: [selinux-fundamentals, selinux-troubleshooting]
+    labs: [SEL-TRB-01, SEL-01, TRB-02]
+    errors: [httpd-403-forbidden, avc-denials]
+
+  - id: httpd-custom-port-selinux
+    title: httpd will not start on its new port
+    summary: "After changing Listen to 8088, httpd fails to start with 'Permission denied' on bind. setenforce 0 makes it start, which is exactly why it is the wrong fix."
+    areas: [selinux, systemd]
+    objectives: [SEC-07, RUN-09]
+    skills: [selinux, systemd]
+    story: |
+      The intranet portal on **servera** must move to port **8088** so that port 80 can be used by another site. The
+      administrator changed one line in the Apache configuration and restarted the service.
+    did: |
+      ```console
+      # sed -i 's/^Listen 80$/Listen 8088/' /etc/httpd/conf/httpd.conf
+      # systemctl restart httpd
+      Job for httpd.service failed because the control process exited with error code.
+      See "systemctl status httpd.service" and "journalctl -xeu httpd.service" for details.
+      ```
+    observed: |
+      ```console
+      # journalctl -u httpd -b | grep -i bind
+      ... httpd[3127]: (13)Permission denied: AH00072: make_sock: could not bind to address [::]:8088
+      ... httpd[3127]: (13)Permission denied: AH00072: make_sock: could not bind to address 0.0.0.0:8088
+      # ausearch -m AVC -ts recent -c httpd | tail -1
+      type=AVC msg=audit(...): avc:  denied  { name_bind } for  pid=3127 comm="httpd" src=8088 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0 tclass=tcp_socket permissive=0
+      ```
+
+      `httpd -t` says `Syntax OK`, and nothing else uses the port. A developer notes that after `setenforce 0` httpd
+      starts fine and asks for SELinux to be disabled.
+    why: |
+      SELinux labels network ports as well as files. A process in the `httpd_t` domain may bind only to ports whose
+      type it is allowed to use, mainly [[port-label|http_port_t]]:
+
+      ```console
+      # semanage port -l | grep -w http_port_t
+      http_port_t                    tcp      80, 81, 443, 488, 8008, 8009, 8443, 9000
+      ```
+
+      8088 is not in the list, so it is a plain `unreserved_port_t`, and the bind is denied. Root privileges and file
+      permissions are irrelevant here; the `(13)Permission denied` comes from SELinux, as the AVC shows.
+
+      `setenforce 0` "works" because permissive mode logs denials without enforcing them, for every confined service
+      on the host, not only httpd. It also lasts only until the next boot, so the portal would fail again then.
+    fix: |
+      Give the port the type httpd may use, restart, and open it in the firewall:
+
+      ```console
+      # semanage port -a -t http_port_t -p tcp 8088
+      # systemctl restart httpd
+      # firewall-cmd --permanent --add-port=8088/tcp
+      success
+      # firewall-cmd --reload
+      success
+      ```
+
+      If `semanage port -a` answers that the port is already defined, it belongs to another type: use `-m` (modify)
+      instead of `-a`.
+    verify: |
+      ```console
+      # semanage port -l | grep -w 8088
+      http_port_t                    tcp      8088, 80, 81, 443, 488, 8008, 8009, 8443, 9000
+      # ss -tlnp | grep 8088
+      LISTEN 0      511                *:8088            *:*    users:(("httpd",pid=3201,fd=4),...)
+      # getenforce
+      Enforcing
+      ```
+
+      From serverb, `curl http://servera:8088/` returns the portal. Reboot and confirm `systemctl is-active httpd`.
+      Port labels set with semanage are persistent.
+    takeaway: "A service that cannot bind a new port under enforcing mode needs a port label (semanage port), never a permissive SELinux."
+    lessons: [selinux-troubleshooting, selinux-fundamentals, firewalld]
+    labs: [SEL-TRB-01, SEL-03]
+    errors: [port-bind-denied, job-failed-control-process]

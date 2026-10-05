@@ -54,6 +54,7 @@ export function LessonPage() {
   if (r.loading) return <Loading />;
   if (!r.data) return <div className="page"><ErrorBox error={r.error} /></div>;
   const { meta, quiz, answered } = r.data;
+  const sheets = m.meta.curriculum.modules.find((x) => x.id === meta.module)?.cheatsheets ?? [];
   const mod = m.meta.curriculum.modules.find((x) => x.id === meta.module);
   const idx = m.lessonOrder.indexOf(meta.id);
   const prev = idx > 0 ? m.lessons.get(m.lessonOrder[idx - 1]) : undefined;
@@ -101,6 +102,7 @@ export function LessonPage() {
               {!completed && <button className="btn primary" onClick={complete}><Icon name="check" /> Marchează ca terminată</button>}
             </div>
             {meta.commands.length > 0 && (<><div className="sep" /><div className="small muted" style={{ marginBottom: 6 }}>Comenzi din această lecție</div><div className="chip-list">{meta.commands.map((c) => <Link key={c} to={`/commands/${c}`} className="cmd-link">{m.commands.get(c)?.name ?? c}</Link>)}</div></>)}
+            {sheets.length > 0 && (<><div className="sep" /><div className="small muted" style={{ marginBottom: 6 }}>Fișa de recapitulare a capitolului</div><div className="chip-list">{sheets.map((c) => <Link key={c.id} to={`/cheatsheets/${c.id}`} className="badge outline" style={{ textDecoration: 'none' }}><Icon name="sheet" width={11} /> {c.title}</Link>)}</div></>)}
             {meta.related.length > 0 && (<><div className="sep" /><div className="small muted" style={{ marginBottom: 6 }}>Lecții înrudite</div><div className="chip-list">{meta.related.map((l) => <Link key={l} to={`/learn/${l}`} className="badge outline" style={{ textDecoration: 'none' }}>{m.lessons.get(l)?.title ?? l}</Link>)}</div></>)}
             <div className="sep" />
             <div className="small muted" style={{ marginBottom: 4 }}>Surse</div>

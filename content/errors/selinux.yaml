@@ -1,0 +1,296 @@
+# Error / symptom library: SELinux denials, labels, ports and booleans.
+errors:
+  - id: avc-denials
+    title: 'AVC denials in the audit log - reading them and choosing the right fix'
+    areas: [selinux]
+    messages:
+      - "avc:  denied"
+      - "permissive=0"
+      - "SELinux is preventing /usr/sbin/httpd from read access on the file index.html."
+    summary: |
+      Every SELinux refusal is logged as an [[avc]] record in `/var/log/audit/audit.log`. One record answers four
+      questions: **who** (`comm=`, `scontext=` - the process domain such as `httpd_t`), **what** it tried
+      (`{ read }`, `{ name_bind }`, `{ write }`), **on what** (`name=`, `tcontext=` and `tclass=`), and whether it was
+      enforced (`permissive=0`). Almost every RHCSA-level denial is solved by one of three persistent changes - a file
+      context rule, a boolean or a port label - and only rarely by a custom policy module.
+
+      ```bash
+      ausearch -m AVC -ts recent              # last 10 minutes; -ts boot / -ts today also work
+      ausearch -m AVC -c httpd -ts today      # one program only
+      sealert -a /var/log/audit/audit.log     # explained, with suggestions (needs setroubleshoot-server)
+      ```
+      See [SELinux troubleshooting](/learn/selinux-troubleshooting).
+    causes:
+      - title: 'The file or directory has the wrong type (tclass=file or dir, tcontext type does not fit the domain)'
+        evidence:
+          - run: 'ausearch -m AVC -ts recent'
+            look_for: "tcontext=...:default_t, var_t, user_home_t, admin_home_t or user_tmp_t on a file a service (httpd_t) needs."
+          - run: 'ls -Z /srv/portal/index.html; matchpathcon /srv/portal/index.html'
+            look_for: "The current label versus the label policy says it should have. If they differ, restorecon alone fixes it; if the expected type is wrong too, a rule is missing."
+        fix: |
+          Standard location, file just moved in: restore the default label.
+          ```bash
+          restorecon -Rv /var/www/html
+          ```
+          Custom location: add a rule, then apply it.
+          ```bash
+          semanage fcontext -a -t httpd_sys_content_t '/srv/portal(/.*)?'
+          restorecon -Rv /srv/portal
+          ```
+        verify: 'ls -Z shows httpd_sys_content_t, matchpathcon agrees, and no new AVC appears when you repeat the request.'
+        lesson: selinux-fundamentals
+        lab: SEL-TRB-01
+      - title: 'A boolean controls this access and is off'
+        evidence:
+          - run: 'sealert -a /var/log/audit/audit.log | grep -i setsebool'
+            look_for: "A suggestion such as setsebool -P httpd_can_network_connect 1 (or httpd_enable_homedirs, httpd_use_nfs)."
+          - run: 'getsebool -a | grep httpd'
+            look_for: "The boolean that matches the feature, currently off."
+        fix: |
+          ```bash
+          setsebool -P httpd_can_network_connect on      # -P makes it persistent
+          ```
+          `semanage boolean -l | grep httpd` lists booleans with a one-line description.
+        verify: 'getsebool httpd_can_network_connect prints on, and semanage boolean -l -C lists it as a local customisation.'
+        lesson: selinux-fundamentals
+        lab: SEL-01
+      - title: 'The port is not labelled for the service (name_bind or name_connect on a tcp_socket)'
+        evidence:
+          - run: 'ausearch -m AVC -ts recent | grep -E ''name_bind|name_connect'''
+            look_for: "denied { name_bind } with src=PORT, or { name_connect } with dest=PORT."
+          - run: 'semanage port -l | grep -w http_port_t'
+            look_for: "The port missing from the service's port type."
+        fix: |
+          ```bash
+          semanage port -a -t http_port_t -p tcp 8088
+          ```
+          See [port bind refused](/errors/port-bind-denied).
+        verify: 'semanage port -l | grep -w http_port_t includes 8088 and the service starts.'
+        lesson: selinux-troubleshooting
+        lab: SEL-TRB-01
+      - title: 'Policy really lacks a rule (custom application, nothing above applies)'
+        evidence:
+          - run: 'ausearch -m AVC -c myapp -ts recent | audit2allow'
+            look_for: "The allow rules a module would add. If they mention types like default_t or user_home_t, the real problem is a label, not missing policy."
+        fix: |
+          Only after ruling out labels, booleans and ports, build and load a small module from the denials:
+          ```bash
+          ausearch -m AVC -c myapp -ts recent | audit2allow -M myapp_local
+          semodule -i myapp_local.pp
+          ```
+          Read `myapp_local.te` first: you are granting exactly what it lists. See
+          [policy modules](/learn/selinux-policy-modules).
+        verify: 'semodule -l | grep myapp_local lists the module and the application works with SELinux enforcing.'
+        lesson: selinux-policy-modules
+        lab: SEL-02
+    never: |
+      `setenforce 0` is a **diagnostic**: if the problem disappears in permissive mode, SELinux is involved - then switch
+      back with `setenforce 1` and fix the label, boolean or port. Leaving the system permissive (or setting
+      `SELINUX=disabled`) fails every SELinux requirement of the task and removes the protection. `chcon` changes are
+      lost at the next relabel, and `audit2allow` on a labelling problem builds a module that hides the real error.
+    objectives: [SEC-05, SEC-06, SEC-07, SEC-08, RUN-07]
+    related: [httpd-403-forbidden, port-bind-denied, selinux-change-lost, permission-denied]
+    cases: [httpd-403-after-mv]
+
+  - id: httpd-403-forbidden
+    title: 'httpd answers 403 Forbidden for a new or moved DocumentRoot'
+    areas: [selinux, permissions]
+    messages:
+      - "403 Forbidden"
+      - "You don't have permission to access this resource."
+      - "AH00132: file permissions deny server access"
+      - "because search permissions are missing on a component of the path"
+      - "AH01630: client denied by server configuration"
+      - "AH01276: Cannot serve directory"
+    summary: |
+      httpd is running and reachable, but refuses the file. The reason is in `/var/log/httpd/error_log`, though **its
+      wording does not distinguish Unix permissions from SELinux**: both produce *file permissions deny server access*
+      or *search permissions are missing*. So always check both the mode bits along the path **and** the audit log.
+    causes:
+      - title: 'The content has the wrong SELinux type (created elsewhere and moved, or a custom directory without a rule)'
+        evidence:
+          - run: 'ls -Zd /srv/web /srv/web/index.html'
+            look_for: "A type other than httpd_sys_content_t, for example admin_home_t (moved from /root), user_home_t or var_t/default_t."
+          - run: 'ausearch -m AVC -c httpd -ts recent'
+            look_for: "denied { read } or { getattr } for httpd_t on the file."
+        fix: |
+          ```bash
+          semanage fcontext -a -t httpd_sys_content_t '/srv/web(/.*)?'
+          restorecon -Rv /srv/web
+          ```
+          For files moved into `/var/www/html`, `restorecon -Rv /var/www/html` is enough (the rule already exists).
+        verify: 'curl -I http://localhost/ returns HTTP/1.1 200 OK and ls -Z shows httpd_sys_content_t.'
+        lesson: selinux-troubleshooting
+        lab: SEL-03
+      - title: 'Unix permissions - the apache user cannot read the file or pass a directory'
+        evidence:
+          - run: 'namei -l /srv/web/index.html'
+            look_for: "A file without r for others (for example -rw------- root root) or a directory without x for others; httpd's workers run as the user apache."
+          - run: 'tail -5 /var/log/httpd/error_log'
+            look_for: "AH00132 file permissions deny server access or AH00035 ... search permissions are missing."
+        fix: |
+          ```bash
+          chmod 644 /srv/web/index.html
+          chmod 755 /srv/web
+          ```
+          (Or give the group `apache` read access if others must not read it.)
+        verify: 'sudo -u apache cat /srv/web/index.html works and curl -I http://localhost/ returns 200.'
+        lesson: permissions
+        lab: TRB-02
+      - title: 'The httpd configuration does not grant access to the new directory'
+        evidence:
+          - run: 'tail -5 /var/log/httpd/error_log'
+            look_for: "AH01630: client denied by server configuration: /srv/web/"
+          - run: 'grep -n -A4 ''<Directory "/srv/web">'' /etc/httpd/conf/httpd.conf /etc/httpd/conf.d/*.conf'
+            look_for: "No Directory block for the new path (the default config denies everything outside /var/www), or one without Require all granted."
+        fix: |
+          ```bash
+          cat > /etc/httpd/conf.d/web.conf <<'EOF'
+          DocumentRoot "/srv/web"
+          <Directory "/srv/web">
+              Require all granted
+          </Directory>
+          EOF
+          httpd -t && systemctl restart httpd
+          ```
+        verify: 'httpd -t prints Syntax OK and curl -I http://localhost/ returns 200.'
+        lesson: troubleshooting-method
+        lab: SEL-03
+      - title: 'There is no index file and directory listings are off'
+        evidence:
+          - run: 'ls -la /srv/web; tail -5 /var/log/httpd/error_log'
+            look_for: "No index.html, and AH01276: Cannot serve directory /srv/web/: No matching DirectoryIndex."
+        fix: |
+          Create the page the task asks for with the exact name `index.html` (case matters):
+          ```bash
+          echo 'Welcome to the content team' > /srv/web/index.html
+          restorecon -v /srv/web/index.html
+          ```
+        verify: 'curl http://localhost/ prints the page content.'
+        lesson: troubleshooting-method
+        lab: INT-02
+    never: |
+      `chmod -R 777 /srv/web` does not help against SELinux and exposes the content to every local user;
+      `setenforce 0` makes the page appear and leaves the real fault (the label) in place. `chcon -t httpd_sys_content_t`
+      works until the next relabel - use `semanage fcontext` + `restorecon`.
+    objectives: [SEC-05, SEC-06, FS-05, RUN-09]
+    related: [avc-denials, permission-denied, job-failed-control-process, service-unreachable]
+    cases: [chcon-label-reverted, httpd-403-after-mv]
+
+  - id: port-bind-denied
+    title: 'A service cannot bind its custom port (SELinux port label, port in use)'
+    areas: [selinux, systemd]
+    messages:
+      - "Permission denied: AH00072: make_sock: could not bind to address [::]:8088"
+      - "(13)Permission denied: AH00072: make_sock: could not bind to address 0.0.0.0:8088"
+      - "no listening sockets available, shutting down"
+      - "(98)Address already in use: AH00072: make_sock: could not bind to address [::]:80"
+      - "error: Bind to port 2222 on 0.0.0.0 failed: Permission denied."
+    summary: |
+      Under SELinux, a confined service may only bind ports labelled with its port type (`http_port_t` for httpd,
+      `ssh_port_t` for sshd...). Moving a service to a new port therefore takes **three** changes: the service's own
+      configuration, the SELinux port label and the firewall. Error number 13 is *Permission denied* (usually SELinux
+      for root-run daemons); 98 is *Address already in use*.
+    causes:
+      - title: 'The new port has no SELinux label for the service''s type'
+        evidence:
+          - run: 'ausearch -m AVC -ts recent | grep name_bind'
+            look_for: "denied { name_bind } ... src=8088 ... tcontext=system_u:object_r:unreserved_port_t:s0 tclass=tcp_socket"
+          - run: 'semanage port -l | grep -w http_port_t'
+            look_for: "The port is not in the list."
+        fix: |
+          ```bash
+          semanage port -a -t http_port_t -p tcp 8088
+          systemctl restart httpd
+          ```
+        verify: 'ss -ltnp | grep 8088 shows httpd, and semanage port -l -C lists the local customisation.'
+        lesson: selinux-troubleshooting
+        lab: SEL-TRB-01
+      - title: 'The port is already labelled with another type'
+        evidence:
+          - run: 'semanage port -l | grep -w 8088'
+            look_for: "The port listed under a different type; semanage port -a then refuses because the port is already defined."
+        fix: |
+          Modify the existing assignment instead of adding one:
+          ```bash
+          semanage port -m -t http_port_t -p tcp 8088
+          ```
+        verify: 'semanage port -l | grep -w 8088 shows http_port_t.'
+        lesson: selinux-troubleshooting
+        lab: SEL-03
+      - title: 'Another process already listens on that port'
+        evidence:
+          - run: 'ss -ltnp | grep '':80 '''
+            look_for: "Another program (or a second instance) holding the port - (98)Address already in use in the error log."
+        fix: |
+          Stop (and disable) the other service, or choose the port the task specifies for each service:
+          ```bash
+          systemctl disable --now nginx
+          systemctl restart httpd
+          ```
+        verify: 'ss -ltnp shows only the intended service on the port.'
+        lesson: troubleshooting-method
+        lab: TRB-03
+    never: |
+      Do not move the service back to a default port to avoid the label if the task specifies the custom port, and do
+      not set SELinux permissive: one `semanage port` command is the persistent, correct fix.
+    objectives: [SEC-07, RUN-09]
+    related: [avc-denials, service-unreachable, ssh-connection-refused, job-failed-control-process]
+    cases: [httpd-custom-port-selinux]
+
+  - id: selinux-change-lost
+    title: 'An SELinux fix stops working after a reboot or relabel (or SELinux is not enforcing)'
+    areas: [selinux, boot]
+    messages:
+      - "Permissive"
+    summary: |
+      Some SELinux commands change only the running state: `setsebool` without `-P`, `chcon`, and `setenforce`. They
+      look like fixes until the next reboot or relabel. The persistent counterparts are `setsebool -P`,
+      `semanage fcontext` + `restorecon`, and `SELINUX=` in `/etc/selinux/config`.
+    causes:
+      - title: 'The boolean was set without -P'
+        evidence:
+          - run: 'semanage boolean -l -C'
+            look_for: "The boolean is missing from the list of local customisations (only persistent changes appear there)."
+          - run: 'getsebool httpd_enable_homedirs'
+            look_for: "off after a reboot."
+        fix: |
+          ```bash
+          setsebool -P httpd_enable_homedirs on
+          ```
+        verify: 'semanage boolean -l -C lists the boolean as on.'
+        lesson: selinux-fundamentals
+        lab: EXAM-02
+      - title: 'The label was set with chcon, which a relabel or restorecon reverts'
+        evidence:
+          - run: 'ls -Z /srv/web/index.html; matchpathcon /srv/web/index.html'
+            look_for: "The current type differs from the policy default: restorecon (or an autorelabel) will undo it."
+          - run: 'semanage fcontext -l -C'
+            look_for: "No local rule for the path."
+        fix: |
+          ```bash
+          semanage fcontext -a -t httpd_sys_content_t '/srv/web(/.*)?'
+          restorecon -Rv /srv/web
+          ```
+        verify: 'restorecon -Rnv /srv/web prints nothing (nothing left to change) and ls -Z shows the right type.'
+        lesson: selinux-fundamentals
+        lab: SEL-03
+      - title: 'SELinux is permissive (runtime or in the configuration file)'
+        evidence:
+          - run: 'getenforce; grep ''^SELINUX='' /etc/selinux/config'
+            look_for: "Permissive now, and/or SELINUX=permissive in the file (applies at every boot)."
+          - run: 'grubby --info=DEFAULT | grep args'
+            look_for: "enforcing=0 or selinux=0 on the kernel command line - they override the file."
+        fix: |
+          ```bash
+          sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+          setenforce 1
+          grubby --update-kernel=ALL --remove-args="enforcing=0 selinux=0"
+          ```
+          If SELinux was fully disabled (`selinux=0`), the file system needs a relabel: `touch /.autorelabel` and reboot.
+        verify: 'getenforce prints Enforcing and sestatus shows Mode from config file: enforcing.'
+        lesson: selinux-fundamentals
+        lab: SEL-01
+    objectives: [SEC-04, SEC-06, SEC-08]
+    related: [avc-denials, httpd-403-forbidden, service-not-started-after-reboot]
+    cases: [selinux-boolean-without-p, chcon-label-reverted]

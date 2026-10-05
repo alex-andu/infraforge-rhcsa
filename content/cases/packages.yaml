@@ -1,0 +1,82 @@
+# "Why did this fail?" case studies: software repositories.
+cases:
+  - id: local-repo-iso-not-mounted
+    title: The local repository that broke after a reboot
+    summary: "Repositories built on a mounted installation ISO worked all week; after a reboot every dnf command fails, because the repo file survived and the mount it points to did not."
+    areas: [packages, storage]
+    objectives: [SW-01, DEPLOY-05, STOR-05]
+    skills: [dnf, fstab]
+    story: |
+      **servera** has no access to the content delivery network, so the administrator copied the RHEL 10 DVD image
+      to the server, mounted it and defined two repositories on it. Several packages were installed from them.
+    did: |
+      ```console
+      # mkdir -p /mnt/dvd
+      # mount -o ro /root/rhel-10.0-x86_64-dvd.iso /mnt/dvd
+      # cat /etc/yum.repos.d/dvd.repo
+      [dvd-baseos]
+      name=RHEL 10 DVD BaseOS
+      baseurl=file:///mnt/dvd/BaseOS
+      gpgcheck=1
+      gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+      enabled=1
+
+      [dvd-appstream]
+      name=RHEL 10 DVD AppStream
+      baseurl=file:///mnt/dvd/AppStream
+      gpgcheck=1
+      gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+      enabled=1
+      # dnf install -y tcpdump
+      ...
+      Complete!
+      ```
+    observed: |
+      After the weekend reboot, any dnf command that needs metadata fails:
+
+      ```console
+      # dnf install -y nmap
+      Errors during downloading metadata for repository 'dvd-baseos':
+        - Curl error (37): Couldn't read a file:// file for file:///mnt/dvd/BaseOS/repodata/repomd.xml [Couldn't open file /mnt/dvd/BaseOS/repodata/repomd.xml]
+      Error: Failed to download metadata for repo 'dvd-baseos': Cannot download repomd.xml: Cannot download repodata/repomd.xml: All mirrors were tried
+      ```
+
+      `rpm -q tcpdump` shows the earlier package is still installed, and `/etc/yum.repos.d/dvd.repo` is unchanged.
+    why: |
+      The repository definition is persistent, but a `file://` baseurl is only a path. The content behind it came
+      from a mount made by hand, and nothing re-created that mount at boot. After the reboot `/mnt/dvd` is an empty
+      directory, so `repodata/repomd.xml` does not exist.
+
+      dnf on RHEL defaults to `skip_if_unavailable=False`: if any enabled repository cannot be read, the whole command
+      stops instead of silently working with fewer packages. Installed packages are unaffected; they live in the RPM
+      database, not in the repository.
+    fix: |
+      Make the mount persistent, then confirm the repositories are readable:
+
+      ```console
+      # echo '/root/rhel-10.0-x86_64-dvd.iso  /mnt/dvd  iso9660  ro,loop  0 0' >> /etc/fstab
+      # systemctl daemon-reload
+      # mount -a
+      # dnf repolist
+      repo id                     repo name
+      dvd-appstream               RHEL 10 DVD AppStream
+      dvd-baseos                  RHEL 10 DVD BaseOS
+      ```
+
+      Tempting but wrong: `--setopt=skip_if_unavailable=True` or `--disablerepo` hide the error and leave the
+      repositories broken, and `gpgcheck=0` has nothing to do with this failure.
+    verify: |
+      ```console
+      # findmnt /mnt/dvd
+      TARGET   SOURCE     FSTYPE  OPTIONS
+      /mnt/dvd /dev/loop0 iso9660 ro,relatime,...
+      # dnf makecache
+      ...
+      Metadata cache created.
+      ```
+
+      Reboot, then run `findmnt /mnt/dvd` and `dnf repolist` again before installing anything.
+    takeaway: "A repository is only as persistent as the path its baseurl points to."
+    lessons: [dnf-repositories, persistent-mounts-swap]
+    labs: [SW-01, SW-03, SW-05]
+    errors: [dnf-metadata-download-failed]

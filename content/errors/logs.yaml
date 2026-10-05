@@ -1,0 +1,157 @@
+# Error / symptom library: the journal and rsyslog.
+errors:
+  - id: journal-lost-after-reboot
+    title: 'The journal is empty after a reboot (no logs from earlier boots)'
+    areas: [logs]
+    messages:
+      - "Specifying boot ID or boot offset has no effect, no persistent journal was found."
+    summary: |
+      journald keeps its files either in `/run/log/journal` (memory, lost at shutdown) or in `/var/log/journal` (disk).
+      With the default `Storage=auto` it writes to disk **only if `/var/log/journal` exists**; `Storage=persistent`
+      creates the directory itself. `journalctl --list-boots` shows how many boots are stored. See
+      [logs and the journal](/learn/logs-journal).
+    causes:
+      - title: 'Storage=auto and /var/log/journal does not exist'
+        evidence:
+          - run: 'ls -d /var/log/journal /run/log/journal'
+            look_for: "Only /run/log/journal exists."
+          - run: 'journalctl --header | grep -i ''file path'''
+            look_for: "A path under /run/log/journal - the journal lives in memory."
+        fix: |
+          ```bash
+          mkdir -p /etc/systemd/journald.conf.d
+          printf '[Journal]\nStorage=persistent\n' > /etc/systemd/journald.conf.d/persistent.conf
+          systemctl restart systemd-journald
+          ```
+          (Creating `/var/log/journal` alone also works with `Storage=auto`; the explicit setting documents the intent.)
+        verify: 'ls /var/log/journal/ shows a machine-id directory with system.journal; after the next reboot journalctl --list-boots lists two boots.'
+        lesson: logs-journal
+        lab: LOG-01
+      - title: 'Storage=volatile (or none) is set in journald.conf or a drop-in'
+        evidence:
+          - run: 'grep -rn ''^Storage'' /etc/systemd/journald.conf /etc/systemd/journald.conf.d/ /usr/lib/systemd/journald.conf.d/ 2>/dev/null'
+            look_for: "Storage=volatile or Storage=none. Drop-ins are read after journald.conf and win; among drop-ins, the last file in name order wins."
+        fix: |
+          Change that line to `Storage=persistent` (or remove it and use your own drop-in that sorts later), then
+          `systemctl restart systemd-journald`.
+        verify: 'systemd-analyze cat-config systemd/journald.conf shows the effective Storage=persistent.'
+        lesson: logs-journal
+        lab: TRB-04
+      - title: 'The directory exists but journald has not started using it'
+        evidence:
+          - run: 'ls -l /var/log/journal/'
+            look_for: "An empty directory (no machine-id subdirectory) although Storage allows it."
+        fix: |
+          ```bash
+          systemd-tmpfiles --create --prefix /var/log/journal    # correct owner, group and ACLs
+          journalctl --flush                                      # move the /run journal to disk
+          ```
+        verify: 'journalctl --header | grep -i "file path" shows /var/log/journal.'
+        lesson: logs-journal
+        lab: LOG-01
+    objectives: [RUN-08, RUN-07]
+    related: [journal-shows-nothing, rsyslog-rule-no-output]
+    cases: [journal-lost-at-reboot]
+
+  - id: journal-shows-nothing
+    title: 'journalctl shows nothing (or too little) for a service or time range'
+    areas: [logs]
+    messages:
+      - "-- No entries --"
+      - "Hint: You are currently not seeing messages from other users and the system."
+    summary: |
+      Empty output from `journalctl` is usually a filter problem: the wrong unit name, a priority or time filter that
+      excludes the messages, or a normal user who only sees their own entries. Some programs also write their detailed
+      errors to their **own** log files (httpd: `/var/log/httpd/error_log`; SELinux: `/var/log/audit/audit.log`).
+    causes:
+      - title: 'The filter excludes the messages (unit name, priority, time range)'
+        evidence:
+          - run: 'journalctl -u httpd -b --no-pager | tail'
+            look_for: "Messages appear without the extra filters (-p err shows only err and worse; warnings are hidden)."
+          - run: 'journalctl --since ''2026-10-04 09:00'' --until ''2026-10-04 10:00'' --no-pager | head'
+            look_for: "Times in the format YYYY-MM-DD HH:MM[:SS] (or today, yesterday, -1h)."
+        fix: |
+          Widen the filter step by step: `-b` (this boot), then `-u UNIT`, then `-p warning`, then `--since`. `-t TAG`
+          selects messages from `logger -t TAG`; `_COMM=name` selects one program.
+        verify: 'The expected messages are listed.'
+        lesson: logs-journal
+        lab: LOG-01
+      - title: 'You are not root (or not in a group that may read the system journal)'
+        evidence:
+          - run: 'id'
+            look_for: "No wheel, adm or systemd-journal group - and the Hint line about not seeing other users' messages."
+        fix: |
+          Use `sudo journalctl ...`, or add the user to a reading group if the task requires it:
+          ```bash
+          usermod -aG systemd-journal alice
+          ```
+        verify: 'In a new login, journalctl -b shows system messages.'
+        lesson: logs-journal
+        lab: LOG-01
+      - title: 'The program logs to its own files, or the messages are from an earlier boot'
+        evidence:
+          - run: 'ls -lt /var/log/ | head; journalctl --list-boots'
+            look_for: "An application log file with a recent time, and whether earlier boots exist in the journal at all."
+        fix: |
+          Read the application log (`tail -50 /var/log/httpd/error_log`), and use `journalctl -b -1` for the previous
+          boot - which requires a persistent journal.
+        verify: 'You find the error message for the time of the incident.'
+        lesson: logs-journal
+        lab: TRB-03
+    objectives: [RUN-07]
+    related: [journal-lost-after-reboot, avc-denials]
+    cases: []
+
+  - id: rsyslog-rule-no-output
+    title: 'An rsyslog rule writes nothing to the log file'
+    areas: [logs]
+    messages: []
+    summary: |
+      rsyslog reads `/etc/rsyslog.conf` and every `/etc/rsyslog.d/*.conf` **at start**. A rule is
+      `facility.priority  destination`, where the priority means "this level **or higher**". Test it with
+      `logger -p facility.priority "text"` - and remember that rsyslogd is confined by SELinux, so it may only write
+      to files with a log type.
+    causes:
+      - title: 'rsyslog was not restarted after the change (or the file does not end in .conf)'
+        evidence:
+          - run: 'ls -l /etc/rsyslog.d/; systemctl status rsyslog'
+            look_for: "Your rule file with the .conf suffix, and a service start time BEFORE you created it."
+        fix: |
+          ```bash
+          rsyslogd -N1                   # syntax check
+          systemctl restart rsyslog
+          ```
+        verify: 'logger -p local5.info test-123; tail -1 /var/log/payroll.log shows test-123.'
+        lesson: logs-journal
+        lab: LOG-01
+      - title: 'The selector does not match the messages (facility or priority)'
+        evidence:
+          - run: 'cat /etc/rsyslog.d/payroll.conf'
+            look_for: "The facility (local5) and priority (info = info and above; =info = exactly info; * = all)."
+          - run: 'journalctl -t payroll -o verbose -n 1 | grep -E ''SYSLOG_FACILITY|PRIORITY'''
+            look_for: "The facility number (local5 = 21) and priority (6 = info, 7 = debug) the application really uses."
+        fix: |
+          ```bash
+          echo 'local5.info    /var/log/payroll.log' > /etc/rsyslog.d/payroll.conf
+          systemctl restart rsyslog
+          ```
+        verify: 'A local5.info test message lands in the file and a local5.debug one does not.'
+        lesson: logs-journal
+        lab: LOG-01
+      - title: 'The destination is outside /var/log and SELinux denies rsyslogd'
+        evidence:
+          - run: 'ausearch -m AVC -c rsyslogd -ts recent'
+            look_for: "denied { open } or { create } for rsyslogd on a file or directory with a non-log type."
+        fix: |
+          Prefer a file under `/var/log`. If the task requires another directory, label it as log storage:
+          ```bash
+          semanage fcontext -a -t var_log_t '/srv/logs(/.*)?'
+          restorecon -Rv /srv/logs
+          systemctl restart rsyslog
+          ```
+        verify: 'No new AVC after a logger test, and the message is in the file.'
+        lesson: selinux-troubleshooting
+        lab: LOG-01
+    objectives: [RUN-07]
+    related: [journal-lost-after-reboot, journal-shows-nothing, avc-denials]
+    cases: []

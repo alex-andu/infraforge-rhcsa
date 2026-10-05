@@ -1,0 +1,242 @@
+# Error / symptom library: file permissions, ownership and shared directories.
+errors:
+  - id: permission-denied
+    title: '"Permission denied" when reading, writing or entering a path'
+    areas: [permissions, selinux, storage, nfs]
+    messages:
+      - "Permission denied"
+      - "touch: cannot touch '/srv/projects/design/plan.txt': Permission denied"
+      - "ls: cannot open directory '/srv/projects/design': Permission denied"
+      - "cd: /srv/projects/design: Permission denied"
+      - "Read-only file system"
+    summary: |
+      The kernel refused an operation on a file or directory. Six different layers can say no, and the message is the
+      same for most of them, so work **along the whole path** and **from the cheapest check to the most specific**:
+      mode bits and ownership of every directory on the way, the user's real group list, then SELinux, the mount
+      options and, for network shares, the NFS server's idea of who you are. `namei -l` on the full path answers the
+      first three questions in one command. See [Permissions](/learn/permissions) and the
+      [troubleshooting method](/learn/troubleshooting-method).
+    causes:
+      - title: 'The mode bits do not grant the operation to the class that matches the user'
+        evidence:
+          - run: 'namei -l /srv/projects/design/plan.txt'
+            look_for: "The last component: for writing a file you need 'w' on the file; for creating or deleting a file you need 'w' and 'x' on the directory. Only ONE class applies: owner if you own it, else group if you are in it, else other."
+          - run: 'getfacl /srv/projects/design'
+            look_for: "A mask:: entry narrower than the named entries (#effective: comments) - an ACL can widen or limit what the mode bits suggest."
+        fix: |
+          Grant the missing bit to the right class, not to everyone:
+          ```bash
+          chmod g+w /srv/projects/design/plan.txt      # file: group may write
+          chmod g+wx /srv/projects/design              # directory: group may create/delete entries
+          ```
+          See [[permission-bits]] and [[cmd:chmod]].
+        verify: "su - omar -c 'touch /srv/projects/design/test && rm /srv/projects/design/test' succeeds."
+        lesson: permissions
+        lab: PERM-04
+      - title: 'Wrong owner or group, or the user is not (yet) in the group'
+        evidence:
+          - run: 'ls -l /srv/projects/design/brand-guide.txt'
+            look_for: "An owner who is not the user (often a departed user or root) and a group the user does not belong to."
+          - run: 'id omar'
+            look_for: "Whether the owning group appears in groups=. id omar reads the account database; the user's running session keeps the groups it had at login."
+          - run: 'su - omar -c id'
+            look_for: "The group list of a fresh login. If it contains the group but omar's open session does not, he only needs to log in again."
+        fix: |
+          ```bash
+          chown :design /srv/projects/design/brand-guide.txt   # or chgrp design FILE
+          usermod -aG design omar                               # -a: APPEND; without it the other groups are lost
+          ```
+          After `usermod -aG` the user must log out and in again (or start a new login shell) to get the group.
+        verify: "su - omar -c 'cat /srv/projects/design/brand-guide.txt' works and id omar lists design."
+        lesson: users-groups
+        lab: PERM-04
+      - title: 'A parent directory cannot be traversed (no x somewhere on the path)'
+        evidence:
+          - run: 'namei -l /srv/projects/design/brand-guide.txt'
+            look_for: "A directory ABOVE the target whose matching class has no 'x' (for example drwxr-xr-- for others). Without 'x' on every directory on the way, nothing below it can be reached, whatever the file's own mode is."
+        fix: |
+          Give search (`x`) permission on the parent to the class that needs to pass, and nothing more:
+          ```bash
+          chmod o+x /srv/projects        # pass through, without listing its contents
+          ```
+          `x` on a directory means "may enter / pass through"; `r` means "may list names". Passing through needs only `x`.
+        verify: "namei -l shows 'x' for the matching class on every directory, and the original command works as the user."
+        lesson: permissions
+        lab: PERM-04
+      - title: 'SELinux denies a confined service although the mode bits allow it'
+        evidence:
+          - run: 'ausearch -m AVC -ts recent'
+            look_for: "avc: denied { read } (or write, open, getattr) with scontext of the service (for example httpd_t) and the file's tcontext."
+          - run: 'ls -Zd /srv/web /srv/web/index.html'
+            look_for: "A type that does not belong to the service, such as default_t, var_t, user_home_t or admin_home_t (files moved with mv keep their old label)."
+        fix: |
+          Make the correct label the default for the path, then apply it:
+          ```bash
+          semanage fcontext -a -t httpd_sys_content_t '/srv/web(/.*)?'
+          restorecon -Rv /srv/web
+          ```
+          This applies mostly to **services**: an ordinary login shell runs `unconfined_t` and is rarely stopped by
+          SELinux. Details in [AVC denials](/errors/avc-denials) and [SELinux troubleshooting](/learn/selinux-troubleshooting).
+        verify: "No new AVC in ausearch -m AVC -ts recent after repeating the request, and ls -Z shows the new type."
+        lesson: selinux-troubleshooting
+        lab: SEL-TRB-01
+      - title: 'The file system is mounted read-only'
+        evidence:
+          - run: 'findmnt -no TARGET,OPTIONS -T /srv/data'
+            look_for: "'ro' at the start of the options (the message is then usually 'Read-only file system')."
+          - run: 'journalctl -k -b | grep -iE ''xfs|ext4|i/o error|read-only'''
+            look_for: "Kernel messages showing the file system was switched to read-only after errors, or an I/O error."
+          - run: 'grep /srv/data /etc/fstab'
+            look_for: "'ro' in the options column - mounted read-only on purpose."
+        fix: |
+          If the `ro` comes from fstab and the task needs writes, change the option and remount:
+          ```bash
+          vim /etc/fstab                     # ro -> defaults
+          systemctl daemon-reload
+          mount -o remount,rw /srv/data
+          ```
+          If the kernel switched it to read-only after errors, do not just remount: unmount and repair it first
+          (`xfs_repair /dev/vdb1` for XFS, `fsck /dev/vdb1` for ext4), then mount it again.
+        verify: "findmnt -no OPTIONS /srv/data starts with 'rw' and a test file can be created."
+        lesson: persistent-mounts-swap
+      - title: 'NFS maps you to another user (root squash or a UID mismatch)'
+        evidence:
+          - run: 'ls -ln /mnt/reports'
+            look_for: "Numeric owners. If the files belong to UID 1005 but id -u prints 1002 on this client, the server sees you as a different user."
+          - run: 'id; stat -c ''%u %g %A %n'' /mnt/reports'
+            look_for: "As root, a directory that is not writable for other: root is squashed to nobody (65534) by default, so root on the client is NOT root on the share."
+          - run: "exportfs -v   # on the NFS server"
+            look_for: "root_squash (default) and the access mode (rw/ro) for your client's address."
+        fix: |
+          - Work as the user that owns the data on the server, and give that user the **same UID** on every client
+            (`usermod -u 1005 alice`, then fix ownership of her local files).
+          - If root must write there, create the files as a normal user or have the server owner grant access; turning
+            on `no_root_squash` is a server-side security decision, not a client fix.
+          - If the export is `ro`, no client-side change helps.
+        verify: "su - alice -c 'touch /mnt/reports/test' succeeds and ls -ln shows the expected UID."
+        lesson: nfs-autofs
+        lab: NFS-01
+    never: |
+      `chmod -R 777` "fixes" the symptom by giving every user on the system write access to the data, removes the
+      evidence of what was wrong, and is graded as a failure in any task that names who may access what. `setenforce 0`
+      is a diagnostic at most (if the problem disappears, SELinux was involved); the fix is the correct label, boolean or
+      port, with SELinux enforcing.
+    objectives: [FS-05, TOOLS-10, SEC-06]
+    related: [shared-dir-wrong-group, httpd-403-forbidden, avc-denials, script-permission-denied, nfs-access-denied]
+    cases: [group-membership-needs-new-login, root-can-read-user-cannot]
+
+  - id: shared-dir-wrong-group
+    title: 'Team members cannot edit each other''s files in a shared directory'
+    areas: [permissions, users]
+    messages: []
+    summary: |
+      The directory itself is fine, but every new file is created with the creator's **private group** and mode
+      `644`, so colleagues can read but not change it. A working shared directory needs three things together: the team
+      group as owner, the **setgid** bit on the directory (new files inherit the directory's group), and a mode that gives
+      the group write access to new files (a `umask` of `002`, or a default ACL).
+    causes:
+      - title: 'The directory has no setgid bit, so new files get the creator''s private group'
+        evidence:
+          - run: 'ls -ld /srv/projects/design'
+            look_for: "drwxrwx--- without an 's' in the group triplet (drwxrws--- is what you want)."
+          - run: 'ls -l /srv/projects/design'
+            look_for: "New files whose group is the user's name (omar omar) instead of design."
+        fix: |
+          ```bash
+          chgrp design /srv/projects/design
+          chmod 2770 /srv/projects/design            # setgid + rwx for owner and group, nothing for others
+          chgrp design /srv/projects/design/*        # repair files created before the fix
+          ```
+          See [[setgid]] and [[cmd:chmod]].
+        verify: "su - omar -c 'touch /srv/projects/design/t; ls -l /srv/projects/design/t' shows group design."
+        lesson: permissions
+        lab: PERM-02
+      - title: 'The umask removes group write from new files'
+        evidence:
+          - run: 'su - omar -c umask'
+            look_for: "0022: new files are 644, new directories 755 - the group can read but not write."
+          - run: 'grep -rn umask /home/omar/.bashrc /etc/profile.d/ 2>/dev/null'
+            look_for: "Where a different umask is (or should be) set."
+        fix: |
+          Set the umask where the task asks for it, for example for one user:
+          ```bash
+          echo 'umask 002' >> /home/omar/.bashrc
+          ```
+          or system-wide with a file in `/etc/profile.d/` (it applies to new login shells). Alternatively, a default ACL
+          on the directory gives the group write access whatever the umask is:
+          ```bash
+          setfacl -d -m g:design:rwx /srv/projects/design
+          ```
+        verify: "A file created in a NEW login shell is -rw-rw-r-- (umask) or shows the group entry in getfacl (default ACL)."
+        lesson: permissions
+        lab: PERM-03
+      - title: 'Existing files still belong to someone else with a private mode'
+        evidence:
+          - run: 'ls -l /srv/projects/design'
+            look_for: "Files like -rw------- kurt design left by a user who has gone; fixing the directory does not change existing files."
+        fix: |
+          ```bash
+          chown omar:design /srv/projects/design/brand-guide.txt   # new owner, if the task names one
+          chmod 660 /srv/projects/design/brand-guide.txt
+          ```
+        verify: "ls -l shows group design with 'rw' for the group on every file the team must edit."
+        lesson: permissions
+        lab: PERM-04
+    never: |
+      `chmod -R 777 /srv/projects` makes it "work" for the team and for every other account on the server, and destroys
+      the setgid/ownership design the task is testing. Fix the group, the setgid bit and the default mode instead.
+    objectives: [FS-05, SEC-02, TOOLS-10]
+    related: [permission-denied, rm-operation-not-permitted]
+    cases: [group-membership-needs-new-login, setgid-directory-umask]
+
+  - id: rm-operation-not-permitted
+    title: 'Cannot delete or rename a file you can write to'
+    areas: [permissions]
+    messages:
+      - "rm: cannot remove '/srv/shared/report.txt': Operation not permitted"
+      - "rm: cannot remove '/srv/shared/report.txt': Permission denied"
+      - "mv: cannot move '/srv/shared/report.txt' to '/srv/shared/old.txt': Operation not permitted"
+    summary: |
+      Deleting or renaming a file is an operation on the **directory** (it removes a name from it), not on the file.
+      So the file's own mode is irrelevant: you need `w` and `x` on the directory, and if the directory has the
+      **sticky bit**, you must also own the file (or the directory).
+    causes:
+      - title: 'The directory has the sticky bit and the file belongs to someone else'
+        evidence:
+          - run: 'ls -ld /srv/shared'
+            look_for: "A 't' (or 'T') as the last character, for example drwxrwxrwt - like /tmp."
+          - run: 'ls -l /srv/shared/report.txt'
+            look_for: "An owner other than you. With the sticky bit only the file's owner, the directory's owner or root may delete or rename it."
+        fix: |
+          This is usually the intended behaviour (see [[sticky-bit]]). Ask the owner, or as root:
+          ```bash
+          chown omar /srv/shared/report.txt    # if omar should own it
+          ```
+          Remove the bit (`chmod o-t /srv/shared`) only if the task says users may delete each other's files.
+        verify: "stat -c '%A %U' /srv/shared /srv/shared/report.txt matches the intended design."
+        lesson: permissions
+        lab: PERM-01
+      - title: 'No write or search permission on the directory itself'
+        evidence:
+          - run: 'namei -l /srv/shared/report.txt'
+            look_for: "The directory line without 'w' (or 'x') for your class; the message is then 'Permission denied'."
+        fix: |
+          ```bash
+          chmod g+wx /srv/shared       # for the group that should manage the files
+          ```
+        verify: "The user can create and delete a test file in the directory."
+        lesson: permissions
+        lab: PERM-02
+      - title: 'The file has the immutable attribute'
+        evidence:
+          - run: 'lsattr /srv/shared/report.txt'
+            look_for: "An 'i' among the flags (----i---------). Even root gets 'Operation not permitted'."
+        fix: |
+          ```bash
+          chattr -i /srv/shared/report.txt     # as root, only if the file is meant to change
+          ```
+        verify: "lsattr shows no 'i', and the operation succeeds."
+        lesson: permissions
+    objectives: [FS-05, TOOLS-10]
+    related: [permission-denied, shared-dir-wrong-group]
+    cases: []

@@ -1,0 +1,151 @@
+# "Why did this fail?" case studies: firewalld.
+cases:
+  - id: firewall-rule-runtime-only
+    title: The port that closed itself
+    summary: "An API port opened with firewall-cmd works for days, then disappears after a reboot or a colleague's --reload, because it only ever existed in the runtime configuration."
+    areas: [firewall]
+    objectives: [SEC-01, NET-04]
+    skills: [firewalld]
+    story: |
+      The order API on **servera** listens on `8443/tcp`. Clients on serverb could not connect, so the administrator
+      opened the port, tested from serverb, saw the API answer and closed the ticket.
+    did: |
+      ```console
+      # firewall-cmd --add-port=8443/tcp
+      success
+      ```
+
+      From serverb:
+
+      ```console
+      $ curl http://servera:8443/
+      order API ready
+      ```
+    observed: |
+      Two days later a colleague allowed `https` the correct way (`--permanent`, then `--reload`). From that moment the
+      API was unreachable again, long before any reboot. On the twin server, which was only rebooted, the same thing
+      happened at the reboot. The service itself is fine (`ss -tlnp | grep 8443` shows it listening); the rule is gone:
+
+      ```console
+      # firewall-cmd --list-ports
+
+      # firewall-cmd --permanent --list-ports
+
+      ```
+    why: |
+      firewalld keeps two separate configurations, and `firewall-cmd` without `--permanent` changes only one of them.
+
+      ```layers
+      title: Two firewalld configurations
+      layers:
+        - { title: "Runtime", text: "The rules filtering packets right now. Changed by firewall-cmd without --permanent. Rebuilt from the permanent configuration at --reload, at a firewalld restart and at boot." }
+        - { title: "Permanent", text: "Zone files in /etc/firewalld/zones/ (here public.xml). Changed only with --permanent or --runtime-to-permanent. Not active until loaded." }
+      ```
+
+      `--reload` does not *add* the permanent rules to the runtime; it *replaces* the runtime with the permanent
+      configuration. Any runtime-only rule is dropped at that moment, which is why a colleague's unrelated, correct
+      change "broke" the API. A reboot does the same thing. The opposite mistake exists too: a rule added only with
+      `--permanent` is saved but does nothing until the next reload.
+    fix: |
+      Add the rule to the permanent configuration, then load it:
+
+      ```console
+      # firewall-cmd --permanent --add-port=8443/tcp
+      success
+      # firewall-cmd --reload
+      success
+      ```
+
+      If you tested with a runtime rule first and it works, `firewall-cmd --runtime-to-permanent` saves the whole
+      runtime configuration in one step. Make sure the rule is in the zone that actually receives the traffic
+      (`firewall-cmd --get-active-zones`); a port opened in a zone no interface uses does nothing.
+    verify: |
+      ```console
+      # firewall-cmd --list-ports
+      8443/tcp
+      # firewall-cmd --permanent --list-ports
+      8443/tcp
+      # grep 8443 /etc/firewalld/zones/public.xml
+        <port port="8443" protocol="tcp"/>
+      ```
+
+      Runtime and permanent must agree. Test from serverb with `curl http://servera:8443/`, then reboot servera (or at
+      least run `firewall-cmd --reload`) and test from serverb again.
+    takeaway: "firewall-cmd without --permanent changes only the present; the next reload or reboot rebuilds the rules from the permanent configuration."
+    lessons: [firewalld, exam-strategy]
+    labs: [FW-03, FW-01, EXAM-02]
+    errors: [firewall-rule-gone]
+
+  - id: service-works-only-on-localhost
+    title: It works on localhost
+    summary: "A new web server answers curl on the server itself, but every client gets 'No route to host': the local test never went through the firewall."
+    areas: [firewall, systemd]
+    objectives: [SEC-01, NET-04, RUN-09]
+    skills: [firewalld, systemd]
+    story: |
+      The content team needs an intranet page on **servera**. The administrator installed Apache, started it, tested
+      it on the server and reported it done. Ten minutes later the team writes from serverb: "the page does not load".
+    did: |
+      ```console
+      # dnf install -y httpd
+      # echo 'Intranet' > /var/www/html/index.html
+      # systemctl enable --now httpd
+      # curl http://localhost/
+      Intranet
+      ```
+    observed: |
+      From serverb the connection fails at once, not after a timeout. A plain TCP test shows the exact error:
+
+      ```console
+      $ timeout 3 bash -c '</dev/tcp/servera/80' && echo open
+      bash: connect: No route to host
+      bash: line 1: /dev/tcp/servera/80: No route to host
+      ```
+
+      `curl http://servera/` fails the same way with exit code 7. Ping to servera works, and on servera httpd is
+      `active (running)`.
+    why: |
+      The two tests did not take the same path. Traffic to `localhost` uses the loopback interface, which firewalld
+      always accepts, so the local test proves only that httpd answers. Traffic from serverb enters through the
+      network interface and is filtered by that interface's [[zone]].
+
+      ```flow
+      title: A request from serverb
+      steps:
+        - { title: "ens18", text: "packet to servera:80 arrives" }
+        - { title: "zone public", text: "the zone bound to ens18" }
+        - { title: "http allowed?", text: "services: dhcpv6-client ssh - no" }
+        - { title: "reject", text: "ICMP 'administratively prohibited', seen by the client as No route to host" }
+      ```
+
+      An immediate *No route to host* while ping works is the signature of a firewalld reject. A *timeout* points to
+      a dropped packet or a missing route, and *Connection refused* means the packet arrived but nothing listens on
+      that address and port. There is a second gate worth checking whenever a service works only locally: the
+      listen address. `ss -tlnp | grep ':80'` must show `*:80` or `0.0.0.0:80`, not `127.0.0.1:80`.
+    fix: |
+      ```console
+      # firewall-cmd --get-active-zones
+      public
+        interfaces: ens18
+      # firewall-cmd --permanent --add-service=http
+      success
+      # firewall-cmd --reload
+      success
+      ```
+
+      Do not "test" by stopping firewalld. The page would load, because nothing filters any port any more, but that
+      proves nothing about the rule you need and leaves the host open; graded tasks also expect firewalld running.
+    verify: |
+      From serverb:
+
+      ```console
+      $ curl http://servera/
+      Intranet
+      ```
+
+      On servera, `firewall-cmd --list-services` and `firewall-cmd --permanent --list-services` both contain `http`,
+      and `systemctl is-enabled httpd firewalld` prints `enabled` twice. Reboot and repeat the curl from serverb.
+    takeaway: "A test from the server itself skips the firewall: prove a network service from another host."
+    lessons: [firewalld, troubleshooting-method, systemd-services]
+    labs: [TRB-02, FW-01, FW-02, INT-02]
+    errors: [service-unreachable]

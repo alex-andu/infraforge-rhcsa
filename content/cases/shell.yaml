@@ -1,0 +1,149 @@
+# "Why did this fail?" case studies: scripts and scheduled commands.
+cases:
+  - id: cron-percent-sign
+    title: The backup that works in the shell but not from cron
+    summary: "A tar command with $(date +%F) works perfectly at the prompt, but the same line in a crontab never produces an archive: in a crontab, % ends the command."
+    areas: [shell, systemd]
+    objectives: [DEPLOY-01]
+    skills: [scheduling, shell-scripting]
+    story: |
+      **servera** must keep a dated archive of `/etc` every night at 02:30. The administrator tested the command at
+      the prompt, saw the archive appear, and pasted the same command into root's crontab.
+    did: |
+      ```console
+      # tar czf /backup/etc-$(date +%F).tar.gz /etc
+      tar: Removing leading `/' from member names
+      # ls /backup
+      etc-2026-10-04.tar.gz
+      # crontab -e
+      # crontab -l
+      30 2 * * * tar czf /backup/etc-$(date +%F).tar.gz /etc
+      ```
+    observed: |
+      The next morning there is no new archive. cron did start something at 02:30, but not what was written:
+
+      ```console
+      # journalctl -t CROND --since yesterday | grep CMD
+      Oct 05 02:30:01 servera CROND[21544]: (root) CMD (tar czf /backup/etc-$(date +)
+      ```
+
+      The error went to a mail for root, or was discarded if no mail transfer agent is installed. Running the logged
+      command by hand reproduces it: `sh -c 'tar czf /backup/etc-$(date +'` fails with
+      *unexpected EOF while looking for matching `)'*.
+    why: |
+      In a crontab line, an unescaped `%` is not passed to the shell: cron cuts the command at the first `%` and
+      turns the rest into standard input for it. The shell received `tar czf /backup/etc-$(date +`, a syntax error.
+
+      `%` is the most surprising difference, but not the only one between the prompt and cron:
+
+      | At your prompt | In a cron job |
+      |---|---|
+      | `%` is an ordinary character | `%` ends the command (write `\%`) |
+      | your login `PATH` | a minimal `PATH` (`/usr/bin:/bin`) |
+      | `~/.bashrc`, aliases, exported variables | none of them; the shell is `/bin/sh` |
+      | output on the terminal | output mailed or discarded unless redirected |
+    fix: |
+      Escape every `%`, use absolute paths and keep the output:
+
+      ```console
+      # crontab -l
+      30 2 * * * /usr/bin/tar czf /backup/etc-$(date +\%F).tar.gz /etc >> /var/log/etc-backup.log 2>&1
+      ```
+
+      Even more robust: put the command in a script such as `/usr/local/bin/backup-etc` (where `%` needs no escaping),
+      make it executable and call only the script from cron.
+    verify: |
+      `crontab -l` shows the escaped line. To test without waiting for 02:30, temporarily add a copy scheduled two
+      minutes ahead, then check:
+
+      ```console
+      # journalctl -t CROND --since '-5min' | grep CMD
+      Oct 05 10:42:01 servera CROND[23310]: (root) CMD (/usr/bin/tar czf /backup/etc-$(date +%F).tar.gz /etc >> /var/log/etc-backup.log 2>&1)
+      # ls /backup
+      etc-2026-10-04.tar.gz  etc-2026-10-05.tar.gz
+      ```
+
+      The logged command is complete, and the archive exists. Remove the test line afterwards. The crontab lives in
+      `/var/spool/cron/root`; with `systemctl is-enabled crond` showing `enabled`, it survives a reboot.
+    takeaway: "Cron is not your shell: % is special, PATH is minimal and nothing from your profile is loaded."
+    lessons: [scheduling, scripting-automation]
+    labs: [SCHED-01, SYS-03, SYS-02]
+    errors: [cron-job-never-runs]
+
+  - id: script-runs-only-for-author
+    title: The script only its author can run
+    summary: "A report script that works for its author fails for everyone else after being copied to /usr/local/bin: first no execute permission, then, after chmod 711, no read permission, which an interpreted script also needs."
+    areas: [shell, permissions]
+    objectives: [TOOLS-10, FS-05]
+    skills: [shell-scripting, permissions]
+    story: |
+      alex wrote `diskreport`, a small script that lists the fullest file systems, and kept it in `~/bin`, where it ran
+      for him by name. The team wanted it too, so the administrator copied it to `/usr/local/bin`.
+    did: |
+      ```console
+      $ cat ~/bin/diskreport
+      #!/bin/bash
+      df -h --output=pcent,target | tail -n +2 | sort -rn | head -5
+      $ chmod 700 ~/bin/diskreport
+      $ diskreport
+       87% /var
+       41% /
+      ```
+
+      Then, as root:
+
+      ```console
+      # cp /home/alex/bin/diskreport /usr/local/bin/
+      ```
+    observed: |
+      maria tries it:
+
+      ```console
+      $ diskreport
+      bash: /usr/local/bin/diskreport: Permission denied
+      ```
+
+      The administrator adds execute for everyone with `chmod 711 /usr/local/bin/diskreport`. maria tries again, and
+      the error changes:
+
+      ```console
+      $ diskreport
+      /bin/bash: /usr/local/bin/diskreport: Permission denied
+      ```
+    why: |
+      - `cp` creates a **new** file owned by the user who copies (root) and takes the source's mode, filtered by the
+        umask: `700`, so only root could use it. alex's private copy had the same mode, which never mattered because
+        he owned it.
+      - A script is not run by the kernel like a compiled program. The kernel reads the `#!` line and starts
+        `/bin/bash /usr/local/bin/diskreport` **as maria**, and bash must then **open and read** the file. Execute
+        alone (`711`) lets the kernel start the interpreter; read is what the interpreter needs. Note who reports the
+        second error: `/bin/bash`, not maria's shell.
+      - It worked "by name" for alex because `~/bin` is in his [[path-variable|PATH]]; for others, `/usr/local/bin`
+        is in theirs, so the location is right.
+
+      When a script from another machine fails with `/bin/bash^M: bad interpreter`, the cause is different again:
+      Windows line endings (`file SCRIPT` reports *with CRLF line terminators*; `sed -i 's/\r$//' SCRIPT` fixes it).
+    fix: |
+      ```console
+      # chmod 755 /usr/local/bin/diskreport
+      # ls -l /usr/local/bin/diskreport
+      -rwxr-xr-x. 1 root root 71 Oct  4 11:05 /usr/local/bin/diskreport
+      ```
+
+      Owned by root and not writable by others is what you want for a shared tool in a system directory.
+    verify: |
+      Run it as someone other than the author and other than root:
+
+      ```console
+      # su - maria -c 'command -v diskreport; diskreport'
+      /usr/local/bin/diskreport
+       87% /var
+       41% /
+      ```
+
+      Mode and owner are stored on disk, so they survive a reboot; `ls -l /usr/local/bin/diskreport` after the next
+      one should still show `-rwxr-xr-x. root root`.
+    takeaway: "Others need r and x on a script, because the interpreter reads it: test it as another user."
+    lessons: [scripting-basics, permissions]
+    labs: [SCRIPT-04, PERM-03]
+    errors: [script-permission-denied, script-bad-interpreter]

@@ -1,0 +1,146 @@
+# "Why did this fail?" case studies: NFS and autofs.
+cases:
+  - id: nfs-mount-delays-boot
+    title: The NFS share that held up the boot
+    summary: "An NFS line in fstab mounted fine by hand, but when the file server was down at boot, servera waited 90 seconds, came up without the share and never retried. _netdev would not have helped."
+    areas: [nfs, boot]
+    objectives: [FS-02, STOR-05]
+    skills: [nfs, fstab]
+    story: |
+      **servera** mounts the reports share from serverb at boot. The administrator added the fstab line, tested it
+      with `mount -a`, and it has worked for months. Then a power cut restarted both machines, and servera finished
+      booting before serverb was serving NFS again.
+    did: |
+      ```console
+      # echo 'serverb.lab.example:/exports/reports  /reports  nfs  defaults  0 0' >> /etc/fstab
+      # systemctl daemon-reload
+      # mount -a
+      # findmnt /reports
+      TARGET   SOURCE                              FSTYPE OPTIONS
+      /reports serverb.lab.example:/exports/reports nfs4   rw,relatime,vers=4.2,...
+      ```
+    observed: |
+      servera's console stopped at a start job for the mount, then continued without it:
+
+      ```text
+      [ ***  ] A start job is running for /reports (1min 12s / 1min 30s)
+      [FAILED] Failed to mount reports.mount - /reports.
+      [DEPEND] Dependency failed for remote-fs.target - Remote File Systems.
+      ```
+
+      Logins were possible only after the wait. The server did **not** drop into emergency mode. Half an hour later
+      serverb was back, but `/reports` on servera was still an empty directory until someone ran `mount -a`.
+    why: |
+      The type `nfs` already tells systemd this is a network file system. Its fstab generator orders the mount after
+      `network-online.target` and makes `remote-fs.target` require it, which is what `_netdev` would add: the option
+      is implied for NFS and only matters for network block devices (iSCSI, for example) whose file system type looks
+      local. So the line was not wrong; it simply asks for a mount that the boot **waits for**.
+
+      ```flow
+      title: Boot with serverb down
+      steps:
+        - { title: "network-online.target", text: "servera's network is up" }
+        - { title: "reports.mount", text: "mount.nfs retries; serverb does not answer" }
+        - { title: "timeout (90 s)", text: "the mount unit fails" }
+        - { title: "remote-fs.target fails", text: "units ordered after it, such as user logins, were held back until now" }
+        - { title: "boot continues", text: "no emergency mode: that happens only for local-fs.target; no retry later" }
+      ```
+
+      Nothing in systemd mounts the share later on its own: a failed mount unit stays failed until someone starts it.
+    fix: |
+      Choose by requirement:
+
+      - **The share must be mounted at boot, but the host must not wait for it**: add `nofail`. The mount is then only
+        wanted by `remote-fs.target`, and the boot no longer waits for it.
+
+        ```console
+        # sed -i 's|^serverb.lab.example:/exports/reports .*|serverb.lab.example:/exports/reports  /reports  nfs  defaults,nofail  0 0|' /etc/fstab
+        # systemctl daemon-reload
+        ```
+      - **The share must be available whenever someone uses it**, even if the server was down at boot: mount it on
+        demand with [[autofs]] instead of fstab. autofs tries again at every access.
+    verify: |
+      ```console
+      # findmnt --verify
+      Success, no errors or warnings detected
+      # umount /reports
+      # mount -a
+      # findmnt /reports
+      ```
+
+      The last command must show the share again. Reboot with serverb up and confirm `findmnt /reports`; then, if you
+      can stop NFS on serverb in a lab, reboot servera once more and check that it boots without the 90-second wait
+      (`systemd-analyze blame | head` shows whether reports.mount still costs boot time).
+    takeaway: "For NFS, _netdev is implied; nofail decides whether the boot waits, and only autofs retries when the server comes back."
+    lessons: [nfs-autofs, persistent-mounts-swap]
+    labs: [NFS-01, NFS-02, NFS-03, INT-03]
+    errors: [nfs-mount-timeout]
+
+  - id: autofs-master-map-ignored
+    title: autofs is running, /remote stays empty
+    summary: "A correct map file and a running autofs, yet /remote/alice does not exist: the master map drop-in ended in .conf, and an empty /remote was never the right test anyway."
+    areas: [nfs]
+    objectives: [FS-03]
+    skills: [autofs, nfs]
+    story: |
+      Home directories live on serverb under `/exports/homes/<name>`. On **servera** they must appear as
+      `/remote/<name>` when accessed. The administrator followed the drop-in convention used for most services on
+      RHEL: a small file in a `.d` directory.
+    did: |
+      ```console
+      # dnf install -y autofs
+      # mkdir /remote
+      # echo '/remote  /etc/auto.remote' > /etc/auto.master.d/remote.conf
+      # echo '*  -rw,sync  serverb.lab.example:/exports/homes/&' > /etc/auto.remote
+      # systemctl enable --now autofs
+      ```
+    observed: |
+      ```console
+      # ls /remote
+      # ls /remote/alice
+      ls: cannot access '/remote/alice': No such file or directory
+      # findmnt -t autofs /remote
+      # echo $?
+      1
+      ```
+
+      A manual `mount serverb.lab.example:/exports/homes/alice /mnt` works, so the server and the network are fine.
+    why: |
+      Two separate facts:
+
+      1. **The drop-in was never read.** `/etc/auto.master` includes the directory with `+dir:/etc/auto.master.d`,
+         and autofs reads only files there whose names end in **`.autofs`**. `remote.conf` is skipped without a
+         message. No master map entry means no autofs mount on `/remote`: it stayed the plain empty directory created
+         with mkdir, and `alice` really does not exist there.
+      2. **An empty `ls /remote` is normal even when everything works.** With a wildcard [[indirect-map]], autofs
+         cannot know the possible keys in advance, so it shows only the ones already mounted. The test is always to
+         access a full path such as `/remote/alice`.
+
+      The map file itself was correct: `*` matches any key and `&` repeats it in the export path.
+    fix: |
+      ```console
+      # mv /etc/auto.master.d/remote.conf /etc/auto.master.d/remote.autofs
+      # systemctl restart autofs
+      ```
+
+      autofs reads the master map when it starts, so restart (or reload) it after every master map change. The
+      `mkdir /remote` was not needed; autofs creates and mounts over the directory itself.
+    verify: |
+      ```console
+      # findmnt -t autofs /remote
+      TARGET  SOURCE           FSTYPE OPTIONS
+      /remote /etc/auto.remote autofs rw,relatime,fd=...,indirect,...
+      # ls /remote/alice
+      notes.txt
+      # findmnt /remote/alice
+      TARGET        SOURCE                                    FSTYPE OPTIONS
+      /remote/alice serverb.lab.example:/exports/homes/alice  nfs4   rw,relatime,sync,vers=4.2,...
+      # systemctl is-enabled autofs
+      enabled
+      ```
+
+      After a reboot, log in as alice and `cd /remote/alice`.
+    takeaway: "autofs reads only *.autofs files in auto.master.d, and indirect maps show a key only after you access it."
+    lessons: [nfs-autofs]
+    labs: [AUTOFS-01, NFS-03, NFS-02]
+    errors: [autofs-no-such-file]

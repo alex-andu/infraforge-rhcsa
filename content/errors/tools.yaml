@@ -1,0 +1,250 @@
+# Error / symptom library: files, links, archives, redirection and text tools.
+errors:
+  - id: dangling-symlink
+    title: 'A path through a symbolic link says No such file or directory'
+    areas: [tools]
+    messages:
+      - "No such file or directory"
+      - "cat: /opt/app/current/VERSION: No such file or directory"
+      - "ln: failed to create symbolic link '/opt/app/current': File exists"
+      - "Too many levels of symbolic links"
+    summary: |
+      A [[symbolic-link]] stores a **path as text**; it is resolved every time it is used. `ls -l` happily shows the link
+      even when the thing it points to does not exist ([[dangling-link]]). A relative target is resolved from the
+      **directory that contains the link**, not from the directory you were in when you created it - the most common
+      way to create a link that never worked.
+    causes:
+      - title: 'The relative target was written as if from the current directory'
+        evidence:
+          - run: 'ls -l /opt/app/current'
+            look_for: "The stored target, for example current -> ../releases/2.4 while the releases live in /opt/app/releases (so it should be releases/2.4)."
+          - run: 'readlink -f /opt/app/current; namei /opt/app/current/VERSION'
+            look_for: "The fully resolved path, and the component that does not exist."
+        fix: |
+          Write the target relative to the link's own directory, and replace the link (not something inside it):
+          ```bash
+          ln -sfn releases/2.4 /opt/app/current
+          ```
+          `-f` replaces the existing link, `-n` treats an existing link to a directory as the link itself instead of
+          creating the new link **inside** that directory.
+        verify: "readlink -f /opt/app/current prints /opt/app/releases/2.4 and cat /opt/app/current/VERSION works."
+        lesson: files-and-links
+        lab: TOOL-05
+      - title: 'The target was moved, renamed or deleted'
+        evidence:
+          - run: 'ls -l /opt/app/current; ls /opt/app/releases'
+            look_for: "A target name that is not in the directory any more (for example 2.4 renamed to 2.4.1)."
+          - run: 'find /opt/app -xtype l'
+            look_for: "Every dangling symbolic link under the tree."
+        fix: |
+          Point the link at the object that exists now:
+          ```bash
+          ln -sfn releases/2.4.1 /opt/app/current
+          ```
+        verify: "find /opt/app -xtype l prints nothing."
+        lesson: files-and-links
+        lab: TOOL-05
+      - title: 'The link already exists, or points to itself (loop)'
+        evidence:
+          - run: 'ls -l /opt/app/current'
+            look_for: "An existing link (File exists without -f) or a target that leads back to the link (Too many levels of symbolic links)."
+        fix: |
+          ```bash
+          rm /opt/app/current                       # removes the link only, never the target
+          ln -s releases/2.4 /opt/app/current
+          ```
+        verify: "ls -l /opt/app/current shows the intended target."
+        lesson: files-and-links
+        lab: TOOL-01
+    objectives: [TOOLS-09]
+    related: [tar-errors]
+    cases: []
+
+  - id: tar-errors
+    title: 'tar cannot extract a file, or rejects the archive'
+    areas: [tools]
+    messages:
+      - "tar: Removing leading `/' from member names"
+      - "tar: /etc/app/app.conf: Not found in archive"
+      - "tar: Exiting with failure status due to previous errors"
+      - "gzip: stdin: not in gzip format"
+      - "tar: Child returned status 1"
+      - "tar: This does not look like a tar archive"
+    summary: |
+      `tar` stores member names **without the leading slash** (it prints *Removing leading `/'* when creating), so a
+      file archived as `/etc/app/app.conf` is extracted by the name `etc/app/app.conf`, relative to the current
+      directory or `-C`. List before you extract, and extract single files to a scratch directory first so that you do not
+      overwrite newer data.
+    causes:
+      - title: 'The member name is wrong (leading slash, different path)'
+        evidence:
+          - run: 'tar -tvf /root/backup/app.tar.gz | grep app.conf'
+            look_for: "The exact stored name, for example etc/app/app.conf (no leading slash)."
+        fix: |
+          Use the stored name and choose the destination with `-C`:
+          ```bash
+          tar -xzf /root/backup/app.tar.gz -C / etc/app/app.conf
+          ```
+          or, safer, extract to a scratch directory and copy the one file:
+          ```bash
+          mkdir /tmp/restore && tar -xzf /root/backup/app.tar.gz -C /tmp/restore etc/app/app.conf
+          cp -p /tmp/restore/etc/app/app.conf /etc/app/app.conf
+          ```
+        verify: "diff <(tar -xzOf /root/backup/app.tar.gz etc/app/app.conf) /etc/app/app.conf prints nothing."
+        lesson: archives
+        lab: TOOL-05
+      - title: 'The compression option does not match the file'
+        evidence:
+          - run: 'file /root/backup/app.tar.bz2'
+            look_for: "The real format (gzip, bzip2, XZ compressed data or POSIX tar archive) - the file name can lie."
+        fix: |
+          When extracting, let tar detect the compression by leaving the option out, or use the right one
+          (`z` gzip, `j` bzip2, `J` xz):
+          ```bash
+          tar -xf /root/backup/app.tar.bz2 -C /tmp/restore
+          ```
+          When **creating**, the option decides the format: `tar -cjf` for a `.tar.bz2`, `tar -czf` for `.tar.gz`.
+        verify: "file shows the format the task asked for, and tar -tf lists the members."
+        lesson: archives
+        lab: TOOL-03
+      - title: 'The archive is incomplete or not an archive at all'
+        evidence:
+          - run: 'ls -l /root/backup/app.tar.gz; tar -tzf /root/backup/app.tar.gz > /dev/null; echo $?'
+            look_for: "A suspiciously small size, errors such as 'Unexpected EOF in archive', and a non-zero status."
+        fix: |
+          Recreate the archive from the source (or use another backup). Check the status of the command that created it
+          (`echo $?` right after `tar -c...`) - a tar that hit *Permission denied* on some files still writes an archive.
+        verify: "tar -tf on the new archive exits 0 and lists everything the task requires."
+        lesson: archives
+        lab: TOOL-04
+    objectives: [TOOLS-06]
+    related: [dangling-symlink, redirection-surprises]
+    cases: []
+
+  - id: redirection-surprises
+    title: 'Redirection does not do what you expect (sudo > file denied, errors still on screen, empty file)'
+    areas: [tools, shell]
+    messages:
+      - "bash: /etc/motd: Permission denied"
+      - "ambiguous redirect"
+    summary: |
+      Redirections (`>`, `>>`, `2>`, `|`) are performed by **your shell** before the command starts, in order from left
+      to right. That single fact explains most surprises: `sudo` cannot help with a redirection your unprivileged shell
+      performs, `2>&1` means "where stdout points *now*", and `sort f > f` truncates `f` before `sort` reads it.
+    causes:
+      - title: 'The redirection runs as you, not as root (sudo echo ... > file)'
+        evidence:
+          - run: 'id -un; ls -l /etc/motd'
+            look_for: "You are not root and the file belongs to root: in sudo echo TEXT > /etc/motd, your own shell opens /etc/motd for the redirection before sudo even starts, so the Permission denied comes from bash, not from sudo."
+        fix: |
+          Let a privileged process open the file:
+          ```bash
+          echo 'Authorised use only' | sudo tee /etc/motd > /dev/null        # overwrite
+          echo 'second line' | sudo tee -a /etc/motd > /dev/null             # append
+          ```
+        verify: "cat /etc/motd shows the new text and ls -l /etc/motd still shows owner root."
+        lesson: redirection-grep
+        lab: TOOL-02
+      - title: 'Error messages go to stderr, which > does not capture (or 2>&1 is in the wrong place)'
+        evidence:
+          - run: "find /etc -name '*.conf' > /tmp/out.txt"
+            look_for: "'Permission denied' lines still on the screen: they are written to file descriptor 2."
+          - run: "find /etc -name '*.conf' 2>&1 > /tmp/out.txt"
+            look_for: "Errors still on screen: 2>&1 copied stdout's target (the terminal) BEFORE stdout was redirected."
+        fix: |
+          ```bash
+          find /etc -name '*.conf' > /tmp/out.txt 2>&1      # both into the file (order matters)
+          find /etc -name '*.conf' > /tmp/out.txt 2>/dev/null   # results only, discard errors
+          find /etc -name '*.conf' &> /tmp/all.txt          # bash shorthand for both
+          ```
+        verify: "Nothing is printed on the screen and the file contains what the task asked for."
+        lesson: redirection-grep
+        lab: TOOL-02
+      - title: 'The output file is also an input (it is truncated first)'
+        evidence:
+          - run: 'wc -l names.txt'
+            look_for: "0 lines right after a command like sort names.txt > names.txt: the shell emptied the file before sort opened it."
+        fix: |
+          Write to a new file and move it, or use the command's own output option:
+          ```bash
+          sort names.txt > names.sorted && mv names.sorted names.txt
+          sort -o names.txt names.txt
+          ```
+        verify: "wc -l names.txt shows the original number of lines."
+        lesson: redirection-grep
+        lab: TOOL-04
+      - title: 'The target is an unquoted variable that is empty or contains spaces'
+        evidence:
+          - run: 'echo "out=[$out]"'
+            look_for: "An empty value or one with spaces: bash prints 'ambiguous redirect' for > $out."
+        fix: |
+          Quote the variable and make sure it is set:
+          ```bash
+          out="/tmp/report $(date +%F).txt"
+          df -h > "$out"
+          ```
+        verify: "ls -l \"$out\" shows the file."
+        lesson: scripting-basics
+        lab: SCRIPT-04
+    objectives: [TOOLS-02]
+    related: [tar-errors, find-grep-surprises]
+    cases: []
+
+  - id: find-grep-surprises
+    title: 'find or grep returns an error, nothing, or far too much'
+    areas: [tools]
+    messages:
+      - "find: paths must precede expression"
+      - "find: warning: you have specified the global option -maxdepth after the argument -name"
+      - "grep: Unmatched ( or \\("
+    summary: |
+      Two layers interpret what you type: first the **shell** (globs like `*.conf`, quotes, `$`), then the tool (find's
+      expression, grep's regular expression). Quote patterns so the shell passes them unchanged, and remember that plain
+      `grep` uses basic regular expressions, where `+ ? | ( ) { }` are ordinary characters unless you use `grep -E`.
+    causes:
+      - title: 'An unquoted wildcard was expanded by the shell'
+        evidence:
+          - run: 'ls *.conf'
+            look_for: "If this lists files in the current directory, find / -name *.conf received those file names instead of the pattern."
+        fix: |
+          ```bash
+          find /etc -name '*.conf'
+          grep -r 'Listen' /etc/httpd/conf/
+          ```
+        verify: "The command returns matches from the whole tree, not just names from the current directory."
+        lesson: redirection-grep
+        lab: TOOL-02
+      - title: 'The pattern uses extended syntax with basic grep (or the reverse)'
+        evidence:
+          - run: "grep -c 'error|fail' /var/log/messages; grep -cE 'error|fail' /var/log/messages"
+            look_for: "0 for the first (it searched for the literal text error|fail), a real count for the second."
+        fix: |
+          Use `grep -E` for `|`, `+`, `?`, `()` and `{n}`; anchor with `^`/`$` and use `-w` for whole words, `-i` for
+          case-insensitive matches:
+          ```bash
+          grep -E '^(root|admin):' /etc/passwd
+          grep -vE '^(#|$)' /etc/chrony.conf        # configuration without comments and blank lines
+          ```
+        verify: "Spot-check the result against the file (grep -n shows line numbers)."
+        lesson: redirection-grep
+        lab: TOOL-02
+      - title: 'find''s tests or units do not mean what you think'
+        evidence:
+          - run: 'find /var/log -size -1M'
+            look_for: "Only empty files: sizes are rounded UP to whole units, so -size -1M means 'less than one MiB unit', i.e. 0."
+          - run: 'find /home -user 1005 -o -nouser'
+            look_for: "Results you did not expect: without parentheses, -o binds more loosely than the implied -a and actions apply only to the last branch."
+        fix: |
+          Use a smaller unit and group alternatives explicitly:
+          Global options such as `-maxdepth` go right after the starting directories, before any test.
+          ```bash
+          find /etc -maxdepth 1 -name '*.conf'
+          find /var/log -size -1024k
+          find /home \( -user alice -o -nouser \) -type f -exec cp -p {} /root/found/ \;
+          ```
+        verify: "Compare a few results with ls -l / stat."
+        lesson: text-processing
+        lab: TOOL-04
+    objectives: [TOOLS-03, TOOLS-02]
+    related: [redirection-surprises]
+    cases: []

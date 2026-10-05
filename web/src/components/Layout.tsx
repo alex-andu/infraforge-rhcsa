@@ -17,9 +17,13 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/exam-tasks', label: 'Sarcini de examen', icon: 'flag' },
   { to: '/exam', label: 'Simulator de examen', icon: 'timer' },
   { to: '/objectives', label: 'Obiectivele examenului', icon: 'target' },
+  { to: '/cheatsheets', label: 'Fișe de recapitulare', icon: 'sheet' },
+  { to: '/errors', label: 'Biblioteca de erori', icon: 'bug' },
   { to: '/glossary', label: 'Glosar', icon: 'glossary' },
 ];
 const NAV2: { to: string; label: string; icon: IconName }[] = [
+  { to: '/why', label: 'De ce a eșuat?', icon: 'help' },
+  { to: '/reference', label: 'Referință rapidă', icon: 'bookmark' },
   { to: '/history', label: 'Istoric laboratoare și examene', icon: 'history' },
   { to: '/beyond', label: 'Dincolo de RHCSA', icon: 'sparkle' },
   { to: '/docs', label: 'Documentație și configurare', icon: 'docs' },

@@ -373,3 +373,85 @@ export const ComposedExam = z.object({
   ]),
 }).strict();
 export type TComposedExam = z.infer<typeof ComposedExam>;
+
+// ---------------- reference layer: cheat sheets, error library, case studies, reference pages ----------------
+/** Areas used to group and filter the error library and the "Why did this fail?" case studies. */
+export const Area = z.enum(['tools', 'users', 'permissions', 'processes', 'systemd', 'boot', 'logs', 'packages', 'networking', 'ssh', 'firewall', 'selinux', 'storage', 'lvm', 'nfs', 'shell']);
+export type TArea = z.infer<typeof Area>;
+
+/** Front matter of content/cheatsheets/*.md. The body is Markdown (## sections, tables, bash blocks). */
+export const CheatSheetMeta = z.object({
+  id: slug,
+  title: z.string(),
+  summary: z.string(),
+  order: z.number().int(),
+  /** Learn chapters (curriculum module ids) this sheet covers; it counts as their cheat sheet. */
+  modules: z.array(id).default([]),
+  objectives: z.array(id).default([]),
+  commands: z.array(slug).default([]),
+}).strict();
+export type TCheatSheetMeta = z.infer<typeof CheatSheetMeta>;
+
+/** Front matter of content/reference/*.md: quick-access pages (ports, paths, logs, config files, the lab itself). */
+export const ReferenceMeta = z.object({
+  id: slug,
+  title: z.string(),
+  summary: z.string(),
+  order: z.number().int(),
+  group: z.enum(['system', 'commands', 'platform']),
+}).strict();
+export type TReferenceMeta = z.infer<typeof ReferenceMeta>;
+
+/** One entry of the searchable error / symptom library (content/errors/*.yaml). */
+export const ErrorEntry = z.object({
+  id: slug,
+  /** The symptom as a learner would describe or search it. */
+  title: z.string(),
+  areas: z.array(Area).min(1),
+  /** Literal messages that lead here (searchable). */
+  messages: z.array(z.string()).default([]),
+  summary: md,
+  /** Possible causes, most frequent first; each tells how to prove it and how to fix it. */
+  causes: z.array(z.object({
+    title: z.string(),
+    evidence: z.array(z.object({ run: z.string(), look_for: z.string() }).strict()).min(1),
+    fix: md,
+    verify: z.string().optional(),
+    lesson: slug.optional(),
+    lab: id.optional(),
+  }).strict()).min(2),
+  /** A tempting wrong fix and why it is wrong (for example disabling SELinux). */
+  never: md.optional(),
+  objectives: z.array(id).default([]),
+  related: z.array(slug).default([]),
+  cases: z.array(slug).default([]),
+}).strict();
+export type TErrorEntry = z.infer<typeof ErrorEntry>;
+export const ErrorFile = z.object({ errors: z.array(ErrorEntry).min(1) }).strict();
+
+/** A "Why did this fail?" case study (content/cases/*.yaml). */
+export const CaseStudy = z.object({
+  id: slug,
+  title: z.string(),
+  summary: z.string(),
+  areas: z.array(Area).min(1),
+  objectives: z.array(id).default([]),
+  skills: z.array(slug).default([]),
+  /** The situation and what the administrator wanted. */
+  story: md,
+  /** What was done (usually a console or bash block). */
+  did: md,
+  /** What happened, and when (after a reboot, from another host, as another user...). */
+  observed: md,
+  /** The mechanism behind the failure. */
+  why: md,
+  fix: md,
+  verify: md,
+  /** One sentence to remember. */
+  takeaway: z.string(),
+  lessons: z.array(slug).default([]),
+  labs: z.array(id).default([]),
+  errors: z.array(slug).default([]),
+}).strict();
+export type TCaseStudy = z.infer<typeof CaseStudy>;
+export const CaseFile = z.object({ cases: z.array(CaseStudy).min(1) }).strict();

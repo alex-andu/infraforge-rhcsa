@@ -1,0 +1,225 @@
+# "Why did this fail?" case studies: partitions, file systems, swap and disk space.
+cases:
+  - id: fstab-partuuid-emergency-mode
+    title: The file system that only mounted by hand
+    summary: "A new XFS partition worked for days after a manual mount; its fstab line was never tested and sent the next boot into emergency mode, because it held the PARTUUID instead of the UUID."
+    areas: [storage, boot]
+    objectives: [STOR-05, FS-01]
+    skills: [fstab, filesystems]
+    story: |
+      **servera** needed an archive area. The administrator created a partition on the second disk, formatted it with
+      XFS, mounted it on `/archive` and copied the data in. For persistence a line went into `/etc/fstab`, with the
+      UUID copied from the blkid output. The server was not rebooted until the patch window a week later.
+    did: |
+      ```console
+      # mkfs.xfs /dev/sdb1
+      # mkdir /archive
+      # mount /dev/sdb1 /archive
+      # blkid /dev/sdb1
+      /dev/sdb1: UUID="5f0c7c1e-8d1a-4f3e-9b8e-2c7a1d9e4b10" BLOCK_SIZE="512" TYPE="xfs" PARTLABEL="archive" PARTUUID="a3e9f1b2-6c44-4d8e-8f0a-91b2c3d4e5f6"
+      # echo 'UUID=a3e9f1b2-6c44-4d8e-8f0a-91b2c3d4e5f6 /archive xfs defaults 0 0' >> /etc/fstab
+      ```
+    observed: |
+      At the patch-window reboot the console waits for 90 seconds, then:
+
+      ```text
+      [ TIME ] Timed out waiting for device dev-disk-by\x2duuid-a3e9f1b2\x2d6c44….device - /dev/disk/by-uuid/a3e9f1b2-6c44-4d8e-8f0a-91b2c3d4e5f6.
+      [DEPEND] Dependency failed for archive.mount - /archive.
+      [DEPEND] Dependency failed for local-fs.target - Local File Systems.
+      You are in emergency mode. After logging in, type "journalctl -xb" to view
+      system logs, "systemctl reboot" to reboot, or "exit" to boot into default mode.
+      ```
+    why: |
+      ```annotated
+      command: blkid -o export /dev/sdb1
+      output: |
+        DEVNAME=/dev/sdb1
+        UUID=5f0c7c1e-8d1a-4f3e-9b8e-2c7a1d9e4b10
+        BLOCK_SIZE=512
+        TYPE=xfs
+        PARTLABEL=archive
+        PARTUUID=a3e9f1b2-6c44-4d8e-8f0a-91b2c3d4e5f6
+      notes:
+        - { line: 2, text: "The **file system's** ID, written by mkfs. This is what `UUID=` in fstab means." }
+        - { line: 6, text: "The **GPT partition entry's** ID. In fstab it would be written `PARTUUID=`, never `UUID=`." }
+      ```
+
+      With `UUID=a3e9…` systemd waits for `/dev/disk/by-uuid/a3e9…`, which never appears because no file system has
+      that UUID. After the 90-second device timeout the mount fails. A local mount without `nofail` is required by
+      `local-fs.target`, so that target fails too, and its failure starts emergency mode.
+
+      The manual mount used the device name and never read the fstab line, so it proved the file system, not the
+      entry. A week of "it works" said nothing about the next boot.
+    fix: |
+      In emergency mode, log in as root, then:
+
+      ```console
+      # mount -o remount,rw /
+      # sed -i '\|/archive|d' /etc/fstab
+      # echo "UUID=$(blkid -s UUID -o value /dev/sdb1) /archive xfs defaults 0 0" >> /etc/fstab
+      # findmnt --verify
+      Success, no errors or warnings detected
+      # systemctl daemon-reload
+      # mount -a
+      # systemctl default
+      ```
+
+      Letting blkid fill in the value (`-s UUID -o value`) removes copy-and-paste errors. The `sed` line deletes every
+      line containing `/archive`; check the file afterwards if other entries mention that path.
+    verify: |
+      Prove the **line**, not the hand mount:
+
+      ```console
+      # umount /archive
+      # mount -a
+      # findmnt /archive
+      TARGET   SOURCE    FSTYPE OPTIONS
+      /archive /dev/sdb1 xfs    rw,relatime,seclabel,inode64,...
+      ```
+
+      `findmnt --verify` must report no errors. Then reboot and run `findmnt /archive` again.
+    takeaway: "A hand mount proves the file system, not the fstab line: test every new line with umount, mount -a and findmnt --verify before you reboot."
+    lessons: [persistent-mounts-swap, boot-troubleshooting, partitions-filesystems]
+    labs: [TRB-01, STG-05, STG-06, EXAM-02]
+    errors: [emergency-mode, mount-source-not-found]
+
+  - id: swap-missing-after-reboot
+    title: The swap that disappeared after a reboot
+    summary: "A new swap partition was active and visible in free, until the reboot: swapon activates swap now, only /etc/fstab activates it at boot."
+    areas: [storage]
+    objectives: [STOR-06, STOR-05]
+    skills: [swap, fstab]
+    story: |
+      A memory-hungry batch job on **servera** needed 1 GiB more swap. The administrator created a partition
+      `/dev/sdc2`, turned it into swap and saw the larger total in `free -h`.
+    did: |
+      ```console
+      # mkswap /dev/sdc2
+      Setting up swapspace version 1, size = 1024 MiB (1073737728 bytes)
+      no label, UUID=0b1d2f3a-77c4-4e0e-a1d2-9c5e6f7a8b90
+      # swapon /dev/sdc2
+      # swapon --show
+      NAME      TYPE      SIZE USED PRIO
+      /dev/dm-1 partition   2G   0B   -2
+      /dev/sdc2 partition 1024M  0B   -3
+      ```
+    observed: |
+      After the next reboot only the original swap is active, and the batch job is killed by the OOM killer again:
+
+      ```console
+      # swapon --show
+      NAME      TYPE      SIZE USED PRIO
+      /dev/dm-1 partition   2G   0B   -2
+      ```
+
+      The partition still carries its swap signature (`blkid /dev/sdc2` shows `TYPE="swap"`).
+    why: |
+      `mkswap` writes a signature; `swapon` tells the running kernel to use the area. Neither is remembered. At boot,
+      systemd activates exactly the swap areas listed in `/etc/fstab` (its generator turns each line into a `.swap`
+      unit). Nothing listed `/dev/sdc2`.
+
+      ```flow
+      title: Swap at boot
+      steps:
+        - { title: "/etc/fstab", text: "a line with type swap" }
+        - { title: "systemd-fstab-generator", text: "one .swap unit per line" }
+        - { title: "swap.target", text: "units activated" }
+        - { title: "swapon --show", text: "the area is in use" }
+      ```
+    fix: |
+      ```console
+      # echo "UUID=$(blkid -s UUID -o value /dev/sdc2) none swap defaults 0 0" >> /etc/fstab
+      # systemctl daemon-reload
+      # swapon -a
+      ```
+
+      The mount point field is `none` and the type is `swap`. `swapon -a` activates every swap line in fstab that is
+      not active yet, so it tests your line.
+    verify: |
+      Test the line itself by deactivating the area and letting fstab bring it back:
+
+      ```console
+      # swapoff /dev/sdc2
+      # swapon -a
+      # swapon --show
+      NAME      TYPE      SIZE USED PRIO
+      /dev/dm-1 partition   2G   0B   -2
+      /dev/sdc2 partition 1024M  0B   -3
+      ```
+
+      Then reboot and check `swapon --show` and `free -h` again.
+    takeaway: "swapon is for now and fstab is for every boot; test the fstab line with swapoff and swapon -a."
+    lessons: [persistent-mounts-swap, lvm]
+    labs: [STG-05, LVM-02, EXAM-02]
+    errors: [swap-not-active-after-reboot]
+
+  - id: deleted-file-fills-disk
+    title: Deleted the log, the disk is still full
+    summary: "A 9 GB debug log was deleted, yet df still shows the root file system at 100 %: a running service keeps the deleted file open, so its blocks are never freed."
+    areas: [storage, processes]
+    objectives: [RUN-04, TOOLS-08]
+    skills: [processes, filesystems]
+    story: |
+      Monitoring reports that the root file system of **servera** is full. The administrator quickly finds the
+      culprit: a debug log of the `inventory-agent` service that someone forgot to switch off.
+    did: |
+      ```console
+      # du -sh /var/log/inventory/agent-debug.log
+      9.1G	/var/log/inventory/agent-debug.log
+      # rm -f /var/log/inventory/agent-debug.log
+      ```
+    observed: |
+      Nothing changes, and du and df now disagree by about the size of the deleted file:
+
+      ```console
+      # df -h /
+      Filesystem             Size  Used Avail Use% Mounted on
+      /dev/mapper/rhel-root   17G   17G   20K 100% /
+      # du -xsh /
+      7.9G	/
+      ```
+    why: |
+      `rm` does not delete data; it removes a **name** (a directory entry) and decrements the [[inode|inode's]]
+      [[link-count|link count]]. The kernel frees the blocks only when the link count is 0 **and** no process holds
+      the file open. inventory-agent opened the log at start and still writes to it, through a file descriptor that
+      no longer has a name. `du` walks names, so it cannot see the file; `df` asks the file system, which still has
+      the blocks allocated.
+
+      Every process lists its open files under `/proc/PID/fd`; a deleted one is marked `(deleted)`:
+
+      ```console
+      # find /proc/[0-9]*/fd -lname '*(deleted)' -printf '%p -> %l\n' 2>/dev/null
+      /proc/1873/fd/3 -> /var/log/inventory/agent-debug.log (deleted)
+      # ps -o pid,user,comm -p 1873
+          PID USER     COMMAND
+         1873 root     inventory-agent
+      ```
+
+      (`lsof +L1` shows the same, if the lsof package is installed.)
+    fix: |
+      Make the process close the file. Restarting the service is the clean way:
+
+      ```console
+      # systemctl restart inventory-agent
+      ```
+
+      If it cannot be restarted right now, empty the file through the descriptor instead:
+      `: > /proc/1873/fd/3`. Next time, empty a log in place (`truncate -s 0 FILE`, or `: > FILE`) instead of
+      removing it, and turn off the debug setting that produced it.
+    verify: |
+      ```console
+      # find /proc/[0-9]*/fd -lname '*(deleted)' 2>/dev/null
+      # df -h /
+      Filesystem             Size  Used Avail Use% Mounted on
+      /dev/mapper/rhel-root   17G  7.9G  9.2G  47% /
+      # systemctl is-active inventory-agent
+      active
+      ```
+
+      The find prints nothing for the log any more, and df agrees with du again. A reboot would also have freed the
+      space, by ending the process, but it hides the cause: if the debug setting is still on, the file grows back.
+      After the next reboot check `df -h /` and `ls -l /var/log/inventory/` again.
+    takeaway: "Space comes back when the last name and the last open handle are gone: rm alone does not close a running program's file."
+    lessons: [processes, files-and-links, partitions-filesystems]
+    labs: [PROC-01]
+    errors: [no-space-left]

@@ -1,8 +1,8 @@
-/** Universal search over lessons, commands, labs, troubleshooting scenarios, objectives and glossary. */
+/** Universal search over lessons, commands, labs, troubleshooting scenarios, objectives, glossary, the error library, case studies, cheat sheets and reference pages. */
 import MiniSearch from 'minisearch';
 import type { Content } from './content/loader.ts';
 
-export interface SearchDoc { id: string; group: 'lessons' | 'commands' | 'labs' | 'troubleshooting' | 'objectives' | 'glossary' | 'exams'; title: string; context: string; text: string; url: string }
+export interface SearchDoc { id: string; group: 'lessons' | 'commands' | 'labs' | 'troubleshooting' | 'objectives' | 'glossary' | 'exams' | 'errors' | 'cases' | 'cheatsheets' | 'reference'; title: string; context: string; text: string; url: string }
 
 const strip = (md: string) => md
   .replace(/```[a-z]*\n?/g, ' ')
@@ -36,6 +36,11 @@ export function buildDocs(c: Content): SearchDoc[] {
   for (const o of c.objectiveIndex.values()) docs.push({ id: `obj:${o.id}`, group: 'objectives', title: `${o.id} — ${o.text}`, context: o.domainTitle, text: o.text, url: `/objectives#${o.id}` });
   for (const t of c.terms.values()) docs.push({ id: `term:${t.id}`, group: 'glossary', title: t.term, context: t.expansion ?? '', text: strip(t.definition), url: `/glossary/${t.id}` });
   for (const e of [...c.exams.values(), ...c.generators.values()]) docs.push({ id: `exam:${e.id}`, group: 'exams', title: e.title, context: e.summary, text: '', url: '/exam' });
+  // Error library first-class: the literal messages are what people paste into the search box.
+  for (const e of c.errors.values()) docs.push({ id: `error:${e.id}`, group: 'errors', title: e.title, context: e.messages.join(' · ') || strip(e.summary).slice(0, 160), text: strip(`${e.messages.join(' ')} ${e.summary} ${e.causes.map((x) => `${x.title} ${x.evidence.map((v) => `${v.run} ${v.look_for}`).join(' ')} ${x.fix}`).join(' ')} ${e.areas.join(' ')}`), url: `/errors/${e.id}` });
+  for (const x of c.cases.values()) docs.push({ id: `case:${x.id}`, group: 'cases', title: x.title, context: x.summary, text: strip(`${x.story} ${x.observed} ${x.why} ${x.fix} ${x.takeaway}`), url: `/why/${x.id}` });
+  for (const p of c.cheatsheets.values()) docs.push({ id: `sheet:${p.meta.id}`, group: 'cheatsheets', title: p.meta.title, context: p.meta.summary, text: strip(p.body).slice(0, 8000), url: `/cheatsheets/${p.meta.id}` });
+  for (const p of c.reference.values()) docs.push({ id: `ref:${p.meta.id}`, group: 'reference', title: p.meta.title, context: p.meta.summary, text: strip(p.body).slice(0, 8000), url: `/reference/${p.meta.id}` });
   return docs;
 }
 

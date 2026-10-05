@@ -1,0 +1,162 @@
+# Error / symptom library: LVM physical volumes, volume groups and logical volumes.
+errors:
+  - id: lvm-insufficient-extents
+    title: 'Insufficient free space / extents when creating or extending a logical volume'
+    areas: [lvm]
+    messages:
+      - "Insufficient free space"
+      - "extents needed, but only"
+      - "has insufficient free space"
+    summary: |
+      A logical volume is built from [[physical-extent|physical extents]] of its volume group. LVM refuses when the VG
+      does not have enough **free** extents for the requested size. Read `vgs` (VFree) and `vgdisplay` (PE Size, Free PE)
+      before choosing `-L` (size) or `-l` (extents). See [LVM](/learn/lvm).
+    causes:
+      - title: 'The volume group really has too little free space'
+        evidence:
+          - run: 'vgs vgdata'
+            look_for: "VFree smaller than what you asked for."
+          - run: 'lsblk -f'
+            look_for: "An unused disk or partition you may add (no file system, no mount point, not a PV)."
+        fix: |
+          Add a physical volume to the VG, then retry:
+          ```bash
+          pvcreate /dev/vdc
+          vgextend vgdata /dev/vdc
+          lvextend -r -L +1G /dev/vgdata/lvdata
+          ```
+        verify: 'vgs shows the larger VSize and lvs shows the new LSize.'
+        lesson: lvm
+        lab: LVM-02
+      - title: 'The size was given absolutely instead of relatively (or the reverse)'
+        evidence:
+          - run: 'lvs vgdata/lvdata; history | grep lvextend | tail -3'
+            look_for: "lvextend -L 2G sets the TOTAL size to 2 GiB; -L +2G adds 2 GiB. Asking for +2G when 2G was meant needs twice the space."
+        fix: |
+          ```bash
+          lvextend -r -L 2G /dev/vgdata/lvdata      # total size 2 GiB
+          lvextend -r -L +500M /dev/vgdata/lvdata   # add 500 MiB
+          lvextend -r -l +100%FREE /dev/vgdata/lvdata   # all remaining free space
+          ```
+        verify: 'lvs shows the size the task asks for.'
+        lesson: lvm
+        lab: LVM-02
+      - title: 'The task counts in extents of a specific size, and the VG uses another'
+        evidence:
+          - run: 'vgdisplay vgdata | grep -E ''PE Size|Free  PE'''
+            look_for: "The PE size (4 MiB by default) and the free extents. 20 extents are 80 MiB with 4 MiB extents but 320 MiB with 16 MiB extents."
+        fix: |
+          If the task specifies the extent size, create the VG with it (`vgcreate -s 16M vgdata /dev/vdb1`); the PE size
+          of an existing VG with LVs is fixed. Then size the LV in extents:
+          ```bash
+          lvcreate -n lvdata -l 20 vgdata
+          ```
+        verify: 'vgdisplay shows PE Size 16.00 MiB and lvdisplay shows Current LE 20.'
+        lesson: lvm
+        lab: LVM-01
+    objectives: [STOR-03, STOR-04, FS-04]
+    related: [lv-extended-df-unchanged, no-space-left, pv-device-excluded]
+    cases: []
+
+  - id: lv-extended-df-unchanged
+    title: 'The logical volume was extended but df still shows the old size'
+    areas: [lvm, storage]
+    messages: []
+    summary: |
+      Growing storage is **two** steps: the LV gets more extents, then the file system on it must be grown to use them.
+      `lvextend -r` (`--resizefs`) does both in one command; without it, `lvs` shows the new size and `df` the old one.
+      XFS grows online by **mount point** (`xfs_growfs`) and can never shrink; ext4 grows with `resize2fs`.
+    causes:
+      - title: 'The file system was not grown'
+        evidence:
+          - run: 'lvs vgapp; df -h /srv/reports'
+            look_for: "LSize (for example 1.00g) larger than the Size in df (about 450M)."
+          - run: 'findmnt -no SOURCE,FSTYPE /srv/reports'
+            look_for: "The LV and its type (xfs or ext4) - which tool to use."
+        fix: |
+          ```bash
+          xfs_growfs /srv/reports                    # XFS, mounted
+          resize2fs /dev/vgapp/lv_reports            # ext4
+          ```
+          Next time: `lvextend -r -L +500M /dev/vgapp/lv_reports`.
+        verify: 'df -h /srv/reports shows (close to) the LV size from lvs.'
+        lesson: lvm
+        lab: LVM-04
+      - title: 'A different LV was extended than the one mounted on the path'
+        evidence:
+          - run: 'findmnt -no SOURCE /srv/reports; lvs -o lv_name,vg_name,lv_size'
+            look_for: "The mounted device (for example /dev/mapper/vgapp-lv_reports) versus the LV you extended."
+        fix: |
+          Extend the LV that is actually mounted there (with `-r`). Shrinking the wrong LV back is only possible for ext4
+          (unmounted, `lvreduce -r`) - never for XFS.
+        verify: 'df -h shows the larger size for the intended mount point.'
+        lesson: lvm
+        lab: LVM-02
+    never: |
+      Do not `lvreduce` an XFS volume to "undo" a mistake - XFS cannot shrink and the data is lost. Do not re-run `mkfs`
+      on the extended LV to make df show the new size: that creates an empty file system.
+    objectives: [FS-04, STOR-04]
+    related: [no-space-left, lvm-insufficient-extents, mount-source-not-found]
+    cases: [lvextend-without-filesystem]
+
+  - id: pv-device-excluded
+    title: 'pvcreate or vgextend refuses a device (partitioned, excluded by a filter, signature found)'
+    areas: [lvm, storage]
+    messages:
+      - "device is partitioned"
+      - "excluded by a filter"
+      - "signature detected on"
+      - "Wipe it? [y/n]"
+    summary: |
+      LVM refuses devices that look as if they are in use: a disk with a partition table, a device with an existing file
+      system or swap signature, or one that its configuration does not allow. On RHEL 9 and 10 LVM also keeps a **devices
+      file** (`/etc/lvm/devices/system.devices`) listing the devices it may use; `pvcreate` adds new devices
+      automatically, but disks with existing LVM metadata from elsewhere are not visible until imported.
+    causes:
+      - title: 'The disk has a partition table - use the partition, or the disk is not empty'
+        evidence:
+          - run: 'lsblk -f /dev/vdb; parted /dev/vdb print'
+            look_for: "Partitions (vdb1, vdb2...) on the disk you passed to pvcreate."
+        fix: |
+          Use the partition meant for LVM:
+          ```bash
+          pvcreate /dev/vdb2
+          ```
+          Only if the **whole disk** is free and the task says to use it, remove the empty partition table:
+          `wipefs -a /dev/vdb` (destroys every partition on it).
+        verify: 'pvs lists the device.'
+        lesson: lvm
+        lab: LVM-01
+      - title: 'The device carries an old file system or swap signature'
+        evidence:
+          - run: 'blkid /dev/vdb2; wipefs /dev/vdb2'
+            look_for: "A TYPE (xfs, ext4, swap) - pvcreate asks whether to wipe it."
+        fix: |
+          Confirm the data is not needed (is it mounted? in fstab? another task's file system?). Then answer `y`, or:
+          ```bash
+          wipefs -a /dev/vdb2
+          pvcreate /dev/vdb2
+          ```
+        verify: 'blkid /dev/vdb2 shows TYPE="LVM2_member".'
+        lesson: lvm
+        lab: LVM-01
+      - title: 'The devices file or an lvm.conf filter does not include the device'
+        evidence:
+          - run: 'lvmdevices'
+            look_for: "The device missing from the list of devices LVM may use."
+          - run: 'grep -E ''^\s*(filter|global_filter|use_devicesfile)'' /etc/lvm/lvm.conf'
+            look_for: "A filter that rejects the device, or the devices-file setting."
+        fix: |
+          ```bash
+          lvmdevices --adddev /dev/vdc        # one device
+          vgimportdevices -a                  # all devices of visible VGs
+          ```
+        verify: 'pvs and vgs show the device and its VG.'
+        lesson: lvm
+        lab: LVM-01
+    never: |
+      Do not use `pvcreate -ff` or `wipefs -a` to push past the message without knowing what is on the device - the
+      refusal is LVM protecting data.
+    objectives: [STOR-02, STOR-03]
+    related: [device-busy-exclusive, lvm-insufficient-extents]
+    cases: []

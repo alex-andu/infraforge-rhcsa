@@ -8,6 +8,7 @@ import { load as loadYaml } from 'js-yaml';
 import type { z } from 'zod';
 import * as S from '../../shared/schema.ts';
 import { conflicts, examFromTasks, labFromTask, missingNeeds } from './compose.ts';
+import { completeness } from './completeness.ts';
 
 export const CONTENT_DIR = path.resolve(import.meta.dirname, '..', '..', 'content');
 
@@ -17,6 +18,7 @@ const accepts = (answers: string[], text: string) => answers.some((a) => { try {
 
 export interface Issue { level: 'error' | 'warn'; file: string; message: string }
 export interface Lesson { meta: S.TLessonMeta; body: string; words: number; file: string }
+export interface MdPage<M> { meta: M; body: string; file: string }
 
 export interface Content {
   objectives: S.TObjectives;
@@ -37,6 +39,10 @@ export interface Content {
   examTasks: Map<string, S.TExamTask>;
   /** Mock exams drawn at random from the catalog for every attempt (compose.random). */
   generators: Map<string, S.TComposedExam>;
+  cheatsheets: Map<string, MdPage<S.TCheatSheetMeta>>;
+  reference: Map<string, MdPage<S.TReferenceMeta>>;
+  errors: Map<string, S.TErrorEntry>;
+  cases: Map<string, S.TCaseStudy>;
   issues: Issue[];
 }
 
@@ -299,11 +305,86 @@ export function loadContent(dir = CONTENT_DIR): Content {
     checkEnv(f, ex);
     for (const t of ex.tasks) { need(f, 'objective', t.objectives, isObj); if (t.hints.length || t.steps.length) err(f, `task ${t.id}: mock exams have no hints or steps`); }
   }
+  // Reference layer: cheat sheets, reference pages, error library, case studies.
+  const mdLinks = (f: string, text: string) => {
+    for (const m of text.matchAll(/\[\[([a-z0-9-]+)(?:\|[^\]]+)?\]\]/g)) if (!terms.has(m[1])) err(f, `glossary link [[${m[1]}]] has no term`);
+    for (const m of text.matchAll(/\[\[cmd:([a-z0-9-]+)(?:\|[^\]]+)?\]\]/g)) if (!commands.has(m[1])) err(f, `command link [[cmd:${m[1]}]] has no command`);
+    for (const m of text.matchAll(/^::lab\[([^\]]+)\]/gm)) if (!labs.has(m[1])) err(f, `::lab[${m[1]}] not found`);
+  };
+  const mdPages = <M extends { id: string }>(sub: string, schema: z.ZodType<M>) => {
+    const out = new Map<string, MdPage<M>>();
+    for (const f of walk(path.join(dir, sub), '.md')) {
+      const m = fs.readFileSync(f, 'utf8').match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+      if (!m) { err(f, 'missing YAML frontmatter'); continue; }
+      let fm: unknown;
+      try { fm = loadYaml(m[1]); } catch (e) { err(f, `frontmatter: ${(e as Error).message}`); continue; }
+      const meta = parse(schema, fm, f);
+      if (!meta) continue;
+      if (out.has(meta.id)) err(f, `duplicate ${sub} page ${meta.id}`);
+      if (path.basename(f, '.md') !== meta.id) err(f, `file name must be ${meta.id}.md`);
+      mdLinks(f, m[2]);
+      out.set(meta.id, { meta, body: m[2], file: rel(f) });
+    }
+    return out;
+  };
+  const cheatsheets = mdPages('cheatsheets', S.CheatSheetMeta);
+  for (const c of cheatsheets.values()) {
+    const f = path.join(dir, c.file);
+    need(f, 'module', c.meta.modules, (x) => curriculum.modules.some((m) => m.id === x));
+    need(f, 'objective', c.meta.objectives, isObj);
+    need(f, 'command', c.meta.commands, (x) => commands.has(x));
+  }
+  const reference = mdPages('reference', S.ReferenceMeta);
+  const listFiles = <T extends { id: string }>(sub: string, schema: z.ZodType<{ [k: string]: T[] }>, key: string) => {
+    const out = new Map<string, T & { file: string }>();
+    for (const f of walk(path.join(dir, sub), '.yaml')) {
+      const data = parse(schema, readYaml(f), f);
+      if (!data) continue;
+      for (const x of data[key]) {
+        if (out.has(x.id)) err(f, `duplicate ${key} entry ${x.id}`);
+        out.set(x.id, { ...x, file: rel(f) });
+      }
+    }
+    return out;
+  };
+  const errorsWithFile = listFiles<S.TErrorEntry>('errors', S.ErrorFile as never, 'errors');
+  const casesWithFile = listFiles<S.TCaseStudy>('cases', S.CaseFile as never, 'cases');
+  for (const e of errorsWithFile.values()) {
+    const f = path.join(dir, e.file);
+    need(f, `objective (${e.id})`, e.objectives, isObj);
+    need(f, `error (related of ${e.id})`, e.related, (x) => errorsWithFile.has(x));
+    need(f, `case (of ${e.id})`, e.cases, (x) => casesWithFile.has(x));
+    for (const c of e.causes) {
+      if (c.lesson && !lessons.has(c.lesson)) err(f, `${e.id}: unknown lesson ${c.lesson}`);
+      if (c.lab && !labs.has(c.lab)) err(f, `${e.id}: unknown lab ${c.lab}`);
+      mdLinks(f, c.fix);
+    }
+    mdLinks(f, e.summary + (e.never ?? ''));
+  }
+  for (const c of casesWithFile.values()) {
+    const f = path.join(dir, c.file);
+    need(f, `objective (${c.id})`, c.objectives, isObj);
+    need(f, `skill (${c.id})`, c.skills, isSkill);
+    need(f, `lesson (${c.id})`, c.lessons, (x) => lessons.has(x));
+    need(f, `lab (${c.id})`, c.labs, (x) => labs.has(x));
+    need(f, `error (${c.id})`, c.errors, (x) => errorsWithFile.has(x));
+    mdLinks(f, [c.story, c.did, c.observed, c.why, c.fix, c.verify].join('\n'));
+  }
+  const strip = <T>(m: Map<string, T & { file: string }>) => new Map([...m].map(([k, { file: _f, ...v }]) => [k, v as unknown as T]));
+  const errors = strip<S.TErrorEntry>(errorsWithFile);
+  const cases = strip<S.TCaseStudy>(casesWithFile);
+
   // Objective coverage report (warnings only: the platform grows into full coverage).
   for (const o of objectiveIndex.values()) {
     const lesson = [...lessons.values()].some((l) => l.meta.objectives.includes(o.id)) || curriculum.modules.some((m) => m.lessons.some((l) => typeof l !== 'string' && l.objectives.includes(o.id)));
     if (!lesson) warn(path.join(dir, 'objectives.yaml'), `objective ${o.id} is not mapped to any lesson (written or planned)`);
   }
 
-  return { objectives, objectiveIndex, skills, skillIndex, curriculum, lessons, quizzes, questions, commands, terms, templates, components, labs, exams, examTasks, generators, issues };
+  const content: Content = { objectives, objectiveIndex, skills, skillIndex, curriculum, lessons, quizzes, questions, commands, terms, templates, components, labs, exams, examTasks, generators, cheatsheets, reference, errors, cases, issues };
+  // The COMPLETE rule per Learn chapter (warnings only: it is a target, reported in the UI as well).
+  for (const m of completeness(content)) {
+    const missing = m.items.filter((i) => !i.ok);
+    if (missing.length) warn(path.join(dir, 'curriculum.yaml'), `chapter ${m.id} is not COMPLETE: ${missing.map((i) => `${i.key} (${i.detail})`).join('; ')}`);
+  }
+  return content;
 }

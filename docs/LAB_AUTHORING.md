@@ -18,6 +18,10 @@ content/
   labs/*.yaml            labs
   exam-tasks/*.yaml      exam-style task catalog (short tasks, no hints)
   exams/*.yaml           mock exams: hand-written, a fixed list of catalog tasks, or a random draw
+  cheatsheets/*.md       one cheat sheet per area (front matter lists the Learn chapters it covers)
+  errors/*.yaml          error / symptom library: messages, causes with evidence, fix, verify
+  cases/*.yaml           "Why did this fail?" case studies
+  reference/*.md         quick-reference pages (ports, paths, config files, logs, commands, the lab itself)
 ```
 
 ## Labs
@@ -160,6 +164,31 @@ Because tasks are combined, each one must stand alone:
 Every exam has a `difficulty` (beginner, intermediate, realistic, difficult, generated) that orders the simulator
 page. Exams are always graded after a reboot and cannot be reset. Keep tasks independent so that one failure does
 not cascade.
+
+## Reference layer
+
+- **Cheat sheets** (`content/cheatsheets/<id>.md`, `CheatSheetMeta`): `modules` names the Learn chapters the sheet
+  covers; that is what satisfies the chapter's *Cheat Sheet* criterion. Sections: Do it, Verify, Make it persistent,
+  Traps, Where to look. They print cleanly (the page has a print button).
+- **Error library** (`content/errors/<area>.yaml`, `ErrorEntry`): the literal `messages` are indexed by the global
+  search; `causes` are ordered most frequent first, each with `evidence` probes (`run` + `look_for`, plain text),
+  a Markdown `fix`, a `verify` command and the `lesson`/`lab` that practises it. `never` names the tempting wrong fix.
+- **Case studies** (`content/cases/<area>.yaml`, `CaseStudy`): story, what was done, what was observed, why, fix,
+  verify and a one-line takeaway. `errors` and the error entries' `cases` link the two libraries.
+- **Reference pages** (`content/reference/<id>.md`, `ReferenceMeta`): lookup tables grouped as system, commands or
+  platform.
+
+All of them use the same Markdown extensions as lessons; `server/content/reference.test.ts` checks that every
+diagram block renders.
+
+## The COMPLETE rule
+
+A Learn chapter (curriculum module) is COMPLETE when it has: Theory (no planned lessons), Commands, Visuals (a
+diagram block in every lesson's Visualize section), Verify, Common Failures (Common Mistakes and a diagnose block in
+Why Did This Fail?), a guided, an independent and a troubleshooting lab (from the module's track or its lessons'
+labs), a Quiz (at least 5 questions per lesson), a Cheat Sheet and an EX200 mapping. "Beyond RHCSA" lessons do not
+count. `server/content/completeness.ts` computes it; the Learn page shows it per chapter, `content:check` warns and
+the test suite fails when a chapter is not COMPLETE.
 
 ## Lessons
 

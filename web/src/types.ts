@@ -16,7 +16,9 @@ export interface LessonRef {
   id: string; title: string; planned: boolean; minutes?: number; level?: Level; summary?: string; objectives: string[]; skills: string[];
   labs?: string[]; beyond?: boolean; words?: number; questions?: number;
 }
-export interface Module { id: string; number: number; title: string; summary: string; lessons: LessonRef[]; track: string[] }
+export type CompletenessKey = 'theory' | 'commands' | 'visuals' | 'verify' | 'failures' | 'guided' | 'independent' | 'troubleshooting' | 'quiz' | 'cheatsheet' | 'ex200';
+export interface ModuleCompleteness { id: string; complete: boolean; items: { key: CompletenessKey; ok: boolean; detail: string }[] }
+export interface Module { id: string; number: number; title: string; summary: string; lessons: LessonRef[]; track: string[]; completeness?: ModuleCompleteness; cheatsheets?: { id: string; title: string }[] }
 export interface LabSummary {
   id: string; title: string; mode: LabMode; level: Level; minutes: number; summary: string; objectives: string[]; skills: string[]; commands: string[];
   nodes: number; reboot: boolean; requires: ('console' | 'repo' | 'internet')[]; tags: string[]; symptom?: string;
@@ -105,3 +107,16 @@ export interface Progress {
 
 export type SearchResults = Record<string, { title: string; context: string; url: string; snippet: string }[]>;
 export type { TDiagnosis as TDiagnosisView } from '../../shared/schema.ts';
+
+// ---------------- reference layer
+export type Area = 'tools' | 'users' | 'permissions' | 'processes' | 'systemd' | 'boot' | 'logs' | 'packages' | 'networking' | 'ssh' | 'firewall' | 'selinux' | 'storage' | 'lvm' | 'nfs' | 'shell';
+export interface CheatSheetMeta { id: string; title: string; summary: string; order: number; modules: string[]; objectives: string[]; commands: string[] }
+export interface ReferenceMeta { id: string; title: string; summary: string; order: number; group: 'system' | 'commands' | 'platform' }
+export interface MdPage<M> { meta: M; body: string }
+export interface ErrorEntry {
+  id: string; title: string; areas: Area[]; messages: string[]; summary: string;
+  causes: { title: string; evidence: { run: string; look_for: string }[]; fix: string; verify?: string; lesson?: string; lab?: string }[];
+  never?: string; objectives: string[]; related: string[]; cases: string[];
+}
+export interface CaseSummary { id: string; title: string; summary: string; areas: Area[]; takeaway: string; objectives: string[] }
+export interface CaseStudy extends CaseSummary { skills: string[]; story: string; did: string; observed: string; why: string; fix: string; verify: string; lessons: string[]; labs: string[]; errors: string[] }

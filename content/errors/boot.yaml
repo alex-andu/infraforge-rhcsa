@@ -1,0 +1,265 @@
+# Error / symptom library: boot failures, targets, boot loader and root password recovery.
+errors:
+  - id: emergency-mode
+    title: 'The server boots into emergency mode'
+    areas: [boot, storage]
+    messages:
+      - "You are in emergency mode."
+      - "Give root password for maintenance"
+      - "(or press Control-D to continue):"
+      - "Dependency failed for Local File Systems"
+      - "Timed out waiting for device"
+      - "Failed to mount"
+      - "Cannot open access to console, the root account is locked."
+    summary: |
+      systemd could not reach `local-fs.target` - almost always because a line in `/etc/fstab` cannot be mounted - and
+      stopped in the [[emergency-target]]. You need the root password at the prompt (with a locked root account you
+      must boot with `rd.break` instead, see [boot troubleshooting](/learn/boot-troubleshooting)). The root file system
+      may still be read-only, so the first command is usually `mount -o remount,rw /`. Then find the failing mount from
+      the journal, compare `/etc/fstab` with what the disks really contain, fix it, and **prove** it with `mount -a`
+      before rebooting.
+
+      ```bash
+      journalctl -xb -p err          # which mount failed, and why
+      findmnt --verify --verbose     # checks every fstab line against the real devices
+      lsblk -f; blkid                # what really exists: devices, types, UUIDs, labels
+      ```
+    causes:
+      - title: 'A typo in /etc/fstab (file system type, option, field count)'
+        evidence:
+          - run: 'findmnt --verify --verbose'
+            look_for: "[E] lines naming the entry: an unknown or wrong file system type, an unrecognised option, a malformed line."
+          - run: 'journalctl -xb -p err'
+            look_for: "Failed to mount ... and the mount error, for example wrong fs type, bad option, bad superblock."
+        fix: |
+          ```bash
+          mount -o remount,rw /
+          vim /etc/fstab                 # e.g. UUID=...  /srv/records  xfs  defaults  0 0
+          systemctl daemon-reload
+          mount -a                       # must finish silently
+          findmnt --verify               # no errors
+          systemctl default              # continue the boot (or reboot to prove it)
+          ```
+        verify: 'findmnt --verify reports 0 errors, mount -a is silent, and the next reboot reaches the default target.'
+        lesson: boot-troubleshooting
+        lab: TRB-01
+      - title: 'The disk or partition named in fstab does not exist (removed, renamed, wrong device)'
+        evidence:
+          - run: 'journalctl -xb | grep -i ''timed out waiting for device'''
+            look_for: "The device unit that never appeared (systemd waits about 90 seconds, then gives up)."
+          - run: 'lsblk -f'
+            look_for: "Whether the disk/partition exists at all, and under which name (vdb vs vdc, vdb1 vs vdb2)."
+          - run: 'lvs'
+            look_for: "For /dev/mapper or /dev/VG/LV entries: an LV that was renamed or removed."
+        fix: |
+          Point the entry at the device that holds the file system - preferably by UUID or label, which survive name
+          changes - or remove the line if the file system is gone for good:
+          ```bash
+          blkid /dev/vdb1                # copy the UUID
+          vim /etc/fstab
+          systemctl daemon-reload && mount -a
+          ```
+        verify: 'findmnt /srv/records shows the file system and findmnt --verify is clean.'
+        lesson: persistent-mounts-swap
+        lab: LVM-04
+      - title: 'The UUID in fstab is wrong or old (file system re-created, typo, PARTUUID used)'
+        evidence:
+          - run: 'grep -v ''^#'' /etc/fstab; blkid'
+            look_for: "A UUID= value that blkid does not show. After mkfs a file system gets a NEW UUID; PARTUUID is a different value from UUID."
+        fix: |
+          Copy the UUID instead of typing it:
+          ```bash
+          blkid -s UUID -o value /dev/vdb1
+          vim /etc/fstab
+          systemctl daemon-reload && mount -a
+          ```
+        verify: 'findmnt --verify --verbose shows the entry without [E] and the mount works.'
+        lesson: persistent-mounts-swap
+        lab: TRB-01
+      - title: 'The file system is damaged and needs repair'
+        evidence:
+          - run: 'journalctl -b -k | grep -iE ''xfs|ext4|corrupt|structure needs cleaning'''
+            look_for: "Corruption messages, or mount failing with Structure needs cleaning."
+        fix: |
+          Repair it while it is **not** mounted:
+          ```bash
+          xfs_repair /dev/vdb1           # XFS
+          fsck -y /dev/vdb1              # ext4 (e2fsck)
+          mount -a
+          ```
+          If `xfs_repair` refuses because of a dirty log, mounting once replays it; `-L` (zero the log) loses the latest
+          changes and is a last resort.
+        verify: 'The file system mounts and its data is readable.'
+        lesson: boot-troubleshooting
+        lab: TRB-01
+      - title: 'The mount point is missing or sits inside a file system that failed'
+        evidence:
+          - run: 'ls -ld /srv/records'
+            look_for: "No such file or directory. mount -a fails with 'mount point does not exist'."
+          - run: 'grep -v ''^#'' /etc/fstab'
+            look_for: "A nested mount (for example /data/archive) whose parent (/data) failed to mount, or a mount point on a read-only file system."
+        fix: |
+          ```bash
+          mkdir -p /srv/records
+          mount -a
+          ```
+          At boot systemd usually creates a missing mount point by itself, so a missing directory alone is rarely the
+          whole story - check the parent mount and the rest of the line too.
+        verify: 'mount -a is silent and findmnt /srv/records shows the file system.'
+        lesson: persistent-mounts-swap
+        lab: TRB-01
+    never: |
+      Adding `nofail` to the broken line, or commenting it out, makes the boot continue - and the file system is then
+      silently **not mounted**, which is what the task is graded on. `nofail` is for devices that may legitimately be
+      absent (removable disks), as a mitigation, never as the fix for a wrong UUID or type. Rebooting "to see if it works"
+      without `mount -a` and `findmnt --verify` first is how a server ends up in emergency mode in the first place.
+    objectives: [STOR-05, RUN-02, FS-01]
+    related: [mount-wrong-fs-type, mount-source-not-found, mount-point-does-not-exist, swap-not-active-after-reboot, password-rejected-after-reset]
+    cases: [fstab-partuuid-emergency-mode]
+
+  - id: wrong-boot-target
+    title: 'The system boots into the wrong target (graphical, text or rescue)'
+    areas: [boot, systemd]
+    messages: []
+    summary: |
+      The target reached at boot is the **default target** (`systemctl get-default`, a symlink
+      `/etc/systemd/system/default.target`), unless the kernel command line overrides it with `systemd.unit=`.
+      `systemctl isolate` switches the running system only and does not survive a reboot.
+    causes:
+      - title: 'The default target is not the required one'
+        evidence:
+          - run: 'systemctl get-default'
+            look_for: "graphical.target where multi-user.target is required (or the reverse)."
+        fix: |
+          ```bash
+          systemctl set-default multi-user.target
+          ```
+        verify: 'systemctl get-default prints multi-user.target; after a reboot systemctl list-units --type target shows it active.'
+        lesson: systemd-services
+        lab: SYS-01
+      - title: 'The target was changed with isolate only (runtime)'
+        evidence:
+          - run: 'systemctl get-default; systemctl list-units --type=target --state=active'
+            look_for: "The active targets differ from the default: the change was made with isolate and will not survive a reboot."
+        fix: |
+          Make it the default with `systemctl set-default TARGET` (isolate is for switching now).
+        verify: 'systemctl get-default shows the target the task requires.'
+        lesson: systemd-services
+        lab: TRB-04
+      - title: 'The kernel command line forces a target (systemd.unit=)'
+        evidence:
+          - run: 'cat /proc/cmdline; grubby --info=DEFAULT | grep args'
+            look_for: "systemd.unit=rescue.target, emergency or a numeric runlevel such as 1 or 3 stored persistently in the boot entry."
+        fix: |
+          ```bash
+          grubby --update-kernel=ALL --remove-args="systemd.unit=rescue.target"
+          ```
+        verify: 'grubby --info=DEFAULT shows no systemd.unit= argument and the next boot reaches the default target.'
+        lesson: bootloader
+        lab: BOOT-02
+    objectives: [DEPLOY-03, RUN-02]
+    related: [kernel-argument-not-applied, emergency-mode]
+    cases: [default-target-isolate]
+
+  - id: kernel-argument-not-applied
+    title: 'A kernel argument or boot loader change is not used at the next boot'
+    areas: [boot]
+    messages: []
+    summary: |
+      RHEL 10 boots Boot Loader Specification entries in `/boot/loader/entries/`; the kernel arguments live in those
+      entries. `grubby` edits them directly. Editing `/etc/default/grub` changes nothing until the configuration is
+      regenerated, and anything typed at the GRUB menu applies to that one boot only. Compare `/proc/cmdline` (what
+      runs now) with `grubby --info=DEFAULT` (what boots next). See [the boot loader](/learn/bootloader).
+    causes:
+      - title: '/etc/default/grub was edited but the configuration was not regenerated'
+        evidence:
+          - run: 'grep GRUB_CMDLINE_LINUX /etc/default/grub; grubby --info=DEFAULT | grep args'
+            look_for: "The new argument in /etc/default/grub but not in the default entry's args."
+        fix: |
+          Prefer grubby for arguments; if you edited the file, regenerate including the BLS entries:
+          ```bash
+          grubby --update-kernel=ALL --args="console=ttyS0,115200"
+          # or, after editing GRUB_CMDLINE_LINUX:
+          grub2-mkconfig -o /boot/grub2/grub.cfg --update-bls-cmdline
+          ```
+        verify: 'grubby --info=ALL shows the argument for every kernel; after a reboot it appears in /proc/cmdline.'
+        lesson: bootloader
+        lab: BOOT-02
+      - title: 'Only one kernel was changed, and another kernel boots by default'
+        evidence:
+          - run: 'grubby --default-kernel; grubby --info=ALL | grep -E ''^(kernel|args)'''
+            look_for: "The argument on one entry only, and a default kernel that is not that entry."
+        fix: |
+          ```bash
+          grubby --update-kernel=ALL --args="audit=1"
+          ```
+        verify: 'grubby --info=DEFAULT shows the argument.'
+        lesson: bootloader
+        lab: BOOT-02
+      - title: 'The change was made at the GRUB menu (one boot only) or not rebooted yet'
+        evidence:
+          - run: 'cat /proc/cmdline; grubby --info=DEFAULT | grep args'
+            look_for: "The argument in /proc/cmdline but not in grubby (menu edit, lost at next boot), or in grubby but not yet in /proc/cmdline (needs a reboot)."
+        fix: |
+          Make it persistent with `grubby --update-kernel=ALL --args=...`, then reboot when the task requires it to be active.
+        verify: 'After a reboot, /proc/cmdline and grubby --info=DEFAULT agree.'
+        lesson: bootloader
+        lab: BOOT-02
+    objectives: [DEPLOY-06]
+    related: [wrong-boot-target]
+    cases: []
+
+  - id: password-rejected-after-reset
+    title: 'The root password reset with rd.break did not work'
+    areas: [boot, selinux, users]
+    messages:
+      - "passwd: Authentication token manipulation error"
+      - "Login incorrect"
+    summary: |
+      Resetting the root password from the initramfs has three traps: the real root file system is mounted
+      **read-only** at `/sysroot`, the password must be changed **inside** `chroot /sysroot`, and the new `/etc/shadow`
+      has no SELinux label, so the system must be **relabelled** on the next boot. See
+      [boot troubleshooting](/learn/boot-troubleshooting).
+    causes:
+      - title: 'No relabel was requested, so /etc/shadow has the wrong SELinux label'
+        evidence:
+          - run: 'ls -Z /etc/shadow     # after getting in another way'
+            look_for: "A type other than shadow_t: login programs are denied reading it, so every password fails."
+        fix: |
+          Boot with `rd.break` again and finish the procedure:
+          ```bash
+          mount -o remount,rw /sysroot
+          chroot /sysroot
+          passwd root
+          touch /.autorelabel
+          exit
+          exit
+          ```
+          The relabel runs on the next boot (it takes a while and reboots once by itself).
+        verify: 'After the relabel, root can log in on the console and ls -Z /etc/shadow shows shadow_t.'
+        lesson: boot-troubleshooting
+        lab: TRB-04
+      - title: 'The password was changed in the initramfs, not in the installed system (no chroot)'
+        evidence:
+          - run: "ls -l --time-style=+%F_%T /etc/shadow   # once you are back in the installed system"
+            look_for: "A modification time older than your reset: passwd ran before chroot /sysroot and changed only the throw-away initramfs copy."
+        fix: |
+          Repeat with `chroot /sysroot` before `passwd`, and `touch /.autorelabel` inside the chroot.
+        verify: 'The new password works after the reboot.'
+        lesson: boot-troubleshooting
+        lab: TRB-04
+      - title: '/sysroot was still read-only, so passwd could not write'
+        evidence:
+          - run: "findmnt /sysroot   # in the rd.break shell"
+            look_for: "ro in the options - then passwd fails with Authentication token manipulation error."
+        fix: |
+          `mount -o remount,rw /sysroot` before `chroot /sysroot`, then run `passwd root` again.
+        verify: 'passwd reports all authentication tokens updated successfully.'
+        lesson: boot-troubleshooting
+        lab: TRB-04
+    never: |
+      Do not finish with `setenforce 0` or `SELINUX=permissive` to get past the label problem - `touch /.autorelabel`
+      (or `restorecon /etc/shadow` from inside the booted system) is the fix.
+    objectives: [RUN-03, SEC-06]
+    related: [emergency-mode, selinux-change-lost]
+    cases: [rd-break-without-autorelabel]

@@ -1,0 +1,233 @@
+# Error / symptom library: running scripts and commands, login shells.
+errors:
+  - id: script-bad-interpreter
+    title: 'A script that exists cannot be executed (bad interpreter, required file not found, $''\r'')'
+    areas: [shell]
+    messages:
+      - "cannot execute: required file not found"
+      - "/bin/bash^M: bad interpreter: No such file or directory"
+      - "$'\\r': command not found"
+      - "syntax error near unexpected token `$'\\r''"
+      - "syntax error: unexpected end of file"
+    summary: |
+      The kernel reads the first line of an executable script (`#!/bin/bash`) and starts that interpreter. If the line
+      names a program that does not exist - most often because the file has **Windows line endings** and the line really
+      says `/bin/bash\r` - the start fails before a single line of your script runs. Bash 5.2 (RHEL 10) reports it as
+      `cannot execute: required file not found`; older versions printed `bad interpreter` with a visible `^M`. When the
+      same file is run as `bash script.sh`, the `\r` shows up instead as `$'\r': command not found` on every line.
+    causes:
+      - title: 'The file has CRLF (Windows) line endings'
+        evidence:
+          - run: 'file /usr/local/bin/report-count'
+            look_for: "'with CRLF line terminators' at the end of the description."
+          - run: 'head -3 /usr/local/bin/report-count | cat -A'
+            look_for: "^M$ at the end of every line (a plain $ means Unix line endings)."
+        fix: |
+          Remove the carriage returns in place (no extra package needed):
+          ```bash
+          sed -i 's/\r$//' /usr/local/bin/report-count
+          ```
+          Then re-run it. Files copied from Windows editors, mail attachments or web forms are the usual source.
+        verify: "file /usr/local/bin/report-count no longer mentions CRLF, and the script runs."
+        lesson: scripting-basics
+        lab: SCRIPT-04
+      - title: 'The interpreter in the shebang line does not exist'
+        evidence:
+          - run: 'head -1 /usr/local/bin/report-count'
+            look_for: "A path such as #!/bin/bsh, #!/usr/local/bin/bash or #!/usr/bin/python (RHEL 10 provides python3, and only if it is installed)."
+          - run: 'ls -l /usr/bin/bash /usr/bin/python3'
+            look_for: "Whether the named program exists at exactly that path."
+        fix: |
+          Correct the first line to an interpreter that exists, for example:
+          ```bash
+          sed -i '1s|.*|#!/bin/bash|' /usr/local/bin/report-count
+          ```
+        verify: "head -1 shows a valid interpreter path and the script runs when started as ./script or by full path."
+        lesson: scripting-basics
+        lab: SCRIPT-04
+      - title: 'An unterminated quote, if or loop (bash reports the end of the file)'
+        evidence:
+          - run: 'bash -n /usr/local/bin/report-count'
+            look_for: "'syntax error: unexpected end of file' or the line of an unmatched quote, if/fi, do/done or case/esac."
+        fix: |
+          Close the construct the message points at (`fi`, `done`, `esac`, a missing quote). `bash -n` checks the syntax
+          without running anything; `bash -x` traces a run line by line.
+        verify: "bash -n /usr/local/bin/report-count prints nothing and exits 0."
+        lesson: scripting-basics
+        lab: SCRIPT-01
+    never: |
+      Do not "fix" it by always calling `bash script.sh` from the task's cron job or unit: with CRLF endings the script
+      still breaks inside (every command gets a trailing `\r`), and the task asked for an executable script.
+    objectives: [SCRIPT-01, TOOLS-07]
+    related: [script-permission-denied, script-command-not-found]
+    cases: [script-runs-only-for-author]
+
+  - id: script-command-not-found
+    title: '"command not found" for a script or a program that exists'
+    areas: [shell, tools]
+    messages:
+      - "bash: report.sh: command not found"
+      - "bash: ls: command not found"
+      - "sudo: report.sh: command not found"
+    summary: |
+      The shell looks for a command name (one without a `/`) only in the directories listed in `PATH`, in order. The
+      current directory is **not** in `PATH` on RHEL, so a script next to you must be started as `./report.sh`. If even
+      basic commands like `ls` are "not found", `PATH` itself was overwritten - usually by a line in a startup file.
+    causes:
+      - title: 'The script is in the current directory (or another directory that is not in PATH)'
+        evidence:
+          - run: 'echo $PATH'
+            look_for: "The directories searched. '.' is not among them; /usr/local/bin and ~/bin usually are (check, they come from the startup files)."
+          - run: 'type -a report.sh'
+            look_for: "'not found' - the shell cannot see it under that name."
+        fix: |
+          Run it with a path, or install it into a directory that is in `PATH`:
+          ```bash
+          ./report.sh                                   # from its directory
+          install -m 755 report.sh /usr/local/bin/report.sh   # for all users
+          ```
+        verify: "type -a report.sh shows /usr/local/bin/report.sh (or ./report.sh runs)."
+        lesson: scripting-basics
+        lab: SCRIPT-02
+      - title: 'PATH was replaced instead of extended in a startup file'
+        evidence:
+          - run: 'su - devon -c ''echo $PATH'''
+            look_for: "A PATH without /usr/bin, for example /home/devon/bin:/opt/devtools/bin."
+          - run: 'grep -n PATH /home/devon/.bash_profile /home/devon/.bashrc'
+            look_for: "export PATH=/some/dir with no $PATH in the value - the old list is thrown away."
+        fix: |
+          Keep the existing value and append (or prepend) to it:
+          ```bash
+          # in /home/devon/.bash_profile
+          export PATH="$PATH:$HOME/bin:/opt/devtools/bin"
+          ```
+          In the broken session itself, commands still work by full path (`/usr/bin/vim`).
+        verify: "A new login (su - devon -c 'type ls') finds /usr/bin/ls."
+        lesson: shell-basics
+        lab: FUND-02
+      - title: 'The program is not installed (or has another name)'
+        evidence:
+          - run: 'dnf provides ''*/bin/semanage'''
+            look_for: "The package that ships the command (for example policycoreutils-python-utils)."
+          - run: 'rpm -q policycoreutils-python-utils'
+            look_for: "'package ... is not installed'."
+        fix: |
+          ```bash
+          dnf install policycoreutils-python-utils
+          ```
+        verify: "type -a semanage shows /usr/sbin/semanage."
+        lesson: dnf-repositories
+        lab: SW-01
+      - title: 'sudo uses its own PATH (secure_path)'
+        evidence:
+          - run: 'sudo grep -r secure_path /etc/sudoers /etc/sudoers.d/'
+            look_for: "The directories sudo searches. If the script's directory (for example /usr/local/bin) is missing, 'sudo report.sh' fails although 'report.sh' works."
+        fix: |
+          Call it with its full path (`sudo /usr/local/bin/report.sh`), or install it into a directory listed in
+          `secure_path`. Do not widen `secure_path` to user-writable directories.
+        verify: "sudo /usr/local/bin/report.sh runs."
+        lesson: passwords-sudo
+    objectives: [TOOLS-01, SCRIPT-01]
+    related: [script-permission-denied, script-bad-interpreter, cron-job-never-runs]
+    cases: []
+
+  - id: script-permission-denied
+    title: 'Permission denied when running a script'
+    areas: [shell, permissions]
+    messages:
+      - "bash: ./report-title: Permission denied"
+      - "bash: /usr/local/bin/report-title: Permission denied"
+    summary: |
+      To run a file as a command you need `x` on the file **and** `x` on every directory leading to it, and the file
+      system must allow execution. Running `bash report-title` works without the `x` bit (bash only reads the file),
+      which is a good test - but not a fix when the task asks for an executable script.
+    causes:
+      - title: 'The script has no execute bit'
+        evidence:
+          - run: 'ls -l /usr/local/bin/report-title'
+            look_for: "-rw-r--r-- : no 'x' anywhere. Files created by an editor or copied with cp from a non-executable source start like this."
+        fix: |
+          ```bash
+          chmod 755 /usr/local/bin/report-title      # or chmod +x
+          ```
+        verify: "ls -l shows -rwxr-xr-x and /usr/local/bin/report-title runs."
+        lesson: scripting-basics
+        lab: SCRIPT-04
+      - title: 'A directory on the path is not searchable for the user'
+        evidence:
+          - run: 'namei -l /opt/tools/bin/report-title'
+            look_for: "A directory without 'x' for the user's class."
+        fix: |
+          ```bash
+          chmod o+x /opt/tools       # or g+x for the group that should run it
+          ```
+        verify: "su - USER -c /opt/tools/bin/report-title runs."
+        lesson: permissions
+        lab: PERM-04
+      - title: 'The file system is mounted with noexec'
+        evidence:
+          - run: 'findmnt -no TARGET,OPTIONS -T /mnt/usb/report-title'
+            look_for: "'noexec' in the options of the file system that holds the script."
+        fix: |
+          Put scripts on a file system that allows execution (for example `/usr/local/bin`). Remove `noexec` from the
+          mount only if the task says so; it is often set deliberately on removable or upload areas.
+        verify: "The script runs from its new location."
+        lesson: persistent-mounts-swap
+    objectives: [SCRIPT-01, TOOLS-10, FS-05]
+    related: [permission-denied, script-bad-interpreter, script-command-not-found]
+    cases: [script-runs-only-for-author]
+
+  - id: su-login-shell-fails
+    title: 'A user cannot log in or su to the account although the password is right'
+    areas: [users, shell]
+    messages:
+      - "This account is currently not available."
+      - "su: failed to execute /bin/bsh: No such file or directory"
+      - "su: warning: cannot change directory to /home/kim: No such file or directory"
+    summary: |
+      After authentication, login and `su -` start the program in the **seventh field** of `/etc/passwd`. If that is
+      `/sbin/nologin`, the session ends at once with *This account is currently not available*; if it names a program
+      that does not exist, `su` cannot execute it. A missing home directory only produces a warning, but the user lands
+      in `/` without their startup files. For accounts refused **before** a shell starts (expired, locked), see the
+      related entry.
+    causes:
+      - title: 'The login shell is /sbin/nologin (or /bin/false)'
+        evidence:
+          - run: 'getent passwd kim'
+            look_for: "The last field: /sbin/nologin or /usr/sbin/nologin."
+        fix: |
+          If the account is meant for interactive use, give it a real shell:
+          ```bash
+          usermod -s /bin/bash kim
+          ```
+          Service accounts are supposed to have `nologin` - do not change those.
+        verify: "getent passwd kim ends in /bin/bash and su - kim -c id works."
+        lesson: users-groups
+        lab: USR-01
+      - title: 'The login shell does not exist (typo)'
+        evidence:
+          - run: 'getent passwd kim; cat /etc/shells'
+            look_for: "A shell such as /bin/bsh that is not in /etc/shells and does not exist."
+        fix: |
+          ```bash
+          usermod -s /bin/bash kim
+          ```
+        verify: "su - kim -c 'echo $SHELL' prints /bin/bash."
+        lesson: users-groups
+        lab: FUND-02
+      - title: 'The home directory is missing or not owned by the user'
+        evidence:
+          - run: 'getent passwd kim | cut -d: -f6; ls -ld /home/kim'
+            look_for: "No such file or directory, or an owner other than kim."
+        fix: |
+          ```bash
+          mkdir /home/kim && cp -a /etc/skel/. /home/kim/
+          chown -R kim:kim /home/kim && chmod 700 /home/kim
+          restorecon -Rv /home/kim
+          ```
+        verify: "su - kim -c pwd prints /home/kim without a warning."
+        lesson: users-groups
+        lab: USR-02
+    objectives: [USERS-01, TOOLS-05]
+    related: [account-expired, script-command-not-found]
+    cases: []

@@ -6,11 +6,15 @@ import { Icon, type IconName } from '../components/icons.tsx';
 
 const GROUPS: { id: string; label: string; icon: IconName }[] = [
   { id: 'lessons', label: 'Lecții', icon: 'book' },
+  { id: 'errors', label: 'Biblioteca de erori', icon: 'bug' },
   { id: 'commands', label: 'Comenzi', icon: 'terminal' },
   { id: 'labs', label: 'Laboratoare', icon: 'flask' },
   { id: 'troubleshooting', label: 'Depanare', icon: 'wrench' },
   { id: 'objectives', label: 'Obiectivele examenului', icon: 'target' },
   { id: 'glossary', label: 'Glosar', icon: 'glossary' },
+  { id: 'cases', label: 'De ce a eșuat?', icon: 'help' },
+  { id: 'cheatsheets', label: 'Fișe de recapitulare', icon: 'sheet' },
+  { id: 'reference', label: 'Referință rapidă', icon: 'bookmark' },
   { id: 'exams', label: 'Examene de probă', icon: 'timer' },
 ];
 

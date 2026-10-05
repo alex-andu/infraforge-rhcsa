@@ -1,0 +1,365 @@
+# Error / symptom library: systemd units, services, timers and the system clock settings.
+errors:
+  - id: job-failed-control-process
+    title: 'Job for a service failed because the control process exited with error code'
+    areas: [systemd]
+    messages:
+      - "Job for httpd.service failed because the control process exited with error code."
+      - "See \"systemctl status httpd.service\" and \"journalctl -xeu httpd.service\" for details."
+      - "status=203/EXEC"
+      - "Main process exited, code=exited, status=1/FAILURE"
+      - "Unable to locate executable"
+      - "AH00526: Syntax error on line"
+    summary: |
+      systemctl only tells you **that** the service failed; the **why** is in the unit's log. Read
+      `systemctl status UNIT` (the last lines and the `status=` code) and `journalctl -u UNIT -b`. The code narrows it
+      down: `203/EXEC` means the program could not even be executed; `1/FAILURE` (or another small number) means the
+      program ran and gave up - usually with a message about its configuration, a port or a file. Most daemons can test
+      their configuration without starting: `httpd -t`, `sshd -t`, `chronyd -p`... See
+      [systemd services](/learn/systemd-services) and [logs](/learn/logs-journal).
+    causes:
+      - title: 'A configuration file has a syntax error'
+        evidence:
+          - run: 'journalctl -u httpd -b --no-pager | tail'
+            look_for: "The file and line, for example Syntax error on line 3 of /etc/httpd/conf.d/zz-tuning.conf: Invalid command 'KeepAliveTimout'."
+          - run: 'httpd -t'
+            look_for: "The same error without starting the service (Syntax OK when the files are valid)."
+        fix: |
+          Correct the line, test, then start:
+          ```bash
+          vim /etc/httpd/conf.d/zz-tuning.conf
+          httpd -t && systemctl restart httpd
+          ```
+        verify: 'httpd -t prints Syntax OK and systemctl is-active httpd prints active.'
+        lesson: troubleshooting-method
+        lab: TRB-02
+      - title: 'The program in ExecStart cannot be executed (203/EXEC)'
+        evidence:
+          - run: 'systemctl status inventory-agent'
+            look_for: "status=203/EXEC and, in the log lines, Unable to locate executable '...': No such file or directory (or Permission denied)."
+          - run: 'systemctl cat inventory-agent | grep ExecStart; ls -l /usr/local/bin/inventory-agent'
+            look_for: "A path that does not exist, a file without the execute bit, or a script whose first line names a missing interpreter."
+        fix: |
+          ```bash
+          chmod 755 /usr/local/bin/inventory-agent      # or correct the path in the unit
+          systemctl daemon-reload                       # only if you edited the unit file
+          systemctl restart inventory-agent
+          ```
+          For files placed under `/usr/local/bin` by `mv`, also check the SELinux label (`restorecon -v FILE`).
+        verify: 'systemctl is-active inventory-agent prints active and the status shows no 203/EXEC.'
+        lesson: systemd-services
+        lab: SYS-03
+      - title: 'The service cannot bind its port'
+        evidence:
+          - run: 'journalctl -u httpd -b | grep -i bind'
+            look_for: "could not bind to address ... (13)Permission denied (SELinux port label) or (98)Address already in use."
+        fix: |
+          See [port bind refused](/errors/port-bind-denied): label the port with `semanage port`, or free it.
+        verify: 'ss -ltnp shows the service listening on its port.'
+        lesson: selinux-troubleshooting
+        lab: SEL-TRB-01
+      - title: 'A file or directory the service needs is missing, unreadable or mislabelled'
+        evidence:
+          - run: 'journalctl -u httpd -b --no-pager | tail'
+            look_for: "No such file or directory / Permission denied for a log, certificate, PID or data path."
+          - run: 'ausearch -m AVC -ts recent'
+            look_for: "Denials for the service's domain on that path."
+        fix: |
+          Create the missing path or fix ownership and mode, then restore the label:
+          ```bash
+          mkdir -p /var/log/httpd && restorecon -Rv /var/log/httpd
+          systemctl restart httpd
+          ```
+        verify: 'systemctl status httpd shows active (running) and the journal has no new errors.'
+        lesson: troubleshooting-method
+        lab: TRB-03
+    never: |
+      Do not delete or comment out half of a configuration file until the service starts: fix the line the log names.
+      Do not set SELinux permissive to get past a denial in the log - fix the label, port or boolean.
+    objectives: [RUN-09, DEPLOY-02, RUN-07]
+    related: [unit-start-limit-hit, port-bind-denied, httpd-403-forbidden, unit-not-found, script-bad-interpreter]
+    cases: [httpd-custom-port-selinux]
+
+  - id: unit-not-found
+    title: 'Unit not found / Unit file does not exist'
+    areas: [systemd, packages]
+    messages:
+      - "Failed to start httpd.service: Unit httpd.service not found."
+      - "Unit httpd.service could not be found."
+      - "Failed to enable unit: Unit file httpd.service does not exist."
+    summary: |
+      systemd has no unit with that name: the package that ships it is not installed, the name is different from what
+      you typed (Apache is `httpd`, the NFS server is `nfs-server`, time sync is `chronyd`), or you wrote a unit file
+      that systemd has not read yet.
+    causes:
+      - title: 'The package that provides the unit is not installed'
+        evidence:
+          - run: 'rpm -q httpd'
+            look_for: "package httpd is not installed."
+          - run: 'dnf provides ''*/httpd.service'''
+            look_for: "The package that ships the unit file."
+        fix: |
+          ```bash
+          dnf install httpd
+          systemctl enable --now httpd
+          ```
+        verify: 'systemctl is-enabled httpd prints enabled and systemctl is-active httpd prints active.'
+        lesson: dnf-repositories
+        lab: SW-04
+      - title: 'The unit has a different name'
+        evidence:
+          - run: 'systemctl list-unit-files | grep -iE ''http|nfs|chrony'''
+            look_for: "The real unit names on this system, e.g. httpd.service, nfs-server.service, chronyd.service."
+        fix: |
+          Use the listed name: `systemctl enable --now nfs-server`.
+        verify: 'systemctl status nfs-server shows Loaded: loaded.'
+        lesson: systemd-services
+        lab: SYS-02
+      - title: 'A new or edited unit file was not loaded (no daemon-reload, wrong place or name)'
+        evidence:
+          - run: 'ls -l /etc/systemd/system/myapp.service'
+            look_for: "The file exists, in /etc/systemd/system, with the .service suffix and the exact name you use."
+          - run: 'systemctl status myapp'
+            look_for: "Unit myapp.service could not be found despite the file - or a warning that the unit file changed on disk."
+        fix: |
+          ```bash
+          systemctl daemon-reload
+          systemctl enable --now myapp
+          ```
+          `systemd-analyze verify /etc/systemd/system/myapp.service` reports mistakes inside the file.
+        verify: 'systemctl cat myapp shows your file and systemctl is-active myapp prints active.'
+        lesson: systemd-services
+        lab: TRB-03
+    objectives: [DEPLOY-02, SW-02]
+    related: [job-failed-control-process, unit-masked, dnf-no-match]
+    cases: []
+
+  - id: unit-start-limit-hit
+    title: 'Start request repeated too quickly (start-limit-hit)'
+    areas: [systemd]
+    messages:
+      - "start request repeated too quickly"
+      - "Failed with result 'start-limit-hit'."
+    summary: |
+      systemd restarts a failing service (with `Restart=`) only a limited number of times in a short interval; after that
+      it refuses further starts and marks the unit failed with `start-limit-hit`. This is a **consequence**: the real
+      error is in the journal lines **before** the limit message. After fixing it, the counter must be reset.
+    causes:
+      - title: 'The service keeps failing for a real reason'
+        evidence:
+          - run: 'journalctl -u myapp -b --no-pager | grep -v ''start request repeated'' | tail -20'
+            look_for: "The error repeated before each restart (missing file, bad option, port in use...)."
+        fix: |
+          Fix that error first - see [job failed](/errors/job-failed-control-process).
+        verify: 'Running the service once by hand (systemctl start myapp) leaves it active for more than a few seconds.'
+        lesson: systemd-services
+        lab: TRB-03
+      - title: 'The fault is fixed but the unit is still blocked by the start limit'
+        evidence:
+          - run: 'systemctl status myapp'
+            look_for: "failed (Result: start-limit-hit) although the underlying error is gone."
+        fix: |
+          ```bash
+          systemctl reset-failed myapp
+          systemctl start myapp
+          ```
+        verify: 'systemctl is-active myapp prints active and systemctl --failed no longer lists it.'
+        lesson: systemd-services
+        lab: SYS-01
+    objectives: [RUN-09, DEPLOY-02]
+    related: [job-failed-control-process]
+    cases: []
+
+  - id: unit-masked
+    title: 'Unit is masked and cannot be started'
+    areas: [systemd]
+    messages:
+      - "Failed to start chronyd.service: Unit chronyd.service is masked."
+      - "Unit chronyd.service is masked."
+      - "Loaded: masked"
+    summary: |
+      A [[masked-unit]] is linked to `/dev/null`, so nothing - not you, not a dependency, not boot - can start it.
+      Masking is stronger than disabling and is sometimes done on purpose (to keep a conflicting service off). `unmask`
+      removes only the mask; it does **not** restore the earlier enabled state.
+    causes:
+      - title: 'The unit was masked'
+        evidence:
+          - run: 'systemctl is-enabled chronyd; ls -l /etc/systemd/system/chronyd.service'
+            look_for: "masked, and a symbolic link to /dev/null."
+        fix: |
+          ```bash
+          systemctl unmask chronyd
+          systemctl enable --now chronyd
+          ```
+          Before unmasking, check that the mask was not protecting something (for example a service that conflicts with
+          one the task requires).
+        verify: 'systemctl is-enabled chronyd prints enabled and systemctl is-active chronyd prints active.'
+        lesson: systemd-services
+        lab: SYS-03
+      - title: 'Unmasked, but still disabled or stopped'
+        evidence:
+          - run: 'systemctl is-enabled chronyd; systemctl is-active chronyd'
+            look_for: "disabled and inactive after unmask - unmask does not enable or start anything."
+        fix: |
+          ```bash
+          systemctl enable --now chronyd
+          ```
+        verify: 'Both is-enabled and is-active report the required state, also after a reboot.'
+        lesson: systemd-services
+        lab: SYS-03
+      - title: 'The mask is a runtime mask under /run'
+        evidence:
+          - run: 'ls -l /run/systemd/system/chronyd.service'
+            look_for: "A link to /dev/null under /run (created with mask --runtime; it disappears at reboot)."
+        fix: |
+          ```bash
+          systemctl unmask --runtime chronyd
+          systemctl enable --now chronyd
+          ```
+        verify: 'systemctl status chronyd shows Loaded: loaded.'
+        lesson: systemd-services
+        lab: SYS-02
+    objectives: [DEPLOY-02, RUN-09]
+    related: [service-not-started-after-reboot, unit-not-found, chrony-not-synchronised]
+    cases: []
+
+  - id: service-not-started-after-reboot
+    title: 'A service that worked is not running after a reboot'
+    areas: [systemd, boot]
+    messages:
+      - "Active: inactive (dead)"
+      - "Loaded: loaded (/usr/lib/systemd/system/httpd.service; disabled; preset: disabled)"
+    summary: |
+      `systemctl start` changes the running system; `systemctl enable` decides what happens at boot. The exam reboots
+      before grading, so a service that was only started is lost. If it **was** enabled, it started and failed at boot -
+      look in that boot's journal.
+    causes:
+      - title: 'The service was started but never enabled'
+        evidence:
+          - run: 'systemctl is-enabled httpd'
+            look_for: "disabled."
+        fix: |
+          ```bash
+          systemctl enable --now httpd
+          ```
+        verify: 'systemctl is-enabled httpd prints enabled; after a reboot systemctl is-active httpd prints active.'
+        lesson: systemd-services
+        lab: EXAM-02
+      - title: 'It is enabled but failed during boot'
+        evidence:
+          - run: 'systemctl status httpd; journalctl -b -u httpd --no-pager'
+            look_for: "failed, with the reason in this boot's log (configuration, port label, a file system that was not mounted yet...)."
+        fix: |
+          Fix the cause the log shows (see [job failed](/errors/job-failed-control-process)). If it depends on a mount
+          or the network, make that dependency persistent too (fstab entry, autoconnect profile).
+        verify: 'After a reboot systemctl --failed lists nothing related.'
+        lesson: systemd-services
+        lab: SYS-03
+      - title: 'It is masked, or enabled for a target the system does not reach'
+        evidence:
+          - run: 'systemctl is-enabled httpd; systemctl get-default'
+            look_for: "masked; or a unit enabled under graphical.target (ls /etc/systemd/system/graphical.target.wants/) while the default is multi-user.target."
+        fix: |
+          Unmask it (see [unit masked](/errors/unit-masked)), or re-enable it so it links into the target named in its
+          `[Install]` section that the system reaches: `systemctl reenable httpd`.
+        verify: 'systemctl is-enabled httpd prints enabled and it is active after a reboot.'
+        lesson: systemd-services
+        lab: SYS-02
+    objectives: [DEPLOY-02, NET-03, RUN-09]
+    related: [unit-masked, job-failed-control-process, swap-not-active-after-reboot, firewall-rule-gone]
+    cases: [service-enabled-not-started]
+
+  - id: timer-never-fires
+    title: 'A systemd timer never runs its job'
+    areas: [systemd, processes]
+    messages:
+      - "Failed to parse calendar specification"
+    summary: |
+      A timer unit (`backup.timer`) activates a service unit (by default the one with the same name, `backup.service`).
+      It is the **timer** that must be enabled and started; the service usually has no `[Install]` section at all.
+      `systemctl list-timers --all` shows every timer with its last and next run.
+    causes:
+      - title: 'The timer is not enabled or not started (or the service was enabled instead)'
+        evidence:
+          - run: 'systemctl list-timers --all | grep backup'
+            look_for: "No line for backup.timer, or n/a for NEXT."
+          - run: 'systemctl is-enabled backup.timer; systemctl is-active backup.timer'
+            look_for: "disabled / inactive."
+        fix: |
+          ```bash
+          systemctl daemon-reload
+          systemctl enable --now backup.timer
+          ```
+        verify: 'systemctl list-timers shows backup.timer with a NEXT time.'
+        lesson: scheduling
+        lab: SCHED-01
+      - title: 'The OnCalendar expression is wrong or means something else'
+        evidence:
+          - run: 'systemd-analyze calendar ''Mon..Fri *-*-* 02:30:00'''
+            look_for: "The normalised form and the next elapse time - or Failed to parse calendar specification."
+        fix: |
+          Correct `OnCalendar=` in the timer, then `systemctl daemon-reload` and `systemctl restart backup.timer`.
+        verify: 'systemctl list-timers shows the expected NEXT time.'
+        lesson: scheduling
+        lab: SCHED-01
+      - title: 'The timer fires but the service fails (or a different service is activated)'
+        evidence:
+          - run: 'journalctl -u backup.service --no-pager | tail'
+            look_for: "Runs that failed - 203/EXEC, permission errors - or no runs at all if Unit= in the timer names another service."
+          - run: 'systemctl cat backup.timer'
+            look_for: "The Unit= line (if any) and the matching service name."
+        fix: |
+          Fix the service (test it with `systemctl start backup.service`), or correct `Unit=`.
+        verify: 'systemctl start backup.service succeeds and the next timer run is logged in journalctl -u backup.service.'
+        lesson: scheduling
+        lab: SCHED-01
+    objectives: [DEPLOY-01]
+    related: [cron-job-never-runs, job-failed-control-process]
+    cases: [timer-never-fires]
+
+  - id: wrong-time-zone
+    title: 'The clock shows the wrong local time (time zone)'
+    areas: [systemd]
+    messages:
+      - "Warning: The system is configured to read the RTC time in the local time zone."
+    summary: |
+      The system clock runs in UTC; the time zone only changes how it is displayed. It is a symbolic link
+      `/etc/localtime` managed by `timedatectl set-timezone`. Wrong hours with correct minutes usually mean a time zone
+      problem, not a synchronisation problem.
+    causes:
+      - title: 'The system time zone is not set to the required one'
+        evidence:
+          - run: 'timedatectl'
+            look_for: "Time zone: UTC (UTC, +0000) or another zone than required."
+          - run: 'timedatectl list-timezones | grep -i bucharest'
+            look_for: "The exact zone name to use (Region/City)."
+        fix: |
+          ```bash
+          timedatectl set-timezone Europe/Bucharest
+          ```
+        verify: 'timedatectl shows Time zone: Europe/Bucharest and ls -l /etc/localtime points to that zone.'
+        lesson: time-sync
+        lab: TIME-01
+      - title: 'A TZ variable overrides the system zone for a user or a script'
+        evidence:
+          - run: 'echo "$TZ"; grep -rn ''TZ='' /etc/profile.d/ ~/.bash_profile ~/.bashrc 2>/dev/null'
+            look_for: "A TZ value: date then shows that zone while timedatectl shows another."
+        fix: |
+          Remove the `TZ=` line unless the task wants it, and log in again.
+        verify: 'date and timedatectl agree in a new login shell.'
+        lesson: time-sync
+        lab: TIME-01
+      - title: 'The hardware clock is kept in local time'
+        evidence:
+          - run: 'timedatectl'
+            look_for: "RTC in local TZ: yes and the RTC warning."
+        fix: |
+          ```bash
+          timedatectl set-local-rtc 0
+          ```
+        verify: 'timedatectl shows RTC in local TZ: no.'
+        lesson: time-sync
+        lab: TIME-01
+    objectives: [DEPLOY-04]
+    related: [chrony-not-synchronised]
+    cases: []

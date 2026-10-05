@@ -1,0 +1,383 @@
+# Error / symptom library: reachability, name resolution, NetworkManager profiles, host name, time sync.
+errors:
+  - id: service-unreachable
+    title: 'A service works locally but cannot be reached from another host'
+    areas: [networking, firewall, selinux, systemd]
+    messages:
+      - "curl: (7) Failed to connect to servera port 80"
+      - "Couldn't connect to server"
+      - "Connection refused"
+      - "No route to host"
+      - "Connection timed out"
+    summary: |
+      Between a client and a network service there are six layers, and each fails in its own recognisable way. Work
+      **from the inside out on the server**: is the service running, what address and port does it listen on, does it
+      answer `curl` locally - then firewalld, SELinux, the network path and finally the name the client uses. The
+      client's error is a first hint: *Connection refused* = host reachable, nothing listening on that port;
+      *No route to host* from a host you can ping = firewalld rejecting; time-out = packets dropped or no path.
+      Method: [troubleshooting method](/learn/troubleshooting-method).
+    causes:
+      - title: 'The service is not running (or not enabled, so it is gone after a reboot)'
+        evidence:
+          - run: 'systemctl status httpd'
+            look_for: "Active: inactive (dead) or failed, and the last log lines; Loaded: ...; disabled."
+          - run: 'journalctl -u httpd -b --no-pager | tail'
+            look_for: "Why it stopped or could not start (configuration error, bind failure)."
+        fix: |
+          Fix what the log reports, then start it now **and** at boot:
+          ```bash
+          systemctl enable --now httpd
+          ```
+        verify: 'systemctl is-active httpd; systemctl is-enabled httpd print active and enabled.'
+        lesson: systemd-services
+        lab: TRB-02
+      - title: 'It listens on the wrong address or port (for example only on 127.0.0.1)'
+        evidence:
+          - run: 'ss -ltnp'
+            look_for: "The Local Address:Port of the process. 127.0.0.1:8080 or [::1]:8080 is reachable only from the host itself; 0.0.0.0:8080, *:8080 or [::]:8080 from everywhere. A different port than the client uses."
+          - run: 'curl -sI http://localhost:8080/'
+            look_for: "An HTTP status line locally: if this works and remote access does not, the problem is outside the application."
+        fix: |
+          Change the application's listen setting (for httpd the `Listen` directive in `/etc/httpd/conf/httpd.conf`), check
+          the syntax and restart:
+          ```bash
+          httpd -t && systemctl restart httpd
+          ```
+        verify: 'ss -ltnp shows the service on the expected address and port.'
+        lesson: troubleshooting-method
+        lab: TRB-03
+      - title: 'firewalld does not allow the service or port in the zone that receives the traffic'
+        evidence:
+          - run: 'firewall-cmd --get-active-zones'
+            look_for: "Which zone the interface (or the client's source address) belongs to - usually public."
+          - run: 'firewall-cmd --list-all; firewall-cmd --permanent --list-all'
+            look_for: "The service (http) or port (8080/tcp) in services:/ports: of THAT zone, in the runtime and the permanent configuration."
+        fix: |
+          ```bash
+          firewall-cmd --permanent --add-service=http       # or --add-port=8080/tcp
+          firewall-cmd --reload
+          ```
+          Add `--zone=NAME` if the traffic arrives in a zone other than the default.
+        verify: 'firewall-cmd --list-services shows http, and curl from the other host gets an answer.'
+        lesson: firewalld
+        lab: FW-03
+      - title: 'SELinux does not allow the service on this port (port label missing)'
+        evidence:
+          - run: 'journalctl -u httpd -b | grep -i ''permission denied'''
+            look_for: "'Permission denied: AH00072: make_sock: could not bind to address [::]:8088' - the service never listened."
+          - run: 'ausearch -m AVC -ts recent | grep name_bind'
+            look_for: "denied { name_bind } with src=8088."
+          - run: 'semanage port -l | grep -w http_port_t'
+            look_for: "Whether the port is in the list for the service's port type."
+        fix: |
+          ```bash
+          semanage port -a -t http_port_t -p tcp 8088
+          systemctl restart httpd
+          ```
+        verify: 'semanage port -l | grep -w http_port_t lists 8088 and ss -ltnp shows httpd on 8088.'
+        lesson: selinux-troubleshooting
+        lab: SEL-TRB-01
+      - title: 'No network path (wrong address, prefix or gateway on either side)'
+        evidence:
+          - run: 'ip -br address; ip route'
+            look_for: "The expected address and prefix on the right interface, and a route (or default route) towards the client's network."
+          - run: 'ping -c 2 serverb'
+            look_for: "Replies. No replies at all (and ping is allowed) points to addressing or routing, not to the service."
+        fix: |
+          Correct the profile and re-activate it, see [network is unreachable](/errors/network-unreachable):
+          ```bash
+          nmcli con mod lab-static ipv4.addresses 10.20.0.61/24 ipv4.gateway 10.20.0.1
+          nmcli con up lab-static
+          ```
+        verify: 'ping works in both directions and ip -br address shows the intended prefix.'
+        lesson: networkmanager
+        lab: NET-03
+      - title: 'The client resolves the name to the wrong address (or not at all)'
+        evidence:
+          - run: 'getent hosts servera      # on the client'
+            look_for: "The server's real address. A stale /etc/hosts line wins over DNS."
+          - run: 'curl -sI http://10.20.0.61/'
+            look_for: "Success by address while the name fails: the problem is name resolution."
+        fix: |
+          See [could not resolve host](/errors/could-not-resolve-host): fix the `/etc/hosts` line or the DNS settings
+          of the client's profile.
+        verify: 'getent hosts servera on the client prints the right address.'
+        lesson: networkmanager
+        lab: NET-03
+    never: |
+      `systemctl stop firewalld` or `setenforce 0` may make the client connect, but the task is graded with both in
+      their secure state - and you learn nothing about which layer was wrong. Open the one service or port in the right
+      zone, and label the port.
+    objectives: [RUN-09, NET-04, SEC-01, SEC-07]
+    related: [port-bind-denied, firewall-rule-gone, could-not-resolve-host, network-unreachable, ssh-connection-refused, job-failed-control-process]
+    cases: [service-works-only-on-localhost]
+
+  - id: could-not-resolve-host
+    title: 'Could not resolve host / Name or service not known'
+    areas: [networking]
+    messages:
+      - "curl: (6) Could not resolve host: serverb"
+      - "ping: serverb: Name or service not known"
+      - "ssh: Could not resolve hostname serverb: Name or service not known"
+      - "Temporary failure in name resolution"
+    summary: |
+      The resolver (configured by `/etc/nsswitch.conf`) looks in `/etc/hosts` first and then asks the DNS servers in
+      `/etc/resolv.conf`, which NetworkManager writes from the **active profiles**. `getent hosts NAME` uses exactly that
+      path, so test with it (not only with `dig` or `host`, which skip `/etc/hosts`). *Temporary failure* usually means no
+      DNS server could be reached at all.
+    causes:
+      - title: 'The name is neither in /etc/hosts nor in DNS (or it is misspelt)'
+        evidence:
+          - run: 'getent hosts serverb; grep -n serverb /etc/hosts'
+            look_for: "No output from getent, and no line (or a misspelt name) in /etc/hosts."
+        fix: |
+          If the task gives a static mapping, add it (address first, then the names):
+          ```bash
+          echo '10.20.0.62  serverb.lab.example.com serverb' >> /etc/hosts
+          ```
+        verify: 'getent hosts serverb prints the address.'
+        lesson: networkmanager
+        lab: NET-03
+      - title: 'No DNS server is configured on the active connection profile'
+        evidence:
+          - run: 'cat /etc/resolv.conf'
+            look_for: "No nameserver line (or the wrong one)."
+          - run: 'nmcli -g ipv4.dns,ipv4.ignore-auto-dns connection show lab-static'
+            look_for: "An empty DNS list, or ignore-auto-dns yes on a DHCP profile."
+        fix: |
+          Set DNS on the profile (persistent) and re-activate it - never by editing `/etc/resolv.conf`, which
+          NetworkManager overwrites:
+          ```bash
+          nmcli con mod lab-static ipv4.dns 10.20.0.53
+          nmcli con up lab-static
+          ```
+        verify: 'grep nameserver /etc/resolv.conf shows 10.20.0.53 and getent hosts serverb resolves.'
+        lesson: networkmanager
+        lab: NET-02
+      - title: 'The DNS server cannot be reached'
+        evidence:
+          - run: 'ping -c 2 10.20.0.53; ip route'
+            look_for: "No replies and/or no route towards the DNS server's network (Temporary failure in name resolution)."
+        fix: |
+          Fix the gateway or address first, see [network is unreachable](/errors/network-unreachable).
+        verify: 'ping reaches the DNS server and getent hosts resolves names.'
+        lesson: networkmanager
+        lab: NET-01
+      - title: 'A stale /etc/hosts entry resolves the name to an old address'
+        evidence:
+          - run: 'getent hosts replica-link; grep -n replica-link /etc/hosts'
+            look_for: "An address that is not the current one; /etc/hosts is consulted before DNS, so it wins."
+        fix: |
+          Correct or delete the line in `/etc/hosts` (one line per address; a name should appear only once).
+        verify: 'getent hosts replica-link prints the current address.'
+        lesson: networkmanager
+        lab: NET-03
+    objectives: [NET-02]
+    related: [network-unreachable, service-unreachable, ssh-host-key-verification-failed, dnf-metadata-download-failed]
+    cases: []
+
+  - id: network-unreachable
+    title: 'Network is unreachable / no route to other networks'
+    areas: [networking]
+    messages:
+      - "connect: Network is unreachable"
+      - "ping: connect: Network is unreachable"
+    summary: |
+      The kernel has **no route** for the destination: the address is not on any directly connected network and there
+      is no default gateway (or the interface that would carry it is down). It is a local configuration problem, found
+      with `ip route` and fixed in the NetworkManager profile.
+    causes:
+      - title: 'No default gateway on the profile'
+        evidence:
+          - run: 'ip route'
+            look_for: "No 'default via ...' line."
+          - run: 'nmcli -g ipv4.gateway connection show lab-static'
+            look_for: "An empty value."
+        fix: |
+          ```bash
+          nmcli con mod lab-static ipv4.gateway 10.20.0.1
+          nmcli con up lab-static
+          ```
+        verify: 'ip route shows default via 10.20.0.1 and ping -c 2 to a host on another network gets replies.'
+        lesson: networkmanager
+        lab: NET-01
+      - title: 'The interface has no address or its profile is not active'
+        evidence:
+          - run: 'nmcli device status; ip -br address'
+            look_for: "The device disconnected, or UP without an IPv4 address."
+        fix: |
+          ```bash
+          nmcli con up lab-static
+          nmcli con mod lab-static connection.autoconnect yes     # so it also comes up at boot
+          ```
+        verify: 'nmcli device status shows connected with the profile name, and ip -br address shows the address.'
+        lesson: networkmanager
+        lab: NET-03
+      - title: 'Wrong prefix, so the gateway or the target is not on-link'
+        evidence:
+          - run: 'ip -br address show ens19'
+            look_for: "A prefix that differs from the task (for example /28 instead of /24): the gateway falls outside the network and the route cannot be used."
+        fix: |
+          ```bash
+          nmcli con mod lab-static ipv4.addresses 10.20.0.61/24
+          nmcli con up lab-static
+          ```
+        verify: 'ip -br address show ens19 shows /24 and ip route lists 10.20.0.0/24 dev ens19.'
+        lesson: networkmanager
+        lab: NET-03
+    objectives: [NET-01]
+    related: [profile-not-active-after-reboot, could-not-resolve-host, service-unreachable]
+    cases: []
+
+  - id: profile-not-active-after-reboot
+    title: 'Network settings are lost or the interface stays down after a reboot'
+    areas: [networking]
+    messages:
+      - "Error: Connection activation failed: No suitable device found for this connection"
+    summary: |
+      Only **connection profiles** (keyfiles in `/etc/NetworkManager/system-connections/`) survive a reboot. Addresses
+      added with `ip addr add` are runtime-only, and a profile is brought up at boot only if `connection.autoconnect` is
+      yes and it matches the device. After `nmcli con mod`, the profile is saved but the interface still runs the old
+      settings until `nmcli con up`.
+    causes:
+      - title: 'autoconnect is off on the profile'
+        evidence:
+          - run: 'nmcli -f connection.autoconnect,connection.interface-name connection show repl-net'
+            look_for: "connection.autoconnect: no"
+          - run: 'nmcli device status'
+            look_for: "The device disconnected and CONNECTION --."
+        fix: |
+          ```bash
+          nmcli con mod repl-net connection.autoconnect yes
+          nmcli con up repl-net
+          ```
+        verify: 'nmcli -g connection.autoconnect con show repl-net prints yes; after a reboot nmcli device status shows the device connected.'
+        lesson: networkmanager
+        lab: NET-03
+      - title: 'The change was made at runtime only (ip addr add, ip route add, nmcli device modify)'
+        evidence:
+          - run: 'nmcli -g ipv4.addresses connection show repl-net; ip -br address show ens20'
+            look_for: "An address in ip that is missing from the profile."
+        fix: |
+          Put the settings into the profile, then activate it:
+          ```bash
+          nmcli con mod repl-net ipv4.method manual ipv4.addresses 10.30.0.11/24
+          nmcli con up repl-net
+          ```
+        verify: 'The profile (nmcli con show repl-net) and ip -br address agree.'
+        lesson: networkmanager
+        lab: NET-02
+      - title: 'The profile is bound to another interface name, or another profile wins on the device'
+        evidence:
+          - run: 'nmcli -f NAME,DEVICE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show'
+            look_for: "Several profiles for the same device, or a profile whose interface name does not match any device ('No suitable device found')."
+          - run: 'nmcli -g connection.interface-name connection show repl-net; ip -br link'
+            look_for: "An interface name that does not exist on this host."
+        fix: |
+          Bind the profile to the right device and remove (or disable autoconnect on) the competing one:
+          ```bash
+          nmcli con mod repl-net connection.interface-name ens20
+          nmcli con delete "Wired connection 2"
+          nmcli con up repl-net
+          ```
+        verify: 'nmcli device status shows ens20 connected to repl-net, also after a reboot.'
+        lesson: networkmanager
+        lab: NET-03
+    never: |
+      Do not create `ifcfg-*` files or put `ip addr add` into a startup script: RHEL 10 uses NetworkManager keyfiles,
+      and a profile is the only configuration that is both persistent and graded.
+    objectives: [NET-01, NET-03]
+    related: [network-unreachable, hostname-lost-after-reboot]
+    cases: [ip-addr-lost-on-restart]
+
+  - id: hostname-lost-after-reboot
+    title: 'The host name is back to the old one after a reboot'
+    areas: [networking]
+    messages: []
+    summary: |
+      `hostname NAME` changes only the running kernel's (transient) host name. The persistent, **static** host name lives
+      in `/etc/hostname` and is set with `hostnamectl set-hostname`.
+    causes:
+      - title: 'The name was set with hostname (transient only)'
+        evidence:
+          - run: 'hostnamectl'
+            look_for: "Static hostname differs from the name you set (a Transient hostname line appears when they differ)."
+          - run: 'cat /etc/hostname'
+            look_for: "The old name."
+        fix: |
+          ```bash
+          hostnamectl set-hostname servera.lab.example.com
+          ```
+        verify: 'hostnamectl shows the new name as Static hostname and cat /etc/hostname prints it.'
+        lesson: networkmanager
+        lab: EXAM-02
+      - title: 'The static name is empty, so a DHCP-provided name is used'
+        evidence:
+          - run: 'hostnamectl; cat /etc/hostname'
+            look_for: "An empty static name (or localhost): the transient name then comes from DHCP or reverse DNS at each boot."
+        fix: |
+          Set a static name with `hostnamectl set-hostname NAME` (as above); it takes precedence over the DHCP name.
+        verify: 'After a reboot hostname prints the static name.'
+        lesson: networkmanager
+        lab: NET-02
+    objectives: [NET-02]
+    related: [profile-not-active-after-reboot, service-not-started-after-reboot]
+    cases: [hostname-reverts]
+
+  - id: chrony-not-synchronised
+    title: 'Time is not synchronised (chronyc sources shows ^? or nothing)'
+    areas: [networking, systemd]
+    messages:
+      - "506 Cannot talk to daemon"
+      - "Leap status     : Not synchronised"
+      - "System clock synchronized: no"
+    summary: |
+      `chronyc sources` marks every source in its first two columns: `^*` the source in use, `^+` a good candidate, `^-`
+      usable but not combined, `^?` **unreachable or not yet evaluated**, `^x` a falseticker. A fresh start shows `^?` for
+      a few seconds; a `^?` that stays, or `506 Cannot talk to daemon`, is a fault. See [Time sync](/learn/time-sync).
+    causes:
+      - title: 'chronyd is not running (stopped, disabled or masked)'
+        evidence:
+          - run: 'systemctl status chronyd'
+            look_for: "inactive/failed, disabled, or Loaded: masked."
+        fix: |
+          ```bash
+          systemctl unmask chronyd          # only if it was masked
+          systemctl enable --now chronyd
+          ```
+        verify: 'systemctl is-active chronyd; systemctl is-enabled chronyd print active and enabled.'
+        lesson: time-sync
+        lab: SYS-03
+      - title: 'The configured server is wrong or was not applied'
+        evidence:
+          - run: 'grep -E ''^(server|pool)'' /etc/chrony.conf /etc/chrony.d/*.conf 2>/dev/null'
+            look_for: "The server line the task requires (for example server serverb.lab.example.com iburst), a typo, or an old pool line still present."
+          - run: 'chronyc sources -v'
+            look_for: "The source names chronyd is actually using - if they are the old ones, chronyd was not restarted after the edit."
+        fix: |
+          ```bash
+          vim /etc/chrony.conf               # server serverb.lab.example.com iburst
+          systemctl restart chronyd
+          ```
+        verify: 'chronyc sources shows ^* in front of serverb after a short while, and chronyc tracking shows Leap status: Normal.'
+        lesson: time-sync
+        lab: TIME-01
+      - title: 'The time server cannot be reached (name, route or the server''s firewall)'
+        evidence:
+          - run: 'chronyc activity'
+            look_for: "Sources counted as offline or unresolved."
+          - run: 'getent hosts serverb; ping -c 2 serverb'
+            look_for: "Name resolution and basic reachability of the server."
+          - run: "firewall-cmd --list-services     # on the NTP server"
+            look_for: "ntp in the list - a server must allow udp/123; a client needs nothing opened."
+        fix: |
+          Fix name resolution or routing on the client; on the server allow NTP:
+          ```bash
+          firewall-cmd --permanent --add-service=ntp && firewall-cmd --reload    # on the server
+          ```
+        verify: 'chronyc sources shows ^* for the server within a minute.'
+        lesson: time-sync
+        lab: TIME-01
+    objectives: [DEPLOY-04]
+    related: [wrong-time-zone, unit-masked]
+    cases: [chrony-not-synced]

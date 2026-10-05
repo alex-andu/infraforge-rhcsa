@@ -1,0 +1,143 @@
+# "Why did this fail?" case studies: file permissions.
+cases:
+  - id: root-can-read-user-cannot
+    title: Works as root, denied for the user
+    summary: "The report file has the right group and mode, and the administrator can read it, but the auditors cannot: root bypasses permission checks, and a parent directory blocks everyone else."
+    areas: [permissions]
+    objectives: [FS-05, TOOLS-10]
+    skills: [permissions]
+    story: |
+      The auditors (group `auditors`, including dave) must be able to read the quarterly summary on **servera**. The
+      file goes into `/srv/reports/q3`; `/srv/reports` already existed, created years ago by a backup script.
+    did: |
+      ```console
+      # mkdir /srv/reports/q3
+      # cp /root/summary.txt /srv/reports/q3/
+      # chgrp auditors /srv/reports/q3/summary.txt
+      # chmod 640 /srv/reports/q3/summary.txt
+      # cat /srv/reports/q3/summary.txt
+      Q3 summary: revenue up 4 %, costs flat.
+      ```
+    observed: |
+      dave, a member of auditors:
+
+      ```console
+      $ cat /srv/reports/q3/summary.txt
+      cat: /srv/reports/q3/summary.txt: Permission denied
+      ```
+
+      The file looks right (`-rw-r-----. root auditors`), and `id dave` lists auditors.
+    why: |
+      Two facts combine:
+
+      1. **Root's test proves nothing.** Processes running as root bypass read, write and search permission checks
+         on files (the `CAP_DAC_OVERRIDE` capability). Root could read the file through any directory mode.
+      2. **Every directory on the path must grant search (`x`).** To open `/srv/reports/q3/summary.txt`, dave's
+         process must be allowed to search `/`, `/srv`, `/srv/reports` and `/srv/reports/q3`. `namei -l` walks
+         the path and shows each step:
+
+      ```console
+      # namei -l /srv/reports/q3/summary.txt
+      f: /srv/reports/q3/summary.txt
+      dr-xr-xr-x root root     /
+      drwxr-xr-x root root     srv
+      drwx------ root root     reports
+      drwxr-xr-x root root     q3
+      -rw-r----- root auditors summary.txt
+      ```
+
+      For dave, `/srv/reports` falls under "others", which have no permissions at all, so the walk stops there. The
+      file's own permissions are never even consulted.
+    fix: |
+      Give the auditors search access on the blocking directory, and no more than needed:
+
+      ```console
+      # chgrp auditors /srv/reports
+      # chmod 750 /srv/reports
+      ```
+
+      Use `710` instead if auditors may enter but must not list the directory. Do not "fix" it with `chmod -R 777`
+      or by opening the directory to others: the requirement is the auditors, and the others must stay out.
+    verify: |
+      Test as the users concerned, never as root:
+
+      ```console
+      # su - dave -c 'cat /srv/reports/q3/summary.txt'
+      Q3 summary: revenue up 4 %, costs flat.
+      # su - maria -c 'cat /srv/reports/q3/summary.txt'
+      cat: /srv/reports/q3/summary.txt: Permission denied
+      ```
+
+      maria is not an auditor, so the second denial is the expected result. Modes are stored on disk, so a reboot
+      changes nothing.
+    takeaway: "Root ignores file permissions: test access as the user who needs it, and walk the whole path with namei -l."
+    lessons: [permissions, troubleshooting-method]
+    labs: [PERM-04, PERM-01, PERM-02]
+    errors: [permission-denied]
+
+  - id: setgid-directory-umask
+    title: Shared directory, files nobody else can edit
+    summary: "A setgid team directory gave new files the right group, yet teammates could not edit them: the users' umask removed group write, and a file moved in with mv kept its old group."
+    areas: [permissions, users]
+    objectives: [FS-05, SEC-02, TOOLS-10]
+    skills: [permissions, umask, groups]
+    story: |
+      The design team (lena and omar, group `design`) needs a shared folder on **servera** in which each can edit the
+      other's files. The administrator knew the setgid trick for shared directories.
+    did: |
+      ```console
+      # mkdir /srv/design
+      # chgrp design /srv/design
+      # chmod 2770 /srv/design
+      # ls -ld /srv/design
+      drwxrws---. 2 root design 6 Oct  3 10:12 /srv/design
+      ```
+
+      lena then created `layout-notes.txt` in the folder and moved her existing brand guide in with
+      `mv ~/brand-guide.txt /srv/design/`.
+    observed: |
+      omar can read both files but cannot change either:
+
+      ```console
+      $ ls -l /srv/design
+      -rw-r--r--. 1 lena lena   9310 Sep 28 16:40 brand-guide.txt
+      -rw-r--r--. 1 lena design 2048 Oct  3 11:02 layout-notes.txt
+      $ echo '- new logo colours' >> /srv/design/layout-notes.txt
+      bash: /srv/design/layout-notes.txt: Permission denied
+      ```
+    why: |
+      Three mechanisms, each doing exactly its job:
+
+      - **setgid on a directory** decides the *group* of files created in it: `layout-notes.txt` got `design`. It
+        does nothing about their mode.
+      - **The [[umask]]** decides the mode of new files. With the RHEL 10 default `0022`, a new file gets `644`:
+        the group can read, not write. omar is in the right group with the wrong bits.
+      - **`mv` creates nothing.** Within one file system it renames the existing file, which keeps its owner, group
+        (`lena`, her private group) and mode. setgid never applied to `brand-guide.txt`.
+    fix: |
+      Repair the existing files, then make the team's future files group-writable:
+
+      ```console
+      # chgrp -R design /srv/design
+      # chmod -R g+rwX /srv/design
+      # echo 'umask 0007' >> /home/lena/.bashrc
+      # echo 'umask 0007' >> /home/omar/.bashrc
+      ```
+
+      `X` (capital) adds execute only to directories and to files that are already executable. A umask of `0007`
+      gives new files `660` and new directories `770`; the directory's `2770` already keeps everyone else out. Any
+      subdirectories created before setgid was set need `chmod g+s` as well.
+    verify: |
+      ```console
+      # su - lena -c umask
+      0007
+      # su - lena -c 'touch /srv/design/t1' && ls -l /srv/design/t1
+      -rw-rw----. 1 lena design 0 Oct  4 09:30 /srv/design/t1
+      # su - omar -c "echo test >> /srv/design/t1" && rm /srv/design/t1
+      ```
+
+      A fresh login (`su -`) proves the umask is persistent; omar's append succeeding proves the team can edit.
+    takeaway: "setgid fixes the group of new files, the umask decides whether that group can write, and mv keeps whatever the file had."
+    lessons: [permissions, users-groups]
+    labs: [PERM-04, PERM-02, PERM-03]
+    errors: [shared-dir-wrong-group]

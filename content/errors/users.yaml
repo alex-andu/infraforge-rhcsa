@@ -1,0 +1,152 @@
+# Error / symptom library: accounts, passwords and privileged access.
+errors:
+  - id: sudo-not-in-sudoers
+    title: 'sudo refuses a user (not in the sudoers file, not allowed to execute)'
+    areas: [users]
+    messages:
+      - "is not in the sudoers file"
+      - "User petra is not allowed to run sudo on servera."
+      - "Sorry, user petra is not allowed to execute '/usr/bin/systemctl restart httpd' as root on servera."
+      - "sudo: parse error in /etc/sudoers.d/operators near line 1"
+      - "sudo: no valid sudoers sources found, quitting"
+    summary: |
+      sudo found no rule in `/etc/sudoers` or `/etc/sudoers.d/` that matches the user (directly or through a group), or
+      the rule does not cover the command. On RHEL the usual grant is membership in the [[wheel-group]]; tasks often add
+      a drop-in such as `%operators ALL=(ALL) ALL`. `sudo -l -U USER` (as root) shows exactly what sudo thinks the user
+      may do - start there.
+    causes:
+      - title: 'The user is not in the group the rule names (often lost through usermod -G without -a)'
+        evidence:
+          - run: 'id petra'
+            look_for: "Whether wheel (or the group in the drop-in) appears in groups=."
+          - run: 'sudo -l -U petra'
+            look_for: "'User petra is not allowed to run sudo on servera' versus a list of allowed commands."
+        fix: |
+          Add the group back **without** removing the others:
+          ```bash
+          usermod -aG wheel petra
+          ```
+          `usermod -G wheel petra` (no `-a`) *replaces* the supplementary groups - a classic way to lose access elsewhere.
+          The user needs a new login for the group to apply.
+        verify: "sudo -l -U petra lists (ALL) ALL, and in a new login su - petra -c 'sudo -v' accepts the password."
+        lesson: passwords-sudo
+        lab: USR-03
+      - title: 'The rule names a group or user that does not exist (typo)'
+        evidence:
+          - run: 'cat /etc/sudoers.d/operators'
+            look_for: "The name after %, for example %operator while the group is operators."
+          - run: 'getent group operator operators'
+            look_for: "Only one of the names exists."
+        fix: |
+          Edit the drop-in with visudo, which checks the syntax before saving:
+          ```bash
+          visudo -f /etc/sudoers.d/operators       # %operators ALL=(ALL) ALL
+          ```
+        verify: "visudo -c reports parsed OK for every file and sudo -l -U petra shows the rule."
+        lesson: passwords-sudo
+        lab: USR-03
+      - title: 'The drop-in has a syntax error or is ignored because of its file name'
+        evidence:
+          - run: 'visudo -c'
+            look_for: "A syntax error with file and line, or a file not mentioned at all."
+          - run: 'ls -l /etc/sudoers.d/'
+            look_for: "A file name containing a dot or ending in ~ (such files are skipped), or a file with wrong mode (it should be 0440, owner root)."
+          - run: 'grep -n includedir /etc/sudoers'
+            look_for: "The include line for /etc/sudoers.d must still be present."
+        fix: |
+          ```bash
+          mv /etc/sudoers.d/ops.conf /etc/sudoers.d/operators   # no dots in the name
+          chmod 0440 /etc/sudoers.d/operators
+          visudo -c
+          ```
+          A syntax error in any sudoers file can stop sudo for **everyone**; then fix it as root (`su -`) or, if root's
+          password is unknown, from the boot loader (see [boot troubleshooting](/learn/boot-troubleshooting)).
+        verify: "visudo -c ends with parsed OK for every file."
+        lesson: passwords-sudo
+        lab: USR-03
+      - title: 'The rule exists but does not include this command or target user'
+        evidence:
+          - run: 'sudo -l -U petra'
+            look_for: "A restricted list such as (root) /usr/bin/systemctl restart httpd - other commands get 'Sorry, user petra is not allowed to execute'."
+        fix: |
+          Grant exactly what the task specifies - no more - with the command's **full path** (`command -v systemctl`):
+          ```bash
+          visudo -f /etc/sudoers.d/webops   # %webops ALL=(root) /usr/bin/systemctl restart httpd, /usr/bin/systemctl reload httpd
+          ```
+        verify: "sudo -l -U petra lists the intended commands and nothing more."
+        lesson: passwords-sudo
+        lab: USR-02
+    never: |
+      Do not "solve" it with `ALL ALL=(ALL) NOPASSWD: ALL`, by adding everyone to wheel, or by editing `/etc/sudoers`
+      without `visudo` (one typo can lock out every administrator).
+    objectives: [USERS-04, USERS-03]
+    related: [account-expired, su-login-shell-fails]
+    cases: [sudo-dropin-with-dot]
+
+  - id: account-expired
+    title: 'User cannot log in although the password is correct (expired or locked account)'
+    areas: [users]
+    messages:
+      - "Your account has expired; please contact your system administrator."
+      - "You are required to change your password immediately (administrator enforced)."
+      - "You are required to change your password immediately (password expired)."
+      - "Authentication failure"
+      - "Permission denied, please try again."
+    summary: |
+      PAM checks more than the password: the **account** may be past its expiry date, the **password** may be past its
+      maximum age (or forced to change with `chage -d 0`), or the password may be **locked** (a `!` in front of the hash
+      in `/etc/shadow`). Each has its own command to read and fix it. Test the way the user logs in (`ssh nina@servera`,
+      or `su - nina` from a non-root account): `su` run by root skips the password and, with the RHEL PAM defaults,
+      also the account checks, so it can succeed even for an expired or locked account.
+    causes:
+      - title: 'The account expiry date is in the past'
+        evidence:
+          - run: 'chage -l nina'
+            look_for: "'Account expires' with a date that has passed (and not 'never')."
+        fix: |
+          ```bash
+          chage -E -1 nina             # never expires
+          chage -E 2027-06-30 nina     # or the date the task gives
+          ```
+        verify: "chage -l nina shows Account expires: never (or the new date) and the user can log in."
+        lesson: passwords-sudo
+        lab: USR-03
+      - title: 'The password has expired or must be changed at next login'
+        evidence:
+          - run: 'chage -l nina'
+            look_for: "'Password expires' in the past, 'Last password change: password must be changed', or a small Maximum."
+        fix: |
+          This is often intended (`chage -d 0` forces a change). The user sets a new password at login. If the aging
+          policy itself is wrong, correct it:
+          ```bash
+          chage -M 90 -W 7 nina       # maximum age and warning period from the task
+          passwd nina                 # as root, if the task says to set a password
+          ```
+        verify: "chage -l nina shows the intended aging values."
+        lesson: passwords-sudo
+        lab: USR-02
+      - title: 'The password is locked'
+        evidence:
+          - run: 'passwd -S nina'
+            look_for: "A lock flag in the second field (L or LK depending on the passwd implementation) instead of P/PS."
+          - run: "getent shadow nina | cut -d: -f2 | cut -c1"
+            look_for: "! - the hash is prefixed, so no password can match."
+        fix: |
+          ```bash
+          usermod -U nina       # or: passwd -u nina
+          ```
+        verify: "passwd -S nina shows the password as set (not locked)."
+        lesson: passwords-sudo
+        lab: USR-01
+      - title: 'The account has no usable login shell'
+        evidence:
+          - run: 'getent passwd nina'
+            look_for: "/sbin/nologin or a shell that does not exist ('This account is currently not available')."
+        fix: |
+          See the related entry on login shells; `usermod -s /bin/bash nina` if the account is for people.
+        verify: "su - nina -c id works."
+        lesson: users-groups
+        lab: FUND-02
+    objectives: [USERS-02, USERS-01]
+    related: [su-login-shell-fails, sudo-not-in-sudoers, ssh-permission-denied-publickey]
+    cases: []
