@@ -74,7 +74,7 @@ cases:
     takeaway: "For NFS, _netdev is implied; nofail decides whether the boot waits, and only autofs retries when the server comes back."
     lessons: [nfs-autofs, persistent-mounts-swap]
     labs: [NFS-01, NFS-02, NFS-03, INT-03]
-    errors: []
+    errors: [nfs-mount-timeout]
 
   - id: autofs-master-map-ignored
     title: autofs is running, /remote stays empty
@@ -143,4 +143,4 @@ cases:
     takeaway: "autofs reads only *.autofs files in auto.master.d, and indirect maps show a key only after you access it."
     lessons: [nfs-autofs]
     labs: [AUTOFS-01, NFS-03, NFS-02]
-    errors: []
+    errors: [autofs-no-such-file]

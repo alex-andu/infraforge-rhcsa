@@ -73,7 +73,7 @@ cases:
     takeaway: "Root ignores file permissions: test access as the user who needs it, and walk the whole path with namei -l."
     lessons: [permissions, troubleshooting-method]
     labs: [PERM-04, PERM-01, PERM-02]
-    errors: []
+    errors: [permission-denied]
 
   - id: setgid-directory-umask
     title: Shared directory, files nobody else can edit
@@ -140,4 +140,4 @@ cases:
     takeaway: "setgid fixes the group of new files, the umask decides whether that group can write, and mv keeps whatever the file had."
     lessons: [permissions, users-groups]
     labs: [PERM-04, PERM-02, PERM-03]
-    errors: []
+    errors: [shared-dir-wrong-group]

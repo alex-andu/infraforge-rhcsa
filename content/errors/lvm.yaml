@@ -97,7 +97,7 @@ errors:
       on the extended LV to make df show the new size: that creates an empty file system.
     objectives: [FS-04, STOR-04]
     related: [no-space-left, lvm-insufficient-extents, mount-source-not-found]
-    cases: []
+    cases: [lvextend-without-filesystem]
 
   - id: pv-device-excluded
     title: 'pvcreate or vgextend refuses a device (partitioned, excluded by a filter, signature found)'

@@ -110,7 +110,7 @@ errors:
       zone, and label the port.
     objectives: [RUN-09, NET-04, SEC-01, SEC-07]
     related: [port-bind-denied, firewall-rule-gone, could-not-resolve-host, network-unreachable, ssh-connection-refused, job-failed-control-process]
-    cases: []
+    cases: [service-works-only-on-localhost]
 
   - id: could-not-resolve-host
     title: 'Could not resolve host / Name or service not known'
@@ -288,7 +288,7 @@ errors:
       and a profile is the only configuration that is both persistent and graded.
     objectives: [NET-01, NET-03]
     related: [network-unreachable, hostname-lost-after-reboot]
-    cases: []
+    cases: [ip-addr-lost-on-restart]
 
   - id: hostname-lost-after-reboot
     title: 'The host name is back to the old one after a reboot'
@@ -322,7 +322,7 @@ errors:
         lab: NET-02
     objectives: [NET-02]
     related: [profile-not-active-after-reboot, service-not-started-after-reboot]
-    cases: []
+    cases: [hostname-reverts]
 
   - id: chrony-not-synchronised
     title: 'Time is not synchronised (chronyc sources shows ^? or nothing)'
@@ -380,4 +380,4 @@ errors:
         lab: TIME-01
     objectives: [DEPLOY-04]
     related: [wrong-time-zone, unit-masked]
-    cases: []
+    cases: [chrony-not-synced]

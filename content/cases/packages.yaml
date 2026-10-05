@@ -79,4 +79,4 @@ cases:
     takeaway: "A repository is only as persistent as the path its baseurl points to."
     lessons: [dnf-repositories, persistent-mounts-swap]
     labs: [SW-01, SW-03, SW-05]
-    errors: []
+    errors: [dnf-metadata-download-failed]

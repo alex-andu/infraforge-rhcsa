@@ -76,7 +76,7 @@ cases:
     takeaway: "ip changes the kernel now; NetworkManager profiles decide what the kernel gets at every boot."
     lessons: [networkmanager]
     labs: [NET-01, NET-02, NET-03]
-    errors: []
+    errors: [profile-not-active-after-reboot]
 
   - id: hostname-reverts
     title: The host name that changed back
@@ -130,7 +130,7 @@ cases:
     takeaway: "hostname renames the machine until the next boot; hostnamectl set-hostname renames it for good."
     lessons: [networkmanager, exam-strategy]
     labs: [EXAM-02, INT-01]
-    errors: []
+    errors: [hostname-lost-after-reboot]
 
   - id: chrony-not-synced
     title: chronyd configured, clock still drifting
@@ -202,4 +202,4 @@ cases:
     takeaway: "chronyd reads its configuration only at start: edit, restart, then prove it with chronyc sources."
     lessons: [time-sync, firewalld]
     labs: [TIME-01, SYS-03]
-    errors: []
+    errors: [chrony-not-synchronised]

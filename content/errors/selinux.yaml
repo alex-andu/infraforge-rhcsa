@@ -90,7 +90,7 @@ errors:
       lost at the next relabel, and `audit2allow` on a labelling problem builds a module that hides the real error.
     objectives: [SEC-05, SEC-06, SEC-07, SEC-08, RUN-07]
     related: [httpd-403-forbidden, port-bind-denied, selinux-change-lost, permission-denied]
-    cases: []
+    cases: [httpd-403-after-mv]
 
   - id: httpd-403-forbidden
     title: 'httpd answers 403 Forbidden for a new or moved DocumentRoot'
@@ -175,7 +175,7 @@ errors:
       works until the next relabel - use `semanage fcontext` + `restorecon`.
     objectives: [SEC-05, SEC-06, FS-05, RUN-09]
     related: [avc-denials, permission-denied, job-failed-control-process, service-unreachable]
-    cases: []
+    cases: [chcon-label-reverted, httpd-403-after-mv]
 
   - id: port-bind-denied
     title: 'A service cannot bind its custom port (SELinux port label, port in use)'
@@ -236,7 +236,7 @@ errors:
       not set SELinux permissive: one `semanage port` command is the persistent, correct fix.
     objectives: [SEC-07, RUN-09]
     related: [avc-denials, service-unreachable, ssh-connection-refused, job-failed-control-process]
-    cases: []
+    cases: [httpd-custom-port-selinux]
 
   - id: selinux-change-lost
     title: 'An SELinux fix stops working after a reboot or relabel (or SELinux is not enforcing)'
@@ -293,4 +293,4 @@ errors:
         lab: SEL-01
     objectives: [SEC-04, SEC-06, SEC-08]
     related: [avc-denials, httpd-403-forbidden, service-not-started-after-reboot]
-    cases: []
+    cases: [selinux-boolean-without-p, chcon-label-reverted]

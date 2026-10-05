@@ -81,7 +81,7 @@ cases:
     takeaway: "A hand mount proves the file system, not the fstab line: test every new line with umount, mount -a and findmnt --verify before you reboot."
     lessons: [persistent-mounts-swap, boot-troubleshooting, partitions-filesystems]
     labs: [TRB-01, STG-05, STG-06, EXAM-02]
-    errors: []
+    errors: [emergency-mode, mount-source-not-found]
 
   - id: swap-missing-after-reboot
     title: The swap that disappeared after a reboot
@@ -151,7 +151,7 @@ cases:
     takeaway: "swapon is for now and fstab is for every boot; test the fstab line with swapoff and swapon -a."
     lessons: [persistent-mounts-swap, lvm]
     labs: [STG-05, LVM-02, EXAM-02]
-    errors: []
+    errors: [swap-not-active-after-reboot]
 
   - id: deleted-file-fills-disk
     title: Deleted the log, the disk is still full
@@ -222,4 +222,4 @@ cases:
     takeaway: "Space comes back when the last name and the last open handle are gone: rm alone does not close a running program's file."
     lessons: [processes, files-and-links, partitions-filesystems]
     labs: [PROC-01]
-    errors: []
+    errors: [no-space-left]

@@ -494,7 +494,11 @@ a.card.tile:hover { border-color: var(--accent); text-decoration: none; }
 .complete-list > div { display: flex; gap: 6px; align-items: baseline; font-size: 12.5px; }
 @media print {
   .sidebar, .topbar, .no-print, nav.toc { display: none !important; }
+  .app, .main, .content { display: block !important; height: auto !important; overflow: visible !important; }
   .lesson { display: block !important; }
-  body, .main, .page { background: #fff !important; color: #000 !important; }
+  body, .main, .page { background: #fff !important; }
   .page { padding: 0 !important; max-width: none !important; }
+  table, pre, .code, .diagram { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  td code { white-space: pre-wrap; overflow-wrap: anywhere; }
 }

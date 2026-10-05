@@ -63,7 +63,7 @@ cases:
     takeaway: "enable is for the next boot, start is for now; enable --now does both, and is-enabled plus is-active proves both."
     lessons: [systemd-services, exam-strategy]
     labs: [SYS-01, SYS-02, SYS-03, EXAM-02]
-    errors: []
+    errors: [service-not-started-after-reboot]
 
   - id: timer-never-fires
     title: The timer that never fired
@@ -147,7 +147,7 @@ cases:
     takeaway: "Enable and start the .timer, not the .service; prove it with systemctl list-timers."
     lessons: [scheduling, systemd-services]
     labs: [SCHED-01, SYS-02]
-    errors: []
+    errors: [timer-never-fires]
 
   - id: default-target-isolate
     title: Back to the graphical login after a reboot
@@ -201,4 +201,4 @@ cases:
     takeaway: "isolate switches targets now; set-default chooses the target for every boot."
     lessons: [systemd-services, boot-troubleshooting]
     labs: [SYS-01, SYS-02, TRB-04]
-    errors: []
+    errors: [wrong-boot-target]

@@ -83,4 +83,4 @@ cases:
     takeaway: "A file written at rd.break has no SELinux label: touch /.autorelabel before you leave the chroot."
     lessons: [boot-troubleshooting, selinux-fundamentals]
     labs: [TRB-04]
-    errors: []
+    errors: [password-rejected-after-reset]

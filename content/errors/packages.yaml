@@ -75,7 +75,7 @@ errors:
       packages from it are then missing - and do not switch off `gpgcheck` as part of repairing access.
     objectives: [SW-01, DEPLOY-05]
     related: [dnf-no-match, dnf-gpg-check-failed, could-not-resolve-host]
-    cases: []
+    cases: [local-repo-iso-not-mounted]
 
   - id: dnf-no-match
     title: 'No match for argument / Unable to find a match'

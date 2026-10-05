@@ -60,7 +60,7 @@ errors:
       still breaks inside (every command gets a trailing `\r`), and the task asked for an executable script.
     objectives: [SCRIPT-01, TOOLS-07]
     related: [script-permission-denied, script-command-not-found]
-    cases: []
+    cases: [script-runs-only-for-author]
 
   - id: script-command-not-found
     title: '"command not found" for a script or a program that exists'
@@ -175,7 +175,7 @@ errors:
         lesson: persistent-mounts-swap
     objectives: [SCRIPT-01, TOOLS-10, FS-05]
     related: [permission-denied, script-bad-interpreter, script-command-not-found]
-    cases: []
+    cases: [script-runs-only-for-author]
 
   - id: su-login-shell-fails
     title: 'A user cannot log in or su to the account although the password is right'

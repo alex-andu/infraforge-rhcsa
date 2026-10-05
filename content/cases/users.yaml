@@ -64,7 +64,7 @@ cases:
     takeaway: "Drop-ins in /etc/sudoers.d must have names without dots; visudo -c lists the files sudo really reads."
     lessons: [passwords-sudo]
     labs: [USR-03, USR-01, USR-02]
-    errors: []
+    errors: [sudo-not-in-sudoers]
 
   - id: group-membership-needs-new-login
     title: Added to the group, still denied
@@ -118,4 +118,4 @@ cases:
     takeaway: "Group changes reach new logins only; check the session with id, the database with id USER."
     lessons: [users-groups, permissions]
     labs: [USR-03, PERM-04, USR-01]
-    errors: []
+    errors: [permission-denied, shared-dir-wrong-group]

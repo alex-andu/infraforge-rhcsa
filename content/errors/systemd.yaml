@@ -78,7 +78,7 @@ errors:
       Do not set SELinux permissive to get past a denial in the log - fix the label, port or boolean.
     objectives: [RUN-09, DEPLOY-02, RUN-07]
     related: [unit-start-limit-hit, port-bind-denied, httpd-403-forbidden, unit-not-found, script-bad-interpreter]
-    cases: []
+    cases: [httpd-custom-port-selinux]
 
   - id: unit-not-found
     title: 'Unit not found / Unit file does not exist'
@@ -267,7 +267,7 @@ errors:
         lab: SYS-02
     objectives: [DEPLOY-02, NET-03, RUN-09]
     related: [unit-masked, job-failed-control-process, swap-not-active-after-reboot, firewall-rule-gone]
-    cases: []
+    cases: [service-enabled-not-started]
 
   - id: timer-never-fires
     title: 'A systemd timer never runs its job'
@@ -315,7 +315,7 @@ errors:
         lab: SCHED-01
     objectives: [DEPLOY-01]
     related: [cron-job-never-runs, job-failed-control-process]
-    cases: []
+    cases: [timer-never-fires]
 
   - id: wrong-time-zone
     title: 'The clock shows the wrong local time (time zone)'

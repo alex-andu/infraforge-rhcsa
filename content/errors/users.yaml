@@ -81,7 +81,7 @@ errors:
       without `visudo` (one typo can lock out every administrator).
     objectives: [USERS-04, USERS-03]
     related: [account-expired, su-login-shell-fails]
-    cases: []
+    cases: [sudo-dropin-with-dot]
 
   - id: account-expired
     title: 'User cannot log in although the password is correct (expired or locked account)'

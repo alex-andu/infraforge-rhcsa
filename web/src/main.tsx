@@ -105,4 +105,9 @@ function App() {
   );
 }
 
+// Print in the light theme (cheat sheets and reference pages are meant to be printed), whatever the screen theme.
+let screenTheme: string | undefined;
+window.addEventListener('beforeprint', () => { screenTheme = document.documentElement.dataset.theme; document.documentElement.dataset.theme = 'light'; });
+window.addEventListener('afterprint', () => { if (screenTheme) document.documentElement.dataset.theme = screenTheme; });
+
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><App /></BrowserRouter></StrictMode>);

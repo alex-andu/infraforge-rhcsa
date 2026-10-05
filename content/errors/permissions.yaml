@@ -123,7 +123,7 @@ errors:
       port, with SELinux enforcing.
     objectives: [FS-05, TOOLS-10, SEC-06]
     related: [shared-dir-wrong-group, httpd-403-forbidden, avc-denials, script-permission-denied, nfs-access-denied]
-    cases: []
+    cases: [group-membership-needs-new-login, root-can-read-user-cannot]
 
   - id: shared-dir-wrong-group
     title: 'Team members cannot edit each other''s files in a shared directory'
@@ -187,7 +187,7 @@ errors:
       the setgid/ownership design the task is testing. Fix the group, the setgid bit and the default mode instead.
     objectives: [FS-05, SEC-02, TOOLS-10]
     related: [permission-denied, rm-operation-not-permitted]
-    cases: []
+    cases: [group-membership-needs-new-login, setgid-directory-umask]
 
   - id: rm-operation-not-permitted
     title: 'Cannot delete or rename a file you can write to'

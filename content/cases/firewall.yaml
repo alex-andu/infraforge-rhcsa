@@ -74,7 +74,7 @@ cases:
     takeaway: "firewall-cmd without --permanent changes only the present; the next reload or reboot rebuilds the rules from the permanent configuration."
     lessons: [firewalld, exam-strategy]
     labs: [FW-03, FW-01, EXAM-02]
-    errors: []
+    errors: [firewall-rule-gone]
 
   - id: service-works-only-on-localhost
     title: It works on localhost
@@ -148,4 +148,4 @@ cases:
     takeaway: "A test from the server itself skips the firewall: prove a network service from another host."
     lessons: [firewalld, troubleshooting-method, systemd-services]
     labs: [TRB-02, FW-01, FW-02, INT-02]
-    errors: []
+    errors: [service-unreachable]

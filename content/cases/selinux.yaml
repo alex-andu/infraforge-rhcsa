@@ -68,7 +68,7 @@ cases:
     takeaway: "Every 'it works now' needs a second question: what will set this again at boot?"
     lessons: [selinux-troubleshooting, selinux-fundamentals, exam-strategy]
     labs: [EXAM-02, INT-01, SEL-01]
-    errors: []
+    errors: [selinux-change-lost]
 
   - id: chcon-label-reverted
     title: The label that came back wrong
@@ -142,7 +142,7 @@ cases:
     takeaway: "chcon changes a file; semanage fcontext changes the rule, and restorecon always obeys the rule."
     lessons: [selinux-fundamentals, selinux-troubleshooting]
     labs: [SEL-01, SEL-03, SEL-TRB-01]
-    errors: []
+    errors: [selinux-change-lost, httpd-403-forbidden]
 
   - id: httpd-403-after-mv
     title: 403 after moving the new site into place
@@ -201,7 +201,7 @@ cases:
     takeaway: "mv carries the old label with it; after moving files into a service's directory, run restorecon -Rv on the target."
     lessons: [selinux-fundamentals, selinux-troubleshooting]
     labs: [SEL-TRB-01, SEL-01, TRB-02]
-    errors: []
+    errors: [httpd-403-forbidden, avc-denials]
 
   - id: httpd-custom-port-selinux
     title: httpd will not start on its new port
@@ -273,4 +273,4 @@ cases:
     takeaway: "A service that cannot bind a new port under enforcing mode needs a port label (semanage port), never a permissive SELinux."
     lessons: [selinux-troubleshooting, selinux-fundamentals, firewalld]
     labs: [SEL-TRB-01, SEL-03]
-    errors: []
+    errors: [port-bind-denied, job-failed-control-process]

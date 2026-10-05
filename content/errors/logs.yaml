@@ -51,7 +51,7 @@ errors:
         lab: LOG-01
     objectives: [RUN-08, RUN-07]
     related: [journal-shows-nothing, rsyslog-rule-no-output]
-    cases: []
+    cases: [journal-lost-at-reboot]
 
   - id: journal-shows-nothing
     title: 'journalctl shows nothing (or too little) for a service or time range'

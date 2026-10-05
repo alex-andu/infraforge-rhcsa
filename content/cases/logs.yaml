@@ -67,4 +67,4 @@ cases:
     takeaway: "Unless /var/log/journal exists or Storage=persistent is set, the journal forgets everything at shutdown: set it up before you need it."
     lessons: [logs-journal]
     labs: [LOG-01, TRB-04]
-    errors: []
+    errors: [journal-lost-after-reboot]

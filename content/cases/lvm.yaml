@@ -67,4 +67,4 @@ cases:
     takeaway: "An LV is a container; grow what is inside it too, ideally in one step with lvextend -r."
     lessons: [lvm]
     labs: [LVM-04, LVM-02, INT-04]
-    errors: []
+    errors: [lv-extended-df-unchanged]

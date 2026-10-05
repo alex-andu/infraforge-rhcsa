@@ -78,7 +78,7 @@ errors:
         lab: SYS-03
     objectives: [DEPLOY-01]
     related: [timer-never-fires, script-command-not-found, script-bad-interpreter]
-    cases: []
+    cases: [cron-percent-sign]
 
   - id: process-cannot-be-killed
     title: 'A process cannot be killed or reniced, or it keeps coming back'

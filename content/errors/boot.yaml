@@ -115,7 +115,7 @@ errors:
       without `mount -a` and `findmnt --verify` first is how a server ends up in emergency mode in the first place.
     objectives: [STOR-05, RUN-02, FS-01]
     related: [mount-wrong-fs-type, mount-source-not-found, mount-point-does-not-exist, swap-not-active-after-reboot, password-rejected-after-reset]
-    cases: []
+    cases: [fstab-partuuid-emergency-mode]
 
   - id: wrong-boot-target
     title: 'The system boots into the wrong target (graphical, text or rescue)'
@@ -159,7 +159,7 @@ errors:
         lab: BOOT-02
     objectives: [DEPLOY-03, RUN-02]
     related: [kernel-argument-not-applied, emergency-mode]
-    cases: []
+    cases: [default-target-isolate]
 
   - id: kernel-argument-not-applied
     title: 'A kernel argument or boot loader change is not used at the next boot'
@@ -262,4 +262,4 @@ errors:
       (or `restorecon /etc/shadow` from inside the booted system) is the fix.
     objectives: [RUN-03, SEC-06]
     related: [emergency-mode, selinux-change-lost]
-    cases: []
+    cases: [rd-break-without-autorelabel]

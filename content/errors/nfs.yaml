@@ -108,7 +108,7 @@ errors:
         lab: NET-03
     objectives: [FS-02]
     related: [nfs-access-denied, service-unreachable]
-    cases: []
+    cases: [nfs-mount-delays-boot]
 
   - id: nfs-stale-file-handle
     title: 'Stale file handle on an NFS mount'
@@ -203,4 +203,4 @@ errors:
       task asks for on-demand mounting - autofs manages the mount point and the grader checks for autofs.
     objectives: [FS-03]
     related: [nfs-access-denied, nfs-mount-timeout, nfs-stale-file-handle]
-    cases: []
+    cases: [autofs-master-map-ignored]

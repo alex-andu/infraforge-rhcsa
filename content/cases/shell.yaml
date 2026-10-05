@@ -68,7 +68,7 @@ cases:
     takeaway: "Cron is not your shell: % is special, PATH is minimal and nothing from your profile is loaded."
     lessons: [scheduling, scripting-automation]
     labs: [SCHED-01, SYS-03, SYS-02]
-    errors: []
+    errors: [cron-job-never-runs]
 
   - id: script-runs-only-for-author
     title: The script only its author can run
@@ -146,4 +146,4 @@ cases:
     takeaway: "Others need r and x on a script, because the interpreter reads it: test it as another user."
     lessons: [scripting-basics, permissions]
     labs: [SCRIPT-04, PERM-03]
-    errors: []
+    errors: [script-permission-denied, script-bad-interpreter]
