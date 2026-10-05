@@ -1,0 +1,206 @@
+# Error / symptom library: NFS client mounts and autofs.
+errors:
+  - id: nfs-access-denied
+    title: 'mount.nfs: access denied by server (or the server reports No such file or directory)'
+    areas: [nfs]
+    messages:
+      - "mount.nfs: access denied by server while mounting serverb:/exports/reports"
+      - "reason given by server: No such file or directory"
+    summary: |
+      The client reached the NFS server, and the server refused **this path for this client**. Compare what you ask for
+      with what the server exports: `showmount -e serverb` lists the exported paths (and, depending on the server, the
+      allowed clients). At boot the same failure is quiet - the share is simply not mounted - so look in the mount unit's
+      log. See [NFS and autofs](/learn/nfs-autofs).
+    causes:
+      - title: 'The export path is misspelt'
+        evidence:
+          - run: 'showmount -e serverb'
+            look_for: "The exact exported paths (/exports/reports, not /exports/raports or /export/reports)."
+          - run: 'journalctl -b -u reports.mount --no-pager; grep nfs /etc/fstab'
+            look_for: "mounting serverb:/exports/raports failed, reason given by server: No such file or directory - and the same typo in fstab."
+        fix: |
+          ```bash
+          vim /etc/fstab        # serverb:/exports/reports  /reports  nfs  defaults,_netdev  0 0
+          systemctl daemon-reload
+          mount /reports
+          ```
+        verify: 'findmnt /reports shows serverb:/exports/reports and the files are listed.'
+        lesson: nfs-autofs
+        lab: NFS-03
+      - title: 'This client is not allowed by the export'
+        evidence:
+          - run: "exportfs -v      # on the NFS server"
+            look_for: "The client list of the export (a host name, network such as 10.20.0.0/24, or *) - your client's address is not covered."
+          - run: 'ip -br address     # on the client'
+            look_for: "The address the server sees."
+        fix: |
+          On the server (if that is part of the task), allow the client and re-export:
+          ```bash
+          vim /etc/exports      # /exports/reports  10.20.0.0/24(rw)
+          exportfs -r
+          ```
+          On a client-only task, check that you use the address/name the server expects.
+        verify: 'exportfs -v on the server shows the client, and mount on the client succeeds.'
+        lesson: nfs-autofs
+      - title: 'The share was mounted by hand and never added to fstab (gone after reboot)'
+        evidence:
+          - run: 'findmnt -t nfs,nfs4; grep -E ''nfs'' /etc/fstab'
+            look_for: "No fstab line for the share."
+        fix: |
+          ```bash
+          echo 'serverb:/exports/reports  /reports  nfs  defaults,_netdev  0 0' >> /etc/fstab
+          systemctl daemon-reload
+          mount -a
+          ```
+          (Or configure autofs if the task asks for on-demand mounting.)
+        verify: 'umount /reports; mount -a; findmnt /reports shows the share again.'
+        lesson: nfs-autofs
+        lab: NFS-01
+    objectives: [FS-02, STOR-05]
+    related: [nfs-mount-timeout, autofs-no-such-file, permission-denied]
+    cases: []
+
+  - id: nfs-mount-timeout
+    title: 'An NFS mount hangs, times out or is refused'
+    areas: [nfs, networking, firewall]
+    messages:
+      - "mount.nfs: Connection timed out"
+      - "mount.nfs: No route to host"
+      - "mount.nfs: Connection refused"
+      - "clnt_create: RPC"
+    summary: |
+      The client did not get an answer from an NFS server at all. NFSv4 needs only TCP port 2049; `showmount` also needs
+      the `rpc-bind` and `mountd` services. Prove reachability step by step from the client.
+    causes:
+      - title: 'The server''s firewall does not allow NFS'
+        evidence:
+          - run: 'timeout 3 bash -c ''</dev/tcp/serverb/2049'' && echo open'
+            look_for: "open - otherwise the port is blocked or nothing listens."
+          - run: "firewall-cmd --list-services     # on the NFS server"
+            look_for: "nfs (and for showmount: mountd, rpc-bind) in the list."
+        fix: |
+          On the server:
+          ```bash
+          firewall-cmd --permanent --add-service=nfs --add-service=mountd --add-service=rpc-bind
+          firewall-cmd --reload
+          ```
+        verify: 'showmount -e serverb lists the exports from the client.'
+        lesson: nfs-autofs
+      - title: 'The NFS server service is not running'
+        evidence:
+          - run: "systemctl status nfs-server     # on the NFS server"
+            look_for: "inactive or disabled."
+        fix: |
+          ```bash
+          systemctl enable --now nfs-server     # on the server
+          ```
+        verify: 'systemctl is-active nfs-server prints active on the server.'
+        lesson: nfs-autofs
+      - title: 'The client cannot resolve or reach the server'
+        evidence:
+          - run: 'getent hosts serverb; ping -c 2 serverb'
+            look_for: "The right address and replies."
+        fix: |
+          See [could not resolve host](/errors/could-not-resolve-host) and
+          [network is unreachable](/errors/network-unreachable).
+        verify: 'ping and showmount -e serverb work from the client.'
+        lesson: networkmanager
+        lab: NET-03
+    objectives: [FS-02]
+    related: [nfs-access-denied, service-unreachable]
+    cases: []
+
+  - id: nfs-stale-file-handle
+    title: 'Stale file handle on an NFS mount'
+    areas: [nfs]
+    messages:
+      - "Stale file handle"
+      - "ls: cannot access '/reports': Stale file handle"
+    summary: |
+      The client holds a reference (file handle) to a directory or file that no longer exists **on the server** in that
+      form: the exported directory was deleted and re-created, the server's file system was replaced, or the export was
+      moved. The mount itself still looks present but every access fails.
+    causes:
+      - title: 'The exported directory or file system was replaced on the server'
+        evidence:
+          - run: 'findmnt -t nfs,nfs4; ls /reports'
+            look_for: "The mount listed, but ls fails with Stale file handle."
+          - run: 'showmount -e serverb'
+            look_for: "The export still listed (so a fresh mount will work)."
+        fix: |
+          Unmount (forcing if necessary) and mount again:
+          ```bash
+          umount -f /reports || umount -l /reports
+          mount /reports
+          ```
+        verify: 'ls /reports lists the files again.'
+        lesson: nfs-autofs
+        lab: NFS-01
+      - title: 'A single file was deleted on the server while open on the client'
+        evidence:
+          - run: 'ls -l /reports'
+            look_for: "The directory works; only one path gives Stale file handle."
+        fix: |
+          Close and reopen the file from the application (or re-run the command); no remount is needed.
+        verify: 'The file can be opened again (or is gone, if it was deleted on purpose).'
+        lesson: nfs-autofs
+        lab: NFS-01
+    objectives: [FS-02]
+    related: [nfs-access-denied, autofs-no-such-file]
+    cases: []
+
+  - id: autofs-no-such-file
+    title: 'An autofs path says No such file or directory'
+    areas: [nfs]
+    messages:
+      - "No such file or directory"
+      - "ls: cannot access '/shares/scratch': No such file or directory"
+    summary: |
+      With autofs, the directories under an indirect mount point appear only **when accessed by their full name**:
+      `ls /remote` may be empty and that is normal, but `ls /remote/alice` must mount the share. If even that fails,
+      check the service, the master map, the map line and finally the export itself. `automount -m` prints the maps
+      autofs has loaded. See [NFS and autofs](/learn/nfs-autofs).
+    causes:
+      - title: 'autofs is not running or not enabled'
+        evidence:
+          - run: 'systemctl is-active autofs; systemctl is-enabled autofs'
+            look_for: "inactive / disabled - nothing will mount on demand (and not after a reboot either)."
+        fix: |
+          ```bash
+          systemctl enable --now autofs
+          ```
+        verify: 'systemctl is-active autofs and is-enabled autofs report active and enabled.'
+        lesson: nfs-autofs
+        lab: NFS-03
+      - title: 'The master map names a map file that does not exist (or is not read)'
+        evidence:
+          - run: 'cat /etc/auto.master.d/*.autofs; ls -l /etc/auto.*'
+            look_for: "A map name such as /etc/auto.share while the file is /etc/auto.shares; or a master-map file in /etc/auto.master.d without the .autofs suffix (it is ignored)."
+          - run: 'automount -m | head -20'
+            look_for: "The mount point listed with its map - or missing."
+        fix: |
+          ```bash
+          echo '/shares  /etc/auto.shares' > /etc/auto.master.d/shares.autofs
+          systemctl reload autofs
+          ```
+        verify: 'automount -m shows /shares with /etc/auto.shares, and ls /shares/scratch lists the files.'
+        lesson: nfs-autofs
+        lab: NFS-03
+      - title: 'The map line is wrong (key, options or server path)'
+        evidence:
+          - run: 'cat /etc/auto.shares; showmount -e serverb'
+            look_for: "A key and location such as scratch  -rw  serverb:/exports/scratch whose path matches an export exactly (with a wildcard: *  -rw  serverb:/exports/homes/&)."
+          - run: 'journalctl -u autofs -b --no-pager | tail'
+            look_for: "mount(nfs) errors naming the path the server refused."
+        fix: |
+          Correct the line, then `systemctl reload autofs` and access the full path again. Test the location by hand
+          first: `mount serverb:/exports/scratch /mnt && umount /mnt`.
+        verify: 'ls /shares/scratch lists the files and findmnt /shares/scratch shows the NFS source.'
+        lesson: nfs-autofs
+        lab: AUTOFS-01
+    never: |
+      Do not "fix" autofs by creating the directory `/shares/scratch` yourself or adding the share to fstab when the
+      task asks for on-demand mounting - autofs manages the mount point and the grader checks for autofs.
+    objectives: [FS-03]
+    related: [nfs-access-denied, nfs-mount-timeout, nfs-stale-file-handle]
+    cases: []

@@ -1,0 +1,404 @@
+# Error / symptom library: partitions, file systems, mounts and swap.
+errors:
+  - id: mount-wrong-fs-type
+    title: 'mount: wrong fs type, bad option, bad superblock'
+    areas: [storage]
+    messages:
+      - "wrong fs type, bad option, bad superblock on /dev/vdb1, missing codepage or helper program, or other error."
+      - "dmesg(1) may have more information after failed mount system call."
+      - "you might need a /sbin/mount.<type> helper program"
+      - "Filesystem has duplicate UUID"
+      - "Structure needs cleaning"
+    summary: |
+      mount's catch-all message: the kernel refused to mount **this device with these options as this type**. The
+      message itself does not say which part is wrong, so check what the device really contains (`blkid`), read the
+      kernel's reason (`journalctl -k -n 20` or `dmesg | tail`), and compare with the command or fstab line.
+    causes:
+      - title: 'The device holds no file system, or another type than the one given'
+        evidence:
+          - run: 'blkid /dev/vdb1'
+            look_for: "TYPE=\"xfs\" (or ext4, vfat, swap) - or no output at all, meaning no file system has been created."
+          - run: 'grep vdb1 /etc/fstab; lsblk -f /dev/vdb'
+            look_for: "A type in fstab that differs from blkid's TYPE."
+        fix: |
+          Use the real type (or `auto`) in the command or fstab. Only if `blkid` shows nothing **and** the task says to
+          create one, make the file system:
+          ```bash
+          mkfs.xfs /dev/vdb1
+          ```
+        verify: 'mount -a is silent and findmnt /srv/data shows the expected FSTYPE.'
+        lesson: partitions-filesystems
+        lab: STG-01
+      - title: 'The wrong device was named (the whole disk instead of the partition, or another disk)'
+        evidence:
+          - run: 'lsblk -f'
+            look_for: "The file system sits on vdb1, not on vdb (or on another disk entirely)."
+        fix: |
+          Mount the partition (or LV) that carries the file system - by UUID in fstab:
+          ```bash
+          blkid -s UUID -o value /dev/vdb1
+          ```
+        verify: 'findmnt /srv/data shows the intended source.'
+        lesson: partitions-filesystems
+        lab: STG-06
+      - title: 'A mount option is misspelt or invalid for this file system'
+        evidence:
+          - run: 'journalctl -k -n 20 --no-pager'
+            look_for: "An unknown parameter or unrecognized mount option message naming the option."
+        fix: |
+          Correct the option in fstab (`defaults` is always valid), then `systemctl daemon-reload` and `mount -a`.
+        verify: 'findmnt --verify reports no errors.'
+        lesson: persistent-mounts-swap
+        lab: TRB-01
+      - title: 'An XFS snapshot or clone has the same UUID as a mounted file system'
+        evidence:
+          - run: 'journalctl -k -n 20 --no-pager | grep -i uuid'
+            look_for: "Filesystem has duplicate UUID ... - can't mount."
+        fix: |
+          ```bash
+          mount -o nouuid,ro /dev/vgdata/lvdata-snap /mnt/snap
+          ```
+        verify: 'findmnt /mnt/snap shows the snapshot mounted.'
+        lesson: lvm-snapshots
+        lab: LVM-03
+      - title: 'The mount helper for the type is not installed (nfs, cifs)'
+        evidence:
+          - run: 'rpm -q nfs-utils'
+            look_for: "package nfs-utils is not installed - mount cannot handle type nfs without /sbin/mount.nfs."
+        fix: |
+          ```bash
+          dnf install nfs-utils
+          ```
+        verify: 'ls /sbin/mount.nfs exists and the NFS mount works.'
+        lesson: nfs-autofs
+        lab: NFS-01
+      - title: 'The file system is damaged'
+        evidence:
+          - run: 'journalctl -k -n 30 --no-pager'
+            look_for: "Corruption, bad superblock or Structure needs cleaning messages for the device."
+        fix: |
+          With the file system unmounted: `xfs_repair /dev/vdb1` (XFS) or `fsck -y /dev/vdb1` (ext4), then mount again.
+        verify: 'The file system mounts and its files are readable.'
+        lesson: boot-troubleshooting
+        lab: TRB-01
+    objectives: [FS-01, STOR-05]
+    related: [emergency-mode, mount-source-not-found, mount-point-does-not-exist]
+    cases: []
+
+  - id: mount-point-does-not-exist
+    title: 'mount: mount point does not exist'
+    areas: [storage]
+    messages:
+      - "mount: /srv/data: mount point does not exist."
+    summary: |
+      The target directory is missing - never created, misspelt in the command or fstab, or it lives inside another file
+      system that is not mounted (yet). `mount` does not create it; at boot systemd usually does, which is why a missing
+      directory can go unnoticed until someone runs `mount -a`.
+    causes:
+      - title: 'The directory was never created (or was created on another host)'
+        evidence:
+          - run: 'ls -ld /srv/data'
+            look_for: "No such file or directory."
+        fix: |
+          ```bash
+          mkdir -p /srv/data
+          mount -a
+          ```
+        verify: 'findmnt /srv/data shows the file system.'
+        lesson: persistent-mounts-swap
+        lab: TRB-01
+      - title: 'The path in fstab or the command is misspelt'
+        evidence:
+          - run: 'grep -v ''^#'' /etc/fstab'
+            look_for: "A second field that differs from the directory the task names (/srv/date, /srv/Data...)."
+        fix: |
+          Correct the second field in `/etc/fstab`, then `systemctl daemon-reload` and `mount -a`.
+        verify: 'findmnt --verify reports no errors.'
+        lesson: persistent-mounts-swap
+        lab: TRB-01
+      - title: 'The mount point is inside a file system that is not mounted'
+        evidence:
+          - run: 'findmnt -T /data/archive'
+            look_for: "The TARGET of the containing file system is / instead of /data - the parent mount is missing."
+        fix: |
+          Mount the parent first (and make sure its fstab line comes earlier), then create the directory **inside** it.
+        verify: 'findmnt /data and findmnt /data/archive both show the right sources.'
+        lesson: persistent-mounts-swap
+        lab: STG-06
+    objectives: [FS-01, STOR-05]
+    related: [emergency-mode, mount-source-not-found]
+    cases: []
+
+  - id: mount-source-not-found
+    title: 'Mount source not found (special device does not exist, can''t find UUID or LABEL)'
+    areas: [storage, lvm]
+    messages:
+      - "special device /dev/vgdocs/archive does not exist."
+      - "can't find UUID="
+      - "can't find LABEL="
+      - "unreachable source"
+    summary: |
+      The first field of the fstab line (or the device in the command) does not resolve to any block device. UUIDs
+      change when a file system is re-created, LV paths change when an LV is renamed, and `/dev/vdX` names can change
+      between boots - which is why fstab entries should use `UUID=` or `LABEL=`.
+    causes:
+      - title: 'The UUID is wrong or belongs to an old file system'
+        evidence:
+          - run: 'findmnt --verify --verbose'
+            look_for: "[E] unreachable source: UUID=..."
+          - run: 'blkid'
+            look_for: "The real UUID of the device; compare it character by character."
+        fix: |
+          ```bash
+          blkid -s UUID -o value /dev/vdb1       # copy, do not retype
+          vim /etc/fstab
+          systemctl daemon-reload && mount -a
+          ```
+        verify: 'findmnt --verify is clean and findmnt /srv/records shows the file system.'
+        lesson: persistent-mounts-swap
+        lab: TRB-01
+      - title: 'The logical volume was renamed (or its VG is not active)'
+        evidence:
+          - run: 'lvs; ls -l /dev/vgdocs/'
+            look_for: "The LV under its new name (lv_archive instead of archive), or an LV whose attributes show it inactive."
+        fix: |
+          Use the new path, or better the UUID, in fstab; activate the VG if needed (`vgchange -ay vgdocs`):
+          ```bash
+          vim /etc/fstab       # /dev/vgdocs/lv_archive  /srv/archive  xfs  defaults  0 0
+          systemctl daemon-reload && mount -a
+          ```
+        verify: 'findmnt /srv/archive shows /dev/mapper/vgdocs-lv_archive.'
+        lesson: lvm
+        lab: LVM-04
+      - title: 'The label was never set, or the partition is not known to the kernel yet'
+        evidence:
+          - run: 'blkid -s LABEL /dev/vdb2; lsblk /dev/vdb'
+            look_for: "No LABEL on the device, or a partition created with parted that lsblk does not show yet."
+        fix: |
+          ```bash
+          xfs_admin -L backups /dev/vdb2       # XFS (unmounted); for ext4: e2label /dev/vdb2 backups
+          partprobe /dev/vdb                    # make the kernel re-read the partition table
+          ```
+        verify: 'blkid shows LABEL="backups" and mount -a mounts it.'
+        lesson: partitions-filesystems
+        lab: STG-05
+    objectives: [STOR-05, FS-01]
+    related: [emergency-mode, mount-wrong-fs-type, lv-extended-df-unchanged]
+    cases: []
+
+  - id: umount-target-busy
+    title: 'umount: target is busy'
+    areas: [storage]
+    messages:
+      - "umount: /srv/data: target is busy."
+    summary: |
+      Something still uses the file system: a process with an open file or its current directory inside it (very often
+      **your own shell**), another file system mounted below it, or active swap on it. Find the user, stop it, then unmount.
+    causes:
+      - title: 'A shell or process has its current directory or open files there'
+        evidence:
+          - run: 'fuser -vm /srv/data'
+            look_for: "The PIDs, users and commands using it (c = current directory, f = open file)."
+          - run: 'pwd'
+            look_for: "Your own shell inside /srv/data."
+        fix: |
+          ```bash
+          cd /
+          systemctl stop httpd          # if a service uses it
+          umount /srv/data
+          ```
+        verify: 'findmnt /srv/data prints nothing.'
+        lesson: partitions-filesystems
+        lab: STG-06
+      - title: 'Another file system is mounted below it'
+        evidence:
+          - run: 'findmnt -R /srv/data'
+            look_for: "Child mounts under the target."
+        fix: |
+          Unmount the children first (deepest first), or `umount -R /srv/data`.
+        verify: 'findmnt -R /srv/data prints nothing.'
+        lesson: persistent-mounts-swap
+        lab: STG-06
+      - title: 'A swap file or loop device on it is active'
+        evidence:
+          - run: 'swapon --show; losetup -a'
+            look_for: "A swap file or loop device whose backing file is under /srv/data."
+        fix: |
+          ```bash
+          swapoff /srv/data/swapfile
+          ```
+        verify: 'swapon --show no longer lists it, and umount succeeds.'
+        lesson: persistent-mounts-swap
+        lab: STG-05
+    never: |
+      `umount -l` (lazy) only detaches the name and lets the users keep writing to a file system you think is gone; and
+      `kill -9` on every PID that `fuser` prints may include your own shell or a database in the middle of a write.
+    objectives: [FS-01]
+    related: [device-busy-exclusive]
+    cases: []
+
+  - id: no-space-left
+    title: 'No space left on device'
+    areas: [storage, lvm]
+    messages:
+      - "No space left on device"
+      - "write error: No space left on device"
+    summary: |
+      Either the **blocks** or the **inodes** of the file system are used up - or space is held by files that were
+      deleted while a process still had them open. `df -h` and `df -i` on the path tell you which; `-T` adds the type.
+    causes:
+      - title: 'The file system is full'
+        evidence:
+          - run: 'df -hT /srv/reports'
+            look_for: "Use% at or near 100% and which file system the path really belongs to."
+          - run: 'du -xh --max-depth=1 /srv/reports | sort -h | tail'
+            look_for: "The directories that use the space."
+        fix: |
+          Remove or move what is not needed, or grow the file system - on LVM with `lvextend -r` (see
+          [LV extended but df unchanged](/errors/lv-extended-df-unchanged)).
+        verify: 'df -h /srv/reports shows free space and the write succeeds.'
+        lesson: lvm
+        lab: LVM-02
+      - title: 'The LV was extended but the file system was not'
+        evidence:
+          - run: 'lvs; df -h /srv/reports'
+            look_for: "LSize larger than the file system size df reports."
+        fix: |
+          ```bash
+          xfs_growfs /srv/reports        # ext4: resize2fs /dev/vgapp/lv_reports
+          ```
+        verify: 'df -h /srv/reports shows the new size.'
+        lesson: lvm
+        lab: LVM-04
+      - title: 'All inodes are used (many small files)'
+        evidence:
+          - run: 'df -i /srv/reports'
+            look_for: "IUse% 100% while df -h still shows free blocks (typical for ext4 with millions of small files)."
+        fix: |
+          Delete unneeded small files (for example old session or cache files); recreating ext4 with more inodes
+          (`mkfs.ext4 -i`) is a last resort that needs a backup.
+        verify: 'df -i shows free inodes.'
+        lesson: partitions-filesystems
+        lab: STG-06
+      - title: 'Deleted files are still held open by a process'
+        evidence:
+          - run: 'find /proc/[0-9]*/fd -lname ''*(deleted)'' -printf ''%p -> %l\n'' 2>/dev/null'
+            look_for: "Open file descriptors pointing to deleted files on that file system (df shows used space that du cannot find)."
+        fix: |
+          Restart or stop the process that holds them (for a log file, the owning service): `systemctl restart rsyslog`.
+        verify: 'df -h shows the space freed.'
+        lesson: processes
+        lab: PROC-01
+      - title: 'You are writing into the bare mount point while the file system is not mounted'
+        evidence:
+          - run: 'findmnt /srv/reports'
+            look_for: "No output: the data goes to the root file system, which then fills up."
+        fix: |
+          Mount the file system (`mount -a`), then move anything written underneath it in the meantime.
+        verify: 'findmnt /srv/reports shows the intended source.'
+        lesson: persistent-mounts-swap
+        lab: EXAM-02
+    objectives: [FS-04, STOR-06]
+    related: [lv-extended-df-unchanged, lvm-insufficient-extents]
+    cases: []
+
+  - id: swap-not-active-after-reboot
+    title: 'Swap is not active after a reboot'
+    areas: [storage, lvm]
+    messages:
+      - "read swap header failed"
+      - "insecure permissions 0644, 0600 suggested."
+    summary: |
+      `swapon` activates swap now; only an `/etc/fstab` line activates it at boot. Test the fstab line without
+      rebooting: `swapoff` the device, then `swapon -a` (which reads fstab) and `swapon --show`.
+    causes:
+      - title: 'There is no fstab line (it was activated by hand)'
+        evidence:
+          - run: 'swapon --show; grep -w swap /etc/fstab'
+            look_for: "The swap device active now but no fstab line for it."
+        fix: |
+          ```bash
+          echo "UUID=$(blkid -s UUID -o value /dev/vdb2)  none  swap  defaults  0 0" >> /etc/fstab
+          systemctl daemon-reload
+          swapoff /dev/vdb2 && swapon -a && swapon --show
+          ```
+        verify: 'swapon -a then swapon --show lists the device; free -h shows the added swap.'
+        lesson: persistent-mounts-swap
+        lab: STG-05
+      - title: 'The fstab line is wrong (UUID, type field, device path)'
+        evidence:
+          - run: 'grep -w swap /etc/fstab; blkid -t TYPE=swap'
+            look_for: "A UUID that blkid does not list, or a third field other than swap."
+        fix: |
+          Correct the line to `UUID=...  none  swap  defaults  0 0`, then test with `swapon -a`.
+        verify: 'swapon -a prints no error and swapon --show lists the device.'
+        lesson: persistent-mounts-swap
+        lab: EXAM-02
+      - title: 'The device was never formatted as swap (no mkswap), or the swap file has open permissions'
+        evidence:
+          - run: 'blkid /dev/vdb2'
+            look_for: "No TYPE=\"swap\" - swapon then fails with read swap header failed."
+          - run: 'ls -l /swapfile'
+            look_for: "A mode other than 600 (swapon warns about insecure permissions)."
+        fix: |
+          ```bash
+          mkswap /dev/vdb2               # destroys whatever is on vdb2 - check first
+          chmod 600 /swapfile            # for a swap file
+          ```
+          `mkswap` creates a **new UUID**: update fstab afterwards.
+        verify: 'blkid shows TYPE="swap" with the UUID used in fstab.'
+        lesson: persistent-mounts-swap
+        lab: LVM-02
+    objectives: [STOR-06, STOR-05]
+    related: [emergency-mode, service-not-started-after-reboot]
+    cases: []
+
+  - id: device-busy-exclusive
+    title: 'A device is in use (Can''t open exclusively, Device or resource busy)'
+    areas: [storage, lvm]
+    messages:
+      - "Can't open /dev/vdb exclusively.  Mounted filesystem?"
+      - "Device or resource busy"
+      - "have been written, but we have been unable to inform the kernel of the change"
+    summary: |
+      You are about to create a PV, a file system or a partition table on a device that something already uses - a
+      mount, active swap, an LVM volume group or a device-mapper mapping. Stop and check: on a real server this is the
+      last warning before destroying live data. `lsblk -f` shows the whole tree.
+    causes:
+      - title: 'The device (or one of its partitions) is mounted or used as swap'
+        evidence:
+          - run: 'lsblk -f /dev/vdb'
+            look_for: "A MOUNTPOINTS value or [SWAP] on the device or any of its partitions."
+        fix: |
+          You probably picked the wrong device - use the free one the task names. If this device really is to be reused,
+          unmount it, remove its fstab line and `swapoff` it first.
+        verify: 'lsblk -f shows no mount point or swap on the device.'
+        lesson: partitions-filesystems
+        lab: STG-06
+      - title: 'The device belongs to an LVM volume group or device-mapper mapping'
+        evidence:
+          - run: 'pvs; lsblk /dev/vdb'
+            look_for: "The device listed as a PV of a VG, or child devices (type lvm) under it."
+        fix: |
+          Use another device, or remove it from LVM properly (`pvmove`, `vgreduce`, `pvremove`) if the task requires it.
+        verify: 'pvs no longer lists the device before you reuse it.'
+        lesson: lvm
+        lab: LVM-01
+      - title: 'The kernel still uses the old partition table after parted changed it'
+        evidence:
+          - run: 'lsblk /dev/vdb; parted /dev/vdb print'
+            look_for: "parted shows the new partition but lsblk does not (the unable to inform the kernel message)."
+        fix: |
+          ```bash
+          partprobe /dev/vdb
+          ```
+          If a partition on that disk is in use, the kernel cannot re-read the table; unmount it or reboot when allowed.
+        verify: 'lsblk /dev/vdb shows the new partition.'
+        lesson: partitions-filesystems
+        lab: STG-06
+    never: |
+      `wipefs -a`, `mkfs -f` or `pvcreate -ff` on a device you have not identified with `lsblk -f` destroys data and,
+      in the exam, usually an earlier task's result.
+    objectives: [STOR-01, STOR-02, STOR-06]
+    related: [pv-device-excluded, umount-target-busy]
+    cases: []

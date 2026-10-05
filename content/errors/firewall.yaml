@@ -1,0 +1,136 @@
+# Error / symptom library: firewalld.
+errors:
+  - id: firewall-rule-gone
+    title: 'A firewall rule works now but is gone after a reboot or firewall-cmd --reload (or the reverse)'
+    areas: [firewall]
+    messages: []
+    summary: |
+      firewalld keeps two configurations: **runtime** (what filters packets now) and **permanent** (what is loaded at
+      start and on `--reload`). A command without `--permanent` changes only runtime, so the rule disappears at the
+      next reload or reboot; a command with `--permanent` changes only the saved configuration, so nothing happens until
+      you reload. Rules also apply only in the **zone** that receives the traffic. See [[runtime-config]] and
+      [firewalld](/learn/firewalld).
+    causes:
+      - title: 'The rule was added to the runtime configuration only'
+        evidence:
+          - run: 'firewall-cmd --list-services; firewall-cmd --permanent --list-services'
+            look_for: "The service (for example http) in the runtime list but missing from the permanent list."
+          - run: 'firewall-cmd --list-ports; firewall-cmd --permanent --list-ports'
+            look_for: "The same comparison for ports such as 8080/tcp."
+        fix: |
+          Save the current runtime state, or repeat the command with `--permanent`:
+          ```bash
+          firewall-cmd --runtime-to-permanent
+          # or
+          firewall-cmd --permanent --add-service=http && firewall-cmd --reload
+          ```
+        verify: 'firewall-cmd --permanent --list-services contains the service; after firewall-cmd --reload, firewall-cmd --list-services still does.'
+        lesson: firewalld
+        lab: FW-03
+      - title: 'The rule was added with --permanent but never loaded'
+        evidence:
+          - run: 'firewall-cmd --permanent --list-all; firewall-cmd --list-all'
+            look_for: "The rule in the permanent output but not in the runtime output - it will work only after a reload or reboot."
+        fix: |
+          ```bash
+          firewall-cmd --reload
+          ```
+        verify: 'firewall-cmd --list-all now shows the rule, and the client can connect.'
+        lesson: firewalld
+        lab: FW-01
+      - title: 'The rule is in a zone that never sees the traffic'
+        evidence:
+          - run: 'firewall-cmd --get-active-zones'
+            look_for: "The zones with interfaces or sources - usually only public. A zone that is not listed filters nothing."
+          - run: 'firewall-cmd --permanent --zone=work --list-ports; firewall-cmd --list-ports'
+            look_for: "The port in an inactive zone (work) and absent from the active zone."
+        fix: |
+          Add the rule to the active zone and remove the misplaced one:
+          ```bash
+          firewall-cmd --permanent --zone=public --add-port=8443/tcp
+          firewall-cmd --permanent --zone=work --remove-port=8443/tcp
+          firewall-cmd --reload
+          ```
+          Use another zone only if the task binds it to an interface or a source (`--add-source=10.20.0.0/24`).
+        verify: 'firewall-cmd --zone=public --list-ports shows 8443/tcp in runtime and permanent, and the client connects.'
+        lesson: firewalld
+        lab: FW-03
+    never: |
+      Stopping or disabling firewalld is not a fix: the exam checks that it is running with exactly the requested
+      services open, and an unprotected host is a failed task.
+    objectives: [SEC-01, NET-04]
+    related: [firewall-cmd-messages, service-unreachable]
+    cases: []
+
+  - id: firewall-cmd-messages
+    title: 'firewall-cmd warnings and errors (ALREADY_ENABLED, INVALID_ZONE, INVALID_SERVICE, not running)'
+    areas: [firewall]
+    messages:
+      - "Warning: ALREADY_ENABLED"
+      - "Warning: NOT_ENABLED"
+      - "Error: INVALID_ZONE"
+      - "Error: INVALID_SERVICE"
+      - "Error: INVALID_PORT"
+      - "FirewallD is not running"
+    summary: |
+      firewall-cmd prints a **warning** when a change is already in place (nothing changed, exit status 0) and an
+      **error** when it cannot do what you asked (nothing changed, non-zero exit status). Read the code after `Warning:` or
+      `Error:` - it names the problem.
+    causes:
+      - title: 'ALREADY_ENABLED / NOT_ENABLED - the change is already in this configuration (check the other one)'
+        evidence:
+          - run: 'firewall-cmd --list-services; firewall-cmd --permanent --list-services'
+            look_for: "The service already present in the configuration you just changed - and possibly missing from the other one (runtime vs permanent)."
+        fix: |
+          Nothing to undo. Make sure the rule exists in **both** configurations:
+          ```bash
+          firewall-cmd --permanent --add-service=http
+          firewall-cmd --reload
+          ```
+        verify: 'The service appears in firewall-cmd --list-services and firewall-cmd --permanent --list-services.'
+        lesson: firewalld
+        lab: FW-02
+      - title: 'INVALID_ZONE - the zone name is misspelt or the new zone is not loaded yet'
+        evidence:
+          - run: 'firewall-cmd --get-zones; firewall-cmd --permanent --get-zones'
+            look_for: "The exact zone names; a zone created with --permanent --new-zone appears in the second list only until a reload."
+        fix: |
+          ```bash
+          firewall-cmd --permanent --new-zone=backend     # if the task asks for a new zone
+          firewall-cmd --reload                           # makes it usable in runtime
+          firewall-cmd --get-zones
+          ```
+        verify: 'The zone is listed by firewall-cmd --get-zones and the command succeeds.'
+        lesson: firewalld
+        lab: FW-02
+      - title: 'INVALID_SERVICE / INVALID_PORT - unknown service name or a port without protocol'
+        evidence:
+          - run: 'firewall-cmd --get-services | tr '' '' ''\n'' | grep -i nfs'
+            look_for: "The predefined service names (for example nfs, mountd, rpc-bind - not nfs-server)."
+        fix: |
+          Use a predefined service name, or a port with its protocol:
+          ```bash
+          firewall-cmd --permanent --add-service=nfs
+          firewall-cmd --permanent --add-port=8080/tcp     # not --add-port=8080
+          firewall-cmd --reload
+          ```
+          `firewall-cmd --info-service=NAME` shows which ports a service opens.
+        verify: 'firewall-cmd --list-all shows the service or port/protocol.'
+        lesson: firewalld
+        lab: FW-01
+      - title: 'FirewallD is not running'
+        evidence:
+          - run: 'systemctl status firewalld'
+            look_for: "inactive (dead), disabled or masked."
+        fix: |
+          ```bash
+          systemctl unmask firewalld        # only if it is masked
+          systemctl enable --now firewalld
+          ```
+          Then re-check the rules: anything the task needs must be in the permanent configuration.
+        verify: 'firewall-cmd --state prints running and systemctl is-enabled firewalld prints enabled.'
+        lesson: firewalld
+        lab: INT-05
+    objectives: [SEC-01, NET-04]
+    related: [firewall-rule-gone, service-unreachable]
+    cases: []

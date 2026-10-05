@@ -1,0 +1,241 @@
+# Error / symptom library: dnf repositories, packages, signatures and Flatpak.
+errors:
+  - id: dnf-metadata-download-failed
+    title: 'dnf cannot download repository metadata'
+    areas: [packages, networking]
+    messages:
+      - "Errors during downloading metadata for repository"
+      - "Error: Failed to download metadata for repo"
+      - "Cannot download repomd.xml: Cannot download repodata/repomd.xml: All mirrors were tried"
+      - "Status code: 404 for"
+      - "Curl error (6): Couldn't resolve host name"
+      - "Curl error (37): Couldn't read a file:// file"
+      - "There are no enabled repositories in"
+    summary: |
+      Before any install, dnf downloads `repodata/repomd.xml` from **every enabled repository**. On RHEL 10 a single
+      broken enabled repository stops every transaction (`skip_if_unavailable` is off by default), so the message names
+      the repository id to look at. The `baseurl` must point at the directory that **contains** `repodata/`. See
+      [repositories](/learn/dnf-repositories).
+    causes:
+      - title: 'The baseurl is wrong (typo, wrong case, wrong directory) - HTTP 404'
+        evidence:
+          - run: 'grep -E ''^\[|^baseurl|^enabled'' /etc/yum.repos.d/*.repo'
+            look_for: "The URL of the repository named in the error; paths are case-sensitive (BaseOs is not BaseOS)."
+          - run: 'curl -sI http://repo.lab.example.com/rhel10/BaseOS/repodata/repomd.xml | head -1'
+            look_for: "HTTP/1.1 200 OK for the correct URL - try it before editing the file."
+        fix: |
+          ```bash
+          vim /etc/yum.repos.d/lab.repo           # baseurl=http://repo.lab.example.com/rhel10/BaseOS
+          dnf clean all
+          dnf repolist
+          ```
+        verify: 'dnf repolist lists the repository without errors and dnf makecache finishes.'
+        lesson: dnf-repositories
+        lab: SW-05
+      - title: 'The repository host cannot be resolved or reached'
+        evidence:
+          - run: 'getent hosts repo.lab.example.com; curl -sI http://repo.lab.example.com/ | head -1'
+            look_for: "No address (Curl error 6) or no answer (Curl error 7/28): a name-resolution or network problem, not a dnf problem."
+        fix: |
+          Fix DNS or routing first - see [could not resolve host](/errors/could-not-resolve-host).
+        verify: 'curl reaches the repository URL and dnf repolist works.'
+        lesson: networkmanager
+        lab: NET-03
+      - title: 'A local (file://) repository is not mounted - for example the installation ISO after a reboot'
+        evidence:
+          - run: 'grep baseurl /etc/yum.repos.d/*.repo; findmnt /mnt/rhel10'
+            look_for: "baseurl=file:///mnt/rhel10/BaseOS while nothing is mounted on /mnt/rhel10 (Curl error 37)."
+        fix: |
+          Mount the media, and add an fstab entry if it must survive reboots:
+          ```bash
+          mkdir -p /mnt/rhel10
+          echo '/root/rhel-10.0-x86_64-dvd.iso  /mnt/rhel10  iso9660  ro,loop  0 0' >> /etc/fstab
+          systemctl daemon-reload
+          mount -a
+          ```
+        verify: 'ls /mnt/rhel10/BaseOS/repodata shows repomd.xml and dnf repolist works.'
+        lesson: dnf-repositories
+        lab: SW-03
+      - title: 'No repository is defined or enabled at all'
+        evidence:
+          - run: 'dnf repolist --all'
+            look_for: "Nothing listed, or every repository disabled."
+        fix: |
+          Create the repository definitions the task gives, for example:
+          ```bash
+          dnf config-manager --add-repo http://repo.lab.example.com/rhel10/BaseOS
+          dnf config-manager --add-repo http://repo.lab.example.com/rhel10/AppStream
+          ```
+          Then add the GPG key setting (see [GPG check failed](/errors/dnf-gpg-check-failed)).
+        verify: 'dnf repolist shows both repositories as enabled.'
+        lesson: dnf-repositories
+        lab: SW-01
+    never: |
+      Do not set `skip_if_unavailable=True` or disable the broken repository just to make the error go away - the
+      packages from it are then missing - and do not switch off `gpgcheck` as part of repairing access.
+    objectives: [SW-01, DEPLOY-05]
+    related: [dnf-no-match, dnf-gpg-check-failed, could-not-resolve-host]
+    cases: []
+
+  - id: dnf-no-match
+    title: 'No match for argument / Unable to find a match'
+    areas: [packages]
+    messages:
+      - "No match for argument: tcpdump"
+      - "Error: Unable to find a match: tcpdump"
+      - "All matches were filtered out by exclude filtering for argument: tcpdump"
+    summary: |
+      dnf reached its repositories but none of the **enabled** ones offers a package with that name - or it does, and a
+      configured exclusion hides it. Check, in this order: the name, the enabled repositories, the exclusions.
+    causes:
+      - title: 'The repository that provides the package is disabled or not configured'
+        evidence:
+          - run: 'dnf repolist --all'
+            look_for: "The repository (often AppStream) listed as disabled, or missing."
+          - run: 'dnf --enablerepo=''*'' list --available tcpdump'
+            look_for: "The package shows up when all repositories are enabled for this one command."
+        fix: |
+          ```bash
+          dnf config-manager --set-enabled lab-appstream     # or enabled=1 in the .repo file
+          dnf install tcpdump
+          ```
+        verify: 'dnf repolist shows the repository enabled and rpm -q tcpdump shows the installed package.'
+        lesson: dnf-repositories
+        lab: SW-05
+      - title: 'An exclude/excludepkgs setting filters the package out'
+        evidence:
+          - run: 'grep -rnE ''^(exclude|excludepkgs)'' /etc/dnf/dnf.conf /etc/yum.repos.d/'
+            look_for: "A pattern such as tcpdump* or a broad wildcard (All matches were filtered out by exclude filtering)."
+        fix: |
+          Remove only the pattern that blocks the required package, keep the rest:
+          ```bash
+          vim /etc/dnf/dnf.conf       # excludepkgs=kernel*   (tcpdump* removed)
+          dnf install tcpdump
+          ```
+          `--disableexcludes=all` works for one command but leaves the configuration broken.
+        verify: 'dnf list tcpdump shows the package, and dnf install succeeds without extra options.'
+        lesson: dnf-repositories
+        lab: SW-05
+      - title: 'The name is not the package name (command or file name, typo)'
+        evidence:
+          - run: 'dnf provides ''*/bin/dig'''
+            look_for: "The package that contains the command (bind-utils for dig)."
+          - run: 'dnf search tcpdum'
+            look_for: "Package names that match the summary or name."
+        fix: |
+          Install the package by its real name: `dnf install bind-utils`.
+        verify: 'rpm -q bind-utils shows the package and the command works.'
+        lesson: dnf-repositories
+        lab: SW-04
+    objectives: [SW-02, DEPLOY-05]
+    related: [dnf-metadata-download-failed, unit-not-found, script-command-not-found]
+    cases: []
+
+  - id: dnf-gpg-check-failed
+    title: 'GPG check FAILED / public key is not installed'
+    areas: [packages]
+    messages:
+      - "GPG check FAILED"
+      - "Public key for ... .rpm is not installed"
+      - "The GPG keys listed for the ... repository are already installed but they are not correct for this package."
+      - "is not signed"
+    summary: |
+      With `gpgcheck=1` (the default, and what a task expects) dnf verifies every package signature against the keys
+      imported into the RPM database. It imports a missing key from the repository's `gpgkey=` setting (asking
+      first, unless `-y`). The error means the key is not available, is the wrong key, or the package is not signed.
+    causes:
+      - title: 'The repository has no (or a wrong) gpgkey setting, so the key cannot be imported'
+        evidence:
+          - run: 'grep -E ''^\[|^gpgcheck|^gpgkey'' /etc/yum.repos.d/lab.repo'
+            look_for: "gpgcheck=1 without a gpgkey= line, or a path/URL that does not exist."
+          - run: 'ls /etc/pki/rpm-gpg/'
+            look_for: "The key files available locally, for example RPM-GPG-KEY-redhat-release."
+        fix: |
+          Point the repository at the right key (or import it directly):
+          ```bash
+          vim /etc/yum.repos.d/lab.repo    # gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+          # or
+          rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+          ```
+        verify: 'rpm -q gpg-pubkey lists the key and dnf install completes with gpgcheck=1.'
+        lesson: dnf-repositories
+        lab: SW-03
+      - title: 'The package is signed by a key that is not trusted (third-party repository)'
+        evidence:
+          - run: 'cd /tmp && dnf download tcpdump && rpm -K tcpdump-*.rpm'
+            look_for: "NOKEY or SIGNATURES NOT OK instead of digests signatures OK."
+          - run: "rpm -q gpg-pubkey --qf '%{NAME}-%{VERSION}-%{RELEASE}\\t%{SUMMARY}\\n'"
+            look_for: "The keys that are trusted; the vendor's key is missing."
+        fix: |
+          Import the vendor's key from the source the task names (never a random download), then retry:
+          ```bash
+          rpm --import https://repo.lab.example.com/RPM-GPG-KEY-lab
+          dnf install tcpdump
+          ```
+        verify: 'rpm -K on the package reports signatures OK.'
+        lesson: dnf-repositories
+        lab: SW-04
+      - title: 'A local package file is unsigned (built in-house)'
+        evidence:
+          - run: 'rpm -K /root/tools-1.0-1.el10.noarch.rpm'
+            look_for: "No signature, only digests."
+        fix: |
+          Only if the task explicitly says to install that local unsigned package:
+          ```bash
+          dnf install --nogpgcheck /root/tools-1.0-1.el10.noarch.rpm
+          ```
+          This affects that one command; leave `gpgcheck=1` in every repository file.
+        verify: 'rpm -q tools shows the package and grep gpgcheck /etc/yum.repos.d/*.repo still shows gpgcheck=1.'
+        lesson: dnf-repositories
+        lab: SW-03
+    never: |
+      `gpgcheck=0` in a repository (or in `dnf.conf`) silences the error by accepting any package from that source,
+      tampered or not. Graders and reviewers check for it.
+    objectives: [SW-01, SW-02, DEPLOY-05]
+    related: [dnf-metadata-download-failed, dnf-no-match]
+    cases: []
+
+  - id: flatpak-install-fails
+    title: 'flatpak cannot find or install an application'
+    areas: [packages]
+    messages:
+      - "error: No remote refs found for"
+    summary: |
+      Flatpak keeps **two installations**: system-wide (`/var/lib/flatpak`, the default for root) and per-user
+      (`--user`). A remote added in one is invisible to the other. Applications are installed by their **application
+      ID** (`org.gnome.Calculator`), not by their display name. See [Flatpak](/learn/flatpak).
+    causes:
+      - title: 'The remote is missing in the installation you are using'
+        evidence:
+          - run: 'flatpak remotes -d'
+            look_for: "The remote (flathub) absent, or present only with the user option while you install system-wide."
+        fix: |
+          ```bash
+          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          ```
+        verify: 'flatpak remotes -d lists flathub with the system option.'
+        lesson: flatpak
+        lab: SW-02
+      - title: 'The application ID is wrong'
+        evidence:
+          - run: 'flatpak search calculator'
+            look_for: "The Application ID column (for example org.gnome.Calculator)."
+        fix: |
+          ```bash
+          flatpak install -y flathub org.gnome.Calculator
+          ```
+        verify: 'flatpak list --app shows the application.'
+        lesson: flatpak
+        lab: SW-02
+      - title: 'The remote cannot be reached (network, proxy, DNS)'
+        evidence:
+          - run: 'curl -sI https://dl.flathub.org/repo/summary | head -1'
+            look_for: "An HTTP 200 status line; anything else is a network problem."
+        fix: |
+          Fix name resolution or routing first ([could not resolve host](/errors/could-not-resolve-host)).
+        verify: 'flatpak remote-ls flathub | head lists applications.'
+        lesson: flatpak
+        lab: SW-02
+    objectives: [SW-03, SW-04]
+    related: [dnf-no-match, could-not-resolve-host]
+    cases: []

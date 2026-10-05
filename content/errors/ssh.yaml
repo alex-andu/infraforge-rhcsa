@@ -1,0 +1,220 @@
+# Error / symptom library: SSH logins, keys and host keys.
+errors:
+  - id: ssh-permission-denied-publickey
+    title: 'SSH key login fails with Permission denied (publickey...)'
+    areas: [ssh, selinux, permissions]
+    messages:
+      - "Permission denied (publickey,gssapi-keyex,gssapi-with-mic)."
+      - "Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password)."
+      - "Permission denied, please try again."
+      - "WARNING: UNPROTECTED PRIVATE KEY FILE!"
+      - "Permissions 0644 for '/home/alice/.ssh/id_ed25519' are too open."
+      - "Authentication refused: bad ownership or modes for directory /home/alice/.ssh"
+    summary: |
+      The list in parentheses is what the **server** still accepts; if `password` is missing, password logins are switched
+      off and only a working key gets in. A key login fails silently on the client side - the reason is in the
+      **server's** journal (`journalctl -u sshd`) or visible with `ssh -v`. Check in this order: the right user and key,
+      the key in that user's `authorized_keys`, ownership and modes (sshd's StrictModes), the SELinux label of `~/.ssh`,
+      then the server's effective settings. See [SSH keys](/learn/ssh-keys).
+    causes:
+      - title: 'The public key is not in the target user''s authorized_keys (wrong user, wrong host, wrong key)'
+        evidence:
+          - run: 'ssh -v alice@serverb true 2>&1 | grep -E ''Offering|Authentications that can continue|Server accepts'''
+            look_for: "Which key files the client offers, and whether the server accepts any. No 'Server accepts key' means the key is not authorised for that user."
+          - run: 'cat /home/alice/.ssh/authorized_keys     # on serverb'
+            look_for: "A line identical to the client's ~/.ssh/id_ed25519.pub (one key per line, not wrapped)."
+        fix: |
+          Install the key for the right account with the tool that also gets modes and labels right:
+          ```bash
+          ssh-copy-id -i ~/.ssh/id_ed25519.pub alice@serverb
+          ```
+          If you log in as a different user than locally, name it (`ssh alice@serverb`); use `-i` for a key that is not in
+          the default location.
+        verify: 'ssh -o BatchMode=yes alice@serverb hostname prints the host name without asking for a password.'
+        lesson: ssh-keys
+        lab: SSH-01
+      - title: 'Ownership or modes of the home directory, ~/.ssh or authorized_keys are too open'
+        evidence:
+          - run: 'journalctl -u sshd -n 20      # on serverb'
+            look_for: "'Authentication refused: bad ownership or modes for directory /home/alice/.ssh' (or for the file authorized_keys)."
+          - run: 'ls -ld /home/alice /home/alice/.ssh /home/alice/.ssh/authorized_keys'
+            look_for: "Group- or world-writable entries, or an owner other than alice. Required: home not writable by others, .ssh 700, authorized_keys 600, all owned by alice."
+        fix: |
+          ```bash
+          chown -R alice:alice /home/alice/.ssh
+          chmod 700 /home/alice/.ssh
+          chmod 600 /home/alice/.ssh/authorized_keys
+          chmod go-w /home/alice
+          ```
+          On the **client**, a private key readable by others is ignored ("UNPROTECTED PRIVATE KEY FILE"): `chmod 600 ~/.ssh/id_ed25519`.
+        verify: 'ssh -o BatchMode=yes alice@serverb true exits 0.'
+        lesson: ssh-keys
+        lab: SSH-01
+      - title: '~/.ssh or authorized_keys has the wrong SELinux label'
+        evidence:
+          - run: 'ls -Zd /home/alice/.ssh /home/alice/.ssh/authorized_keys'
+            look_for: "A type other than ssh_home_t (for example user_tmp_t or admin_home_t when the file was moved from /tmp or /root)."
+          - run: 'ausearch -m AVC -c sshd -ts recent'
+            look_for: "avc: denied { read } by sshd_t on authorized_keys."
+        fix: |
+          ```bash
+          restorecon -Rv /home/alice/.ssh
+          ```
+          For home directories in a non-standard location, add a rule first, for example
+          `semanage fcontext -a -e /home /srv/home` (equivalence), then `restorecon -Rv /srv/home`.
+        verify: 'ls -Z shows ssh_home_t and the key login works.'
+        lesson: selinux-troubleshooting
+        lab: SSH-01
+      - title: 'The server does not allow this method (password login off, root login restricted)'
+        evidence:
+          - run: 'sshd -T | grep -Ei ''^(passwordauthentication|pubkeyauthentication|permitrootlogin)'''
+            look_for: "The EFFECTIVE values after all drop-ins, for example passwordauthentication no."
+          - run: 'grep -ri -E ''PasswordAuthentication|PermitRootLogin'' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/'
+            look_for: "Which file sets it. sshd uses the FIRST value it reads, and the drop-ins in sshd_config.d are read (in name order) before the rest of sshd_config."
+        fix: |
+          Change the setting in a drop-in that sorts **before** the one that currently wins, check, then reload:
+          ```bash
+          echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/10-keys-only.conf
+          sshd -t && systemctl reload sshd
+          ```
+          Keep a working session open while you change sshd settings.
+        verify: 'sshd -T | grep -i passwordauthentication shows the intended value; test a new login from the other host.'
+        lesson: ssh-keys
+        lab: SSH-01
+    never: |
+      Do not `chmod 777` the home directory or `.ssh` to "let sshd read it" - sshd refuses keys **because** of loose
+      permissions. Do not set SELinux to permissive to make keys work; restore the label.
+    objectives: [SEC-03, TOOLS-04]
+    related: [ssh-host-key-verification-failed, ssh-connection-refused, account-expired]
+    cases: []
+
+  - id: ssh-host-key-verification-failed
+    title: 'Host key verification failed / REMOTE HOST IDENTIFICATION HAS CHANGED'
+    areas: [ssh]
+    messages:
+      - "Host key verification failed."
+      - "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!"
+      - "IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!"
+      - "Offending ED25519 key in /home/alice/.ssh/known_hosts:3"
+      - "No ED25519 host key is known for serverb and you have requested strict checking."
+    summary: |
+      The client compares the server's host key with the one saved in `~/.ssh/known_hosts` ([[known-hosts]]). A
+      **different** key means either the server was reinstalled (or its keys regenerated) - or you are talking to another
+      machine. With no saved key and no terminal to ask (scripts, `BatchMode=yes`), the connection is refused too.
+    causes:
+      - title: 'The server was reinstalled or its host keys were regenerated'
+        evidence:
+          - run: 'ssh-keygen -F serverb -f ~/.ssh/known_hosts'
+            look_for: "The saved key line (the warning names its line number)."
+          - run: 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub     # on serverb, from its console'
+            look_for: "The fingerprint the server really has - compare it with the one in the warning."
+        fix: |
+          After you have confirmed the new fingerprint, remove the old entry and accept the new key:
+          ```bash
+          ssh-keygen -R serverb
+          ssh alice@serverb        # answer yes after comparing the fingerprint
+          ```
+        verify: 'ssh -o BatchMode=yes alice@serverb true connects without a warning.'
+        lesson: ssh-keys
+        lab: SSH-01
+      - title: 'The name now points to a different machine (stale /etc/hosts or reused address)'
+        evidence:
+          - run: 'getent hosts serverb'
+            look_for: "An address that is not the server you mean (compare with ip -br address on that server)."
+        fix: |
+          Correct the name resolution (for example the line in `/etc/hosts`) instead of deleting the known key.
+        verify: 'getent hosts serverb shows the right address and the old known key matches again.'
+        lesson: networkmanager
+        lab: NET-03
+      - title: 'Non-interactive connection to a host that was never accepted'
+        evidence:
+          - run: 'ssh -o BatchMode=yes alice@serverb true'
+            look_for: "'No ... host key is known for serverb and you have requested strict checking' then 'Host key verification failed.'"
+        fix: |
+          Connect once interactively as the user who runs the script, verify the fingerprint and answer `yes`:
+          ```bash
+          ssh alice@serverb true
+          ```
+          (scp and rsync over ssh use the same `known_hosts`.)
+        verify: 'The scripted ssh/scp command runs unattended.'
+        lesson: ssh-keys
+        lab: SSH-01
+    never: |
+      `StrictHostKeyChecking no` (or `UserKnownHostsFile /dev/null`) removes the only protection against a
+      man-in-the-middle; it hides the problem rather than fixing it.
+    objectives: [TOOLS-04, SEC-03, RUN-10]
+    related: [ssh-permission-denied-publickey, could-not-resolve-host]
+    cases: []
+
+  - id: ssh-connection-refused
+    title: 'ssh cannot connect (Connection refused, No route to host, timed out)'
+    areas: [ssh, firewall, selinux, networking]
+    messages:
+      - "ssh: connect to host serverb port 22: Connection refused"
+      - "ssh: connect to host serverb port 22: No route to host"
+      - "ssh: connect to host serverb port 22: Connection timed out"
+      - "error: Bind to port 2222 on 0.0.0.0 failed: Permission denied."
+    summary: |
+      The TCP connection never reached a listening sshd. *Connection refused* means the host answered but nothing listens
+      on that port; *No route to host* from a reachable host is usually firewalld rejecting the packet; a time-out means
+      packets are dropped or the host is not on the network. This is the SSH-specific version of
+      [service unreachable](/errors/service-unreachable).
+    causes:
+      - title: 'sshd is not running (often after a configuration error)'
+        evidence:
+          - run: 'systemctl status sshd     # on serverb, from the console'
+            look_for: "inactive or failed, and the last log lines."
+          - run: 'sshd -t'
+            look_for: "A configuration error with file and line; no output means the syntax is fine."
+        fix: |
+          ```bash
+          sshd -t                      # fix what it reports first
+          systemctl enable --now sshd
+          ```
+        verify: 'ss -ltnp | grep sshd shows it listening and systemctl is-enabled sshd prints enabled.'
+        lesson: systemd-services
+        lab: SYS-02
+      - title: 'sshd listens on another port (and that port needs an SELinux label and a firewall opening)'
+        evidence:
+          - run: 'ss -ltnp | grep sshd'
+            look_for: "The port sshd really listens on (for example *:2222) - or nothing, if it could not bind."
+          - run: 'journalctl -u sshd -b | grep -i bind'
+            look_for: "'error: Bind to port 2222 on 0.0.0.0 failed: Permission denied.' - the port has no ssh_port_t label."
+        fix: |
+          ```bash
+          semanage port -a -t ssh_port_t -p tcp 2222
+          firewall-cmd --permanent --add-port=2222/tcp && firewall-cmd --reload
+          systemctl restart sshd
+          ssh -p 2222 alice@serverb          # from the client
+          ```
+        verify: 'semanage port -l | grep ssh_port_t lists 2222, and ssh -p 2222 alice@serverb true works from another host.'
+        lesson: selinux-troubleshooting
+        lab: SEL-03
+      - title: 'The firewall on the server does not allow ssh'
+        evidence:
+          - run: 'firewall-cmd --list-all     # on serverb'
+            look_for: "ssh missing from services: in the zone of the interface (No route to host on the client)."
+        fix: |
+          ```bash
+          firewall-cmd --permanent --add-service=ssh
+          firewall-cmd --reload
+          ```
+        verify: 'firewall-cmd --list-services and firewall-cmd --permanent --list-services both contain ssh.'
+        lesson: firewalld
+        lab: FW-01
+      - title: 'Wrong address or no network path to the host'
+        evidence:
+          - run: 'getent hosts serverb; ping -c 2 serverb'
+            look_for: "The expected address and replies; a time-out with no replies points at addressing or routing."
+        fix: |
+          See [could not resolve host](/errors/could-not-resolve-host) and
+          [network is unreachable](/errors/network-unreachable).
+        verify: 'ping -c 2 serverb gets replies from the right address.'
+        lesson: networkmanager
+        lab: NET-03
+    never: |
+      `systemctl stop firewalld` and `setenforce 0` would let the connection through and leave the server unprotected;
+      the graded state needs the port labelled and opened, with both enabled.
+    objectives: [TOOLS-04, RUN-09, SEC-07, NET-04]
+    related: [service-unreachable, port-bind-denied, ssh-permission-denied-publickey]
+    cases: []

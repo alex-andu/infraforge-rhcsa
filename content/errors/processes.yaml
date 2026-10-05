@@ -1,0 +1,195 @@
+# Error / symptom library: scheduled jobs, processes and tuning.
+errors:
+  - id: cron-job-never-runs
+    title: 'A cron job never runs (or runs but does nothing)'
+    areas: [processes, shell]
+    messages:
+      - "errors in crontab file, can't install."
+      - "bad hour"
+      - "bad minute"
+      - "You (alice) are not allowed to use this program (crontab)"
+    summary: |
+      crond (package cronie) reads user crontabs in `/var/spool/cron/`, plus `/etc/crontab` and `/etc/cron.d/`, and logs
+      every run and every rejected file to `/var/log/cron`. A job that "never runs" either was never accepted (syntax,
+      file installed by hand, user not allowed), or runs in cron's **minimal environment** and fails there. Always
+      install user crontabs with `crontab -e` / `crontab -u USER -e`, which checks the syntax before saving. See
+      [scheduling](/learn/scheduling).
+    causes:
+      - title: 'The crontab has a syntax error, so cron ignores the whole file'
+        evidence:
+          - run: 'grep -i inventory /var/log/cron | tail'
+            look_for: "An error for /var/spool/cron/inventory such as bad hour or bad minute, after which that crontab is ignored."
+          - run: 'crontab -l -u inventory'
+            look_for: "Five time fields then the command: minute (0-59) hour (0-23) day-of-month month day-of-week. Swapped fields such as 2 30 * * * are invalid."
+        fix: |
+          Edit with crontab, which refuses to save an invalid file:
+          ```bash
+          crontab -u inventory -e        # 30 2 * * * /usr/local/bin/export.sh
+          ```
+          Never copy crontab files into `/var/spool/cron/` directly - nothing checks them there.
+        verify: 'crontab -l -u inventory shows the job and /var/log/cron logs no new error; after the scheduled time, the run (CMD line) appears in /var/log/cron.'
+        lesson: scheduling
+        lab: SYS-03
+      - title: 'The command works in your shell but not in cron''s environment'
+        evidence:
+          - run: 'grep CMD /var/log/cron | tail -5'
+            look_for: "The job DID start (CMD lines) - the failure is inside the command."
+          - run: 'journalctl -t CROND --since today --no-pager | tail'
+            look_for: "The CMD lines and messages such as (CRON) info (No MTA installed, discarding output) - the job's output went nowhere."
+        fix: |
+          Cron runs with `PATH=/usr/bin:/bin`, `/bin/sh` and without your profile. Use full paths, escape `%` (it means
+          newline in a crontab), and capture output:
+          ```bash
+          crontab -u inventory -e
+          # */15 * * * * /usr/local/bin/sync.sh >> /var/tmp/sync.log 2>&1
+          # 0 1 * * *  /usr/bin/tar -czf /backup/etc-$(date +\%F).tar.gz /etc
+          ```
+          Test the exact command with a minimal environment: `env -i PATH=/usr/bin:/bin /bin/sh -c '/usr/local/bin/sync.sh'`.
+        verify: 'The output file or the expected result appears after the next scheduled run.'
+        lesson: scheduling
+        lab: SCHED-01
+      - title: 'The script is not executable, or the system crontab line lacks the user field'
+        evidence:
+          - run: 'ls -l /usr/local/bin/sync.sh'
+            look_for: "No x bit (cron runs the path directly)."
+          - run: 'cat /etc/cron.d/sync'
+            look_for: "In /etc/crontab and /etc/cron.d/* the sixth field is the USER (*/15 * * * * root /usr/local/bin/sync.sh); user crontabs have no user field."
+        fix: |
+          ```bash
+          chmod 755 /usr/local/bin/sync.sh
+          echo '*/15 * * * * root /usr/local/bin/sync.sh' > /etc/cron.d/sync
+          ```
+        verify: 'A CMD line for the job appears in /var/log/cron at the next run.'
+        lesson: scheduling
+        lab: SCHED-01
+      - title: 'crond is not running, or the user is not allowed to use cron'
+        evidence:
+          - run: 'systemctl is-active crond; systemctl is-enabled crond'
+            look_for: "inactive or disabled."
+          - run: 'ls -l /etc/cron.allow /etc/cron.deny; grep -w alice /etc/cron.deny'
+            look_for: "The user listed in cron.deny, or a cron.allow file that does not list them."
+        fix: |
+          ```bash
+          systemctl enable --now crond
+          sed -i '/^alice$/d' /etc/cron.deny       # only if the task says the user may use cron
+          ```
+        verify: 'crontab -l as the user works and crond is active and enabled.'
+        lesson: scheduling
+        lab: SYS-03
+    objectives: [DEPLOY-01]
+    related: [timer-never-fires, script-command-not-found, script-bad-interpreter]
+    cases: []
+
+  - id: process-cannot-be-killed
+    title: 'A process cannot be killed or reniced, or it keeps coming back'
+    areas: [processes]
+    messages:
+      - "kill: (1234) - Operation not permitted"
+      - "kill: (1234) - No such process"
+      - "renice: failed to set priority for 1234 (process ID): Permission denied"
+    summary: |
+      An ordinary user may signal and renice only **their own** processes, and may only make them **nicer** (raise the
+      nice value). A process started by systemd with `Restart=` comes back under a new PID after `kill`, so the right
+      tool is `systemctl stop`. See [processes](/learn/processes).
+    causes:
+      - title: 'The process belongs to another user'
+        evidence:
+          - run: 'ps -o pid,user,ni,stat,cmd -p 1234'
+            look_for: "A USER other than you."
+        fix: |
+          ```bash
+          sudo kill 1234           # SIGTERM first; kill -9 only if it ignores TERM
+          ```
+        verify: 'ps -p 1234 prints only the header.'
+        lesson: processes
+        lab: PROC-01
+      - title: 'A lower nice value (higher priority) needs root'
+        evidence:
+          - run: 'ps -o pid,ni,cmd -p 1234'
+            look_for: "The current NI value; lowering it (for example from 0 to -5) as a normal user is refused."
+        fix: |
+          ```bash
+          sudo renice -n -5 -p 1234
+          ```
+        verify: 'ps -o ni -p 1234 shows the new value.'
+        lesson: processes
+        lab: PROC-01
+      - title: 'systemd (or a parent process) restarts it'
+        evidence:
+          - run: 'systemctl status 1234'
+            look_for: "The unit that owns the PID; Restart= in systemctl cat UNIT explains why it returns."
+          - run: 'ps -o pid,ppid,cmd -p 1234; pgrep -a -f cpuhog'
+            look_for: "A new PID with the same command after the kill, and its parent."
+        fix: |
+          Stop it where it is managed:
+          ```bash
+          systemctl stop cpuhog.service
+          systemctl disable cpuhog.service     # if it must not return at boot either
+          ```
+        verify: 'pgrep -a -f cpuhog prints nothing a minute later.'
+        lesson: processes
+        lab: PROC-01
+      - title: 'The process is a zombie (or in uninterruptible sleep)'
+        evidence:
+          - run: 'ps -o pid,ppid,stat,cmd -p 1234'
+            look_for: "STAT Z (zombie: already dead, waiting for its parent) or D (waiting for I/O, for example a hung NFS mount)."
+        fix: |
+          A zombie disappears when its parent collects it or the parent ends: deal with the PPID. A process in D state
+          ends when its I/O completes (fix the storage or NFS problem).
+        verify: 'The process is no longer listed by ps.'
+        lesson: processes
+        lab: PROC-01
+    objectives: [RUN-04, RUN-05]
+    related: [tuned-profile-not-applied]
+    cases: []
+
+  - id: tuned-profile-not-applied
+    title: 'The tuned profile is not active (or not the required one) after a reboot'
+    areas: [processes, systemd]
+    messages:
+      - "It seems that tuned daemon is not running"
+      - "No current active profile."
+    summary: |
+      Tuning profiles are applied by the **tuned** service. The selected profile is remembered, but nothing is applied
+      while the service is stopped, and it is applied at boot only when the service is enabled. `tuned-adm recommend`
+      prints the profile tuned suggests for this hardware; the task may ask for that or for a specific one.
+      See [tuning](/learn/tuning).
+    causes:
+      - title: 'The tuned service is stopped or disabled'
+        evidence:
+          - run: 'systemctl is-active tuned; systemctl is-enabled tuned'
+            look_for: "inactive / disabled."
+          - run: 'tuned-adm active'
+            look_for: "A message that the daemon is not running, or No current active profile."
+        fix: |
+          ```bash
+          systemctl enable --now tuned
+          ```
+        verify: 'systemctl is-enabled tuned prints enabled and tuned-adm active prints Current active profile: ...'
+        lesson: tuning
+        lab: TUNE-01
+      - title: 'A different profile is selected than the task requires'
+        evidence:
+          - run: 'tuned-adm active; tuned-adm recommend'
+            look_for: "The active profile versus the recommended (or requested) one."
+        fix: |
+          ```bash
+          tuned-adm profile "$(tuned-adm recommend)"     # or: tuned-adm profile throughput-performance
+          ```
+        verify: 'tuned-adm active shows the profile, and tuned-adm verify reports that the system settings match it.'
+        lesson: tuning
+        lab: TUNE-01
+      - title: 'Other settings override the profile'
+        evidence:
+          - run: 'tuned-adm verify'
+            look_for: "A verification failure; details in /var/log/tuned/tuned.log name the setting that differs."
+          - run: 'grep -r . /etc/sysctl.d/ 2>/dev/null'
+            look_for: "A sysctl value that conflicts with the profile."
+        fix: |
+          Remove or align the conflicting setting, then re-apply: `tuned-adm profile NAME`.
+        verify: 'tuned-adm verify succeeds.'
+        lesson: tuning
+        lab: TUNE-01
+    objectives: [RUN-06]
+    related: [process-cannot-be-killed, service-not-started-after-reboot]
+    cases: []
