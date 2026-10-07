@@ -176,7 +176,7 @@ commands:
         explain: RHEL 9 and 10 use 0022 for root and regular users by default (UMASK in /etc/login.defs).
         output: "0022"
       - run: umask 0027; touch f; mkdir d; ls -ld f d
-        explain: Files get 640 (666 minus 027), directories 750 (777 minus 027).
+        explain: "The mask clears bits: 027 clears `w` from the group and `rwx` from others. Files (start at 666) end at 640, directories (start at 777) at 750."
         output: |
           -rw-r-----. 1 alice alice 0 Oct  4 10:20 f
           drwxr-x---. 2 alice alice 6 Oct  4 10:20 d
@@ -186,7 +186,7 @@ commands:
     mistakes:
       - "Running `umask 027` at the prompt and calling it done: it only affects the current shell."
       - "Expecting the umask to change existing files: it only applies at creation."
-      - "Subtracting digits for files without remembering that files never start with x: umask 0022 gives 644, not 755."
+      - "Treating the umask as a number to subtract. It clears bits: files start at 666 and never get x, so umask 0022 gives 644, not 755, and umask 0033 gives 644, not 633."
     related: [chmod, su]
     exam: A per-user umask goes in that user's `~/.bashrc` (read by login shells via `~/.bash_profile`); verify with `su - user -c umask`.
     drills:
@@ -194,7 +194,7 @@ commands:
         prompt: Set the current shell's umask so new files get `rw-r-----`.
         answers: ['umask 0?027', 'umask u=rwx,g=rx,o=']
         example: umask 027
-        explain: 666 - 027 = 640 = rw-r-----.
+        explain: 027 clears `w` from the group and `rwx` from others, so 666 becomes 640 = rw-r-----.
 
   - id: ln
     name: ln

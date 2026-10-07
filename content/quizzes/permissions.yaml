@@ -53,7 +53,7 @@ questions:
     stem: With umask `0027`, what modes do a new file and a new directory get?
     options:
       - { id: a, text: "750 and 750", why: "Files start from 666, not 777." }
-      - { id: b, text: "640 and 750", correct: true, why: "666-027 = 640; 777-027 = 750." }
+      - { id: b, text: "640 and 750", correct: true, why: "027 clears w from the group and rwx from others: 666 becomes 640, 777 becomes 750." }
       - { id: c, text: "644 and 755", why: "That is umask 0022." }
       - { id: d, text: "027 and 027", why: "The umask is what is removed, not the result." }
     explanation: The umask removes bits from the requested mode - normally 666 for files and 777 for directories.
@@ -116,3 +116,17 @@ questions:
       - { id: c, text: "The sticky bit is set.", why: "Sticky is shown as t/T in the others position." }
       - { id: d, text: "An ACL exists.", why: "ACLs are shown as + after the mode." }
     explanation: Here the group can read and write but cannot enter the directory - fix with `chmod g+x /srv/share` (mode 2770).
+
+  - id: pm-09
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [SEC-02]
+    skills: [umask]
+    stem: With umask `0033`, what modes do a new file and a new directory get?
+    options:
+      - { id: a, text: "633 and 744", why: "That comes from subtracting digits. The mask clears bits (3 = wx) and cannot turn 6 into 3." }
+      - { id: b, text: "644 and 744", correct: true, why: "3 clears w and x from group and others. 666 becomes 644 (a file never had x) and 777 becomes 744." }
+      - { id: c, text: "644 and 755", why: "That is umask 0022; 0033 also clears x from group and others on directories." }
+      - { id: d, text: "744 and 744", why: "New files start from 666, so they never get x from the umask." }
+    explanation: Clear every bit set in the mask from the starting mode (666 for files, 777 for directories). Do not subtract the digits.
