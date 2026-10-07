@@ -93,3 +93,31 @@ questions:
       - "systemctl enable --now NAME.timer"
       - "systemctl list-timers NAME.timer"
     explanation: Units, reload, enable the timer, verify the next run.
+
+  - id: sc-09
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    stem: /etc/at.allow contains only the line `maria`, and /etc/at.deny lists `maria`. Who may use at?
+    options:
+      - { id: a, text: "Everybody except maria.", why: "at.deny is ignored when at.allow exists." }
+      - { id: b, text: "Only maria (and root).", correct: true, why: "If at.allow exists, only the listed users may use at." }
+      - { id: c, text: "Nobody, the files conflict.", why: "at.allow takes precedence; there is no conflict." }
+      - { id: d, text: "Everybody.", why: "The allow file restricts access." }
+    explanation: "at.allow wins; without it, everyone not in at.deny may use at."
+
+  - id: sc-10
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [DEPLOY-01]
+    skills: [scheduling]
+    stem: You queued a job with at but it never ran, even after the time passed. What do you check first?
+    options:
+      - { id: a, text: "That the atd service is enabled and active.", correct: true, why: "at only queues jobs; atd runs them." }
+      - { id: b, text: "That crond is running.", why: "cron is a different scheduler." }
+      - { id: c, text: "The user's crontab.", why: "at jobs are not stored there." }
+      - { id: d, text: "That chronyd is synchronised.", why: "Time sync matters little for a missed local job." }
+    explanation: "`systemctl status atd`, then `atq`."

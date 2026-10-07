@@ -7,8 +7,8 @@ level: foundation
 summary: Schedule one-off jobs with at, recurring jobs with user and system crontabs, and calendar or boot-relative jobs with systemd timer units - and verify each one without waiting for it to run.
 objectives: [DEPLOY-01]
 skills: [scheduling]
-commands: [crontab, systemctl, systemd-analyze, logger]
-labs: [SCHED-01, SYS-03]
+commands: [crontab, at, systemctl, systemd-analyze, logger]
+labs: [SCHED-01, SCHED-02, SYS-03]
 terms: [unit, enabled-unit, systemd, journal]
 related: [systemd-services, scripting-automation, logs-journal]
 sources:
@@ -56,6 +56,13 @@ $ atrm 4                                    # remove it
 Time formats include `HH:MM`, `noon`, `midnight`, `teatime`, `now + N minutes|hours|days`, and dates such as
 `10:00 2026-12-24`. The job inherits the current directory and most of the environment. `batch` queues a job that runs
 when the load average drops. Output is mailed to the user if local mail is configured; otherwise redirect it.
+
+A queued job belongs to the user who created it and runs with that user's rights. `atq` shows the user in the last
+column; root sees everybody's jobs, other users only their own. `atd` must be enabled (`systemctl enable --now atd`),
+otherwise jobs are queued but never run. Access is controlled by `/etc/at.allow` and `/etc/at.deny`: if `at.allow`
+exists only the listed users (and root) may use `at`; if it does not, everyone not listed in `at.deny` may. `cron`
+uses the same scheme with `/etc/cron.allow` and `/etc/cron.deny`. Whether an unlisted user's refusal message and the
+default files on RHEL 10 match this description: *needs real-VM verification*.
 
 ### Recurring jobs with cron
 

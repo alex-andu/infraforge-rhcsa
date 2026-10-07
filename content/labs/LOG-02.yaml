@@ -1,0 +1,85 @@
+id: LOG-02
+title: Rotating an application log and limiting the journal
+version: 1
+mode: assisted
+level: intermediate
+minutes: 35
+summary: Write a logrotate rule for an application log, test it with a dry run and a forced rotation, and cap the disk space the journal may use.
+story: |
+  The orders application on **servera** writes to `/var/log/orders/app.log`, which has grown to several megabytes
+  and is never cleaned up. Operations wants the file rotated weekly, four generations kept and compressed, and the
+  journal limited so that it can never fill the disk.
+objectives: [RUN-07, RUN-08]
+skills: [logs]
+commands: [logrotate, journalctl, systemctl]
+prerequisites: [LOG-01]
+learning:
+  - Write /etc/logrotate.d rules and check them with a dry run
+  - Force a rotation to prove the rule works
+  - Limit journal size with a journald.conf drop-in
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - component: file-content
+    with: { path: /var/log/orders/app.log, content: "2026-10-04 08:00:01 orders started\n2026-10-04 08:00:07 listening on 8443" }
+tasks:
+  - id: rotate
+    title: Weekly rotation for the orders log
+    description: |
+      Create `/etc/logrotate.d/orders` for `/var/log/orders/app.log`: rotate **weekly**, keep **4** old
+      generations, **compress** them, do not fail if the file is missing (`missingok`) and do not rotate an empty file
+      (`notifempty`). Prove the rule works by forcing one rotation.
+    skills: [logs]
+    hints:
+      - "The rule is a block: the log path, then directives in braces, one per line."
+      - "`logrotate -d /etc/logrotate.d/orders` tests without changing anything; `logrotate -f /etc/logrotate.d/orders` rotates now."
+      - "After the forced rotation, `ls /var/log/orders` shows app.log-DATE or app.log.1 (compressed with compression delayed to the next run if you use `delaycompress`)."
+    checks:
+      - { type: file_contains, path: /etc/logrotate.d/orders, pattern: "^\\s*weekly\\s*$", label: weekly }
+      - { type: file_contains, path: /etc/logrotate.d/orders, pattern: "^\\s*rotate\\s+4\\s*$", label: rotate 4 }
+      - { type: file_contains, path: /etc/logrotate.d/orders, pattern: "^\\s*compress\\s*$", label: compress }
+      - { type: file_contains, path: /etc/logrotate.d/orders, pattern: "missingok", fixed: true, label: missingok }
+      - { type: file_contains, path: /etc/logrotate.d/orders, pattern: "notifempty", fixed: true, label: notifempty }
+      - { type: command, run: "logrotate -d /etc/logrotate.d/orders >/dev/null 2>&1", label: The rule is syntactically valid }
+      - { type: command, run: "ls /var/log/orders | grep -q '^app.log-\\|^app.log\\.[0-9]'", label: A rotated file exists }
+
+  - id: journal
+    title: Limit the journal to 200 MB
+    description: |
+      Limit the space the persistent journal may use to **200 MB** (`SystemMaxUse=`). Put the setting in a drop-in
+      file in `/etc/systemd/journald.conf.d/` rather than editing the main file, and restart `systemd-journald`.
+    skills: [logs]
+    hints:
+      - "Create `/etc/systemd/journald.conf.d/size.conf` with a `[Journal]` section."
+      - "`journalctl --disk-usage` shows the current use; `systemctl restart systemd-journald` applies the setting."
+    checks:
+      - { type: file_contains, path: /etc/systemd/journald.conf.d/size.conf, pattern: "^SystemMaxUse=200M$", label: SystemMaxUse=200M }
+      - { type: command, run: "systemctl is-active -q systemd-journald", label: journald is running }
+      - { type: command, run: "journalctl -u systemd-journald -b --no-pager | grep -qi 'max.*200\\.0M\\|200\\.0M'", label: journald reports the new limit }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  cat > /etc/logrotate.d/orders <<'EOF2'
+  /var/log/orders/app.log {
+      weekly
+      rotate 4
+      compress
+      missingok
+      notifempty
+  }
+  EOF2
+  logrotate -d /etc/logrotate.d/orders
+  logrotate -f /etc/logrotate.d/orders
+  ls -l /var/log/orders
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nSystemMaxUse=200M\n' > /etc/systemd/journald.conf.d/size.conf
+  systemctl restart systemd-journald
+  journalctl --disk-usage
+  ```
+  The daily logrotate run is a systemd timer (`logrotate.timer`); it picks up every file in /etc/logrotate.d.
+
+  **Needs verification on a real RHEL 10 VM:** the wording of journald's startup line with the size limit (the last
+  check greps for `200.0M`); the name of the rotated file (`app.log-YYYYMMDD` depends on `dateext`, a RHEL default
+  in /etc/logrotate.conf); that `logrotate -f` works for a file without a SELinux label problem under /var/log/orders.
+tags: [logrotate, journald, logs]

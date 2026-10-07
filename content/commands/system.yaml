@@ -442,3 +442,96 @@ commands:
         answers: ['shutdown -c']
         example: shutdown -c
         explain: "`-c` cancels a scheduled shutdown or reboot."
+
+  - id: at
+    name: at / atq / atrm
+    group: Scheduling
+    skills: [scheduling]
+    objectives: [DEPLOY-01]
+    purpose: Run commands once at a later time as the user who queued them, list the queue and remove jobs. Needs the atd service.
+    syntax: at TIME [-f FILE]   |   atq   |   atrm JOB...
+    options:
+      - { flag: "TIME", meaning: "HH:MM, noon, midnight, tomorrow, `now + 2 hours`, `10:00 2026-12-24`." }
+      - { flag: "-f FILE", meaning: "Read the commands from a file instead of standard input." }
+      - { flag: "-c JOB", meaning: "Print what a queued job will run." }
+      - { flag: "/etc/at.allow, /etc/at.deny", meaning: "Access lists; if at.allow exists only the users in it may use at, otherwise everyone except those in at.deny." }
+    examples:
+      - run: echo '/usr/local/bin/backup' | at 23:30 tomorrow
+        explain: Queue one job; at prints its number and time.
+        output: "job 4 at Thu Oct  8 23:30:00 2026"
+      - run: atq; atrm 4
+        explain: List the queue (number, time, queue letter, user), then delete job 4.
+    verify: "`atq`, `at -c JOB`, `systemctl is-active atd`."
+    mistakes:
+      - "Forgetting that atd must be enabled; a job queued without it never runs."
+      - "Expecting a relative path or an interactive environment: the job gets your current directory and environment variables, not your aliases."
+    related: [crontab, systemctl]
+    exam: "Read the time carefully (`23:00 tomorrow` is not `now + 23 hours`). `atq` is your proof."
+    drills:
+      - id: queue
+        prompt: Queue the command `/usr/bin/true` to run once at 03:00 tomorrow (read from standard input).
+        answers: ["at 03:00 tomorrow <<< '/usr/bin/true'", "at 03:00 tomorrow <<< /usr/bin/true", 'at tomorrow 03:00 <<< /usr/bin/true', "at tomorrow 03:00 <<< '/usr/bin/true'", "echo '/usr/bin/true' \\| at 03:00 tomorrow", "echo /usr/bin/true \\| at 03:00 tomorrow"]
+        example: "echo '/usr/bin/true' | at 03:00 tomorrow"
+        explain: "`at` reads the commands from standard input."
+      - id: remove
+        prompt: Remove at job number 7.
+        answers: ['atrm 7', 'at -r 7', 'at -d 7']
+        explain: "`atq` shows the number; `atrm` deletes it."
+
+  - id: logrotate
+    name: logrotate
+    group: Logs
+    skills: [logs]
+    objectives: [RUN-07, RUN-08]
+    purpose: Rotate, compress and expire log files according to rules in /etc/logrotate.conf and /etc/logrotate.d/, normally run daily by a systemd timer.
+    syntax: logrotate [-d] [-f] CONFIGFILE
+    options:
+      - { flag: "-d", meaning: "Debug: show what would happen without changing anything." }
+      - { flag: "-f", meaning: "Force rotation now even if it is not due." }
+      - { flag: "weekly / rotate N / compress / missingok / notifempty / size 10M", meaning: "Common directives inside a `/path/to/log { ... }` block." }
+    examples:
+      - run: logrotate -d /etc/logrotate.d/payroll
+        explain: Dry run of one configuration file - always do this first.
+      - run: logrotate -f /etc/logrotate.d/payroll
+        explain: Rotate now, for testing.
+    verify: "`logrotate -d FILE` shows no errors; after `-f` the rotated files exist next to the log."
+    mistakes:
+      - "A syntax error or a stray character in a drop-in makes logrotate skip that file; run `-d` after every edit."
+      - "Rotating a file that a service keeps open without `copytruncate` or a `postrotate` reload: the service keeps writing to the old file."
+    related: [journalctl]
+    exam: "Drop-in files go in /etc/logrotate.d/. Check with `logrotate -d`."
+    drills:
+      - id: dry-run
+        prompt: Test the logrotate configuration /etc/logrotate.d/payroll without changing anything.
+        answers: ['logrotate -d /etc/logrotate.d/payroll', 'logrotate --debug /etc/logrotate.d/payroll']
+        explain: "`-d` is debug mode and makes no changes."
+
+  - id: rsync
+    name: rsync
+    group: Files
+    skills: [archives]
+    objectives: [TOOLS-06]
+    purpose: Copy and synchronise directory trees locally or over SSH, transferring only what changed.
+    syntax: rsync [options] SOURCE DEST
+    options:
+      - { flag: "-a", meaning: "Archive mode: recursive, keeps permissions, times, owners, symlinks." }
+      - { flag: "-v / -n", meaning: "Verbose / dry run (show what would be copied)." }
+      - { flag: "--delete", meaning: "Remove files in the destination that are gone from the source." }
+      - { flag: "-A -X", meaning: "Also keep ACLs and extended attributes (SELinux labels need -X)." }
+    examples:
+      - run: rsync -av /srv/site/ /backup/site/
+        explain: "The trailing slash on the source means copy the contents; without it you get /backup/site/site."
+      - run: rsync -avn --delete /srv/site/ /backup/site/
+        explain: Dry run showing what would be copied and deleted.
+    verify: "`diff -r SOURCE DEST`, `rsync -avn` shows nothing left to do."
+    mistakes:
+      - "Missing or extra trailing slash on the source."
+      - "Running `--delete` without a dry run first."
+    related: [scp, tar]
+    exam: "Use `rsync -a`. Dry-run with `-n` before `--delete`."
+    drills:
+      - id: mirror
+        prompt: Copy the contents of /srv/site/ to /backup/site/ preserving permissions and times, using rsync archive mode.
+        answers: ['rsync -a /srv/site/ /backup/site/', 'rsync -av /srv/site/ /backup/site/', 'rsync -a /srv/site/ /backup/site', 'rsync -av /srv/site/ /backup/site']
+        explain: "`-a` is archive mode; the trailing slash on the source copies its contents."
+

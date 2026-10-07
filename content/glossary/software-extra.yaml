@@ -7,3 +7,11 @@ terms:
     term: repodata
     definition: The directory of metadata inside a repository that lists its packages. Built by createrepo_c; without it dnf cannot use a directory of RPM files.
     see: [baseos-repo, appstream-repo]
+  - id: logrotate
+    term: logrotate
+    definition: The tool that rotates, compresses and removes old text log files according to rules in /etc/logrotate.conf and /etc/logrotate.d/. Started daily by a systemd timer.
+    see: [journal]
+  - id: atd
+    term: atd
+    definition: The daemon that runs one-off jobs queued with at. Jobs queued while it is not running are never executed.
+    see: [unit]

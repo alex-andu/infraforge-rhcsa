@@ -68,7 +68,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Quizzes
 
-- 248 questions over 35 quiz files, one per lesson.
+- 253 questions over 35 quiz files, one per lesson.
 - Types: single, multi, command (regex answers with a literal `example`) and order. Kinds: concept, command,
   output, scenario, order.
 - Thinnest quizzes, with 4-5 questions each: tuning, time-sync, flatpak, troubleshooting-method, bootloader,
@@ -77,7 +77,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Glossary
 
-- 138 terms: `content/glossary/terms.yaml` plus `permissions-extra.yaml`, `network-extra.yaml` and `software-extra.yaml`. The loader reads every `*.yaml` file in that folder.
+- 140 terms: `content/glossary/terms.yaml` plus `permissions-extra.yaml`, `network-extra.yaml` and `software-extra.yaml` (software, logrotate, atd). The loader reads every `*.yaml` file in that folder.
 - Lessons link to terms with `[[term]]`, which shows a hover definition. Unresolved links fail `content:check`.
 - **Missing terms:**
   - software terms: package, repository, dependency, gpg key, package group, nvra
@@ -86,7 +86,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Commands
 
-- 134 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
+- 137 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
   verification, mistakes, related commands, an exam note and drills.
 - **Missing entries** (from the gap reports):
   - shutdown, fdisk, gdisk

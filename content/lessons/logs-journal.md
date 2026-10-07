@@ -7,8 +7,8 @@ level: foundation
 summary: Find and filter messages in the systemd journal and in the rsyslog files under /var/log, write your own messages with logger, route a facility to its own file, and make the journal persistent across reboots.
 objectives: [RUN-07, RUN-08]
 skills: [logs]
-commands: [journalctl, logger, systemctl, tail]
-labs: [LOG-01, TRB-03]
+commands: [journalctl, logger, systemctl, tail, logrotate]
+labs: [LOG-01, LOG-02, TRB-03]
 terms: [journal, persistent-journal, systemd, unit]
 related: [troubleshooting-method, boot-troubleshooting, scheduling]
 sources:
@@ -107,6 +107,33 @@ module apply: `tail -n 50 /var/log/messages`, `tail -f /var/log/secure` while yo
 `grep -i 'error\|fail' /var/log/messages | tail`, and `less +G` to open a large file at the end. Older rotated files
 may be compressed; `zgrep` and `zless` read them directly. Only root can read most files in `/var/log`, and members of
 the group that owns a file (for example `adm` or `wheel` on some systems) only where its mode allows.
+
+### Rotating log files with logrotate
+
+Text logs grow forever unless something rotates them. `logrotate` is started daily by `logrotate.timer` and reads
+`/etc/logrotate.conf` and every file in `/etc/logrotate.d/`. A rule names the log and lists directives:
+
+```text
+/var/log/orders/app.log {
+    weekly
+    rotate 4
+    compress
+    missingok
+    notifempty
+}
+```
+
+`weekly`/`daily`/`monthly` or `size 10M` decide when, `rotate N` how many old files to keep, `compress` gzips them,
+`missingok` ignores a missing log and `notifempty` skips empty files. Programs that keep the file open need
+`copytruncate` or a `postrotate` script that makes them reopen it. Always test: `logrotate -d FILE` (dry run) and
+`logrotate -f FILE` (force one rotation).
+
+### Limiting the journal
+
+The journal's disk use is capped by `SystemMaxUse=` (persistent journal) and `RuntimeMaxUse=` (memory) in
+`/etc/systemd/journald.conf` or a drop-in under `/etc/systemd/journald.conf.d/`. Restart `systemd-journald` to apply it
+and check with `journalctl --disk-usage`. `journalctl --vacuum-size=200M` or `--vacuum-time=2weeks` deletes old
+entries once.
 
 ### Persistent journal
 

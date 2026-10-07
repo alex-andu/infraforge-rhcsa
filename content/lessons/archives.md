@@ -7,8 +7,8 @@ level: foundation
 summary: Create, list and extract tar archives with gzip, bzip2 and xz compression, control which paths are stored and where they are restored, and preserve ownership, permissions and SELinux labels when it matters.
 objectives: [TOOLS-06]
 skills: [archives]
-commands: [tar, gzip, bzip2, xz]
-labs: [TOOL-03, TOOL-04, TOOL-05]
+commands: [tar, gzip, bzip2, xz, rsync]
+labs: [TOOL-03, TOOL-04, TOOL-05, TOOL-06]
 terms: [tarball, compression, extended-attributes]
 related: [files-and-links, text-processing]
 sources:
@@ -193,6 +193,15 @@ notes:
 - `tar -tf ARCHIVE` confirms the expected paths are inside (and how they are stored).
 - After extracting, `ls -l` and `ls -Z` the restored files; compare with `diff -r` when restoring a backup.
 - `tar -df ARCHIVE -C /` (`--diff`) reports differences between an archive and the file system.
+
+## Copying and mirroring with rsync
+
+`tar` makes one file out of a tree; `rsync` copies the tree itself and later transfers only what changed. `rsync -a`
+keeps permissions, times, owners and symlinks (add `-A -X` for ACLs and SELinux labels). The trailing slash on the
+**source** matters: `rsync -a /srv/site/ /backup/site/` copies the contents, `rsync -a /srv/site /backup/site/`
+creates `/backup/site/site`. `-n` is a dry run, and `--delete` makes the destination an exact mirror, so preview it
+first. Over SSH it takes the same form as scp: `rsync -a /srv/site/ serverb:/backup/site/`. Compare two trees with
+`diff -r`.
 
 ## Common Mistakes
 

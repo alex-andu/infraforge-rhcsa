@@ -1,0 +1,87 @@
+id: TOOL-06
+title: Mirror a directory with rsync
+version: 1
+mode: guided
+level: foundation
+minutes: 25
+summary: Copy a directory tree with rsync archive mode, understand the trailing slash, preview changes with a dry run and keep two directories identical.
+story: |
+  The documentation team keeps the intranet site in `/srv/site` on **servera**. Operations wants a backup copy in
+  `/backup/site` that keeps permissions and times, and that can be refreshed later by copying only what changed.
+objectives: [TOOLS-06]
+skills: [archives]
+commands: [rsync]
+prerequisites: []
+learning:
+  - Use rsync -a and the trailing slash on the source correctly
+  - Preview a synchronisation with -n
+  - Keep a mirror identical with --delete
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Documentation server }
+setup:
+  - component: file-content
+    with: { path: /srv/site/index.html, content: "<h1>Intranet</h1>", mode: "0640" }
+  - component: file-content
+    with: { path: /srv/site/docs/handbook.txt, content: "Staff handbook 2026", mode: "0600" }
+tasks:
+  - id: copy
+    title: First copy
+    description: Copy the **contents** of `/srv/site` to `/backup/site` so that `/backup/site/index.html` exists, keeping permissions and times.
+    skills: [archives]
+    steps:
+      - title: Create the target
+        command: mkdir -p /backup/site
+      - title: Preview, then copy
+        explain: "`-n` shows what would happen without doing it. The trailing slash on the source means copy the contents; without it rsync creates /backup/site/site."
+        command: rsync -avn /srv/site/ /backup/site/; rsync -av /srv/site/ /backup/site/
+        expected: |
+          sending incremental file list
+          ./
+          index.html
+          docs/
+          docs/handbook.txt
+      - title: Compare
+        command: diff -r /srv/site /backup/site && ls -l /backup/site
+        why: "`diff -r` printing nothing proves the trees are identical; `ls -l` shows modes preserved."
+    checks:
+      - { type: file_contains, path: /backup/site/docs/handbook.txt, pattern: "Staff handbook 2026", fixed: true }
+      - { type: command, run: "[ \"$(stat -c %a /backup/site/docs/handbook.txt)\" = 600 ]", label: Permissions were preserved }
+      - { type: command, run: "test ! -e /backup/site/site", label: No extra nested site directory }
+
+  - id: refresh
+    title: Refresh the mirror
+    description: |
+      Somebody added `/srv/site/news.txt` and deleted `/srv/site/docs/handbook.txt`. Bring `/backup/site` back to an exact copy of `/srv/site`.
+    skills: [archives]
+    steps:
+      - title: Make the change on the source
+        command: echo "News" > /srv/site/news.txt; rm /srv/site/docs/handbook.txt
+      - title: Dry run with --delete
+        explain: "`--delete` removes files from the destination that no longer exist in the source - always preview it with -n first."
+        command: rsync -avn --delete /srv/site/ /backup/site/
+        expected: |
+          sending incremental file list
+          deleting docs/handbook.txt
+          news.txt
+      - title: Run it
+        command: rsync -av --delete /srv/site/ /backup/site/
+    checks:
+      - { type: command, run: "diff -r /srv/site /backup/site", label: The mirror is identical }
+      - { type: command, run: "test -f /backup/site/news.txt && test ! -e /backup/site/docs/handbook.txt", label: "News copied and handbook removed" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  mkdir -p /backup/site
+  rsync -av /srv/site/ /backup/site/
+  # later
+  rsync -avn --delete /srv/site/ /backup/site/
+  rsync -av --delete /srv/site/ /backup/site/
+  diff -r /srv/site /backup/site
+  ```
+  Over SSH the same works with `rsync -av /srv/site/ serverb:/backup/site/`. Add `-A -X` to keep ACLs and SELinux
+  labels.
+
+  **Needs verification on a real RHEL 10 VM:** `rsync` is installed in the template (it is part of the base
+  installation on RHEL; otherwise add it to docs/RHEL_TEMPLATE.md).
+tags: [rsync, backup, copy]

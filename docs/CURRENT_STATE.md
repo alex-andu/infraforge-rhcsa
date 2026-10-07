@@ -12,8 +12,8 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
   - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
-  - 248 quiz questions, 134 commands with drills and 138 glossary terms
-  - 80 labs and 78 exam tasks
+  - 253 quiz questions, 137 commands with drills and 140 glossary terms
+  - 83 labs and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -171,3 +171,11 @@ port 8082).
 SW-06 (own repository from a directory of RPMs with createrepo_c, `file://` baseurl, `rpm -V`, package groups); lesson
 dnf-repositories gained sections on groups, repositories from a directory or DVD, and `rpm -V`; new command
 `createrepo-c`, quiz dn-07/08, glossary `package-group` and `repodata`. Needs real-VM verification: see the lab solution.
+
+### Content expansion, batch 7 (scheduling, logs, transfer)
+
+SCHED-02 (at jobs per user, atrm, at.allow, atd enabled), LOG-02 (logrotate drop-in with dry run and forced rotation,
+journald `SystemMaxUse` drop-in), TOOL-06 (rsync -a, trailing slash, -n, --delete). New component `queued-at-job`;
+commands `at`, `logrotate`, `rsync`; lesson sections in scheduling, logs-journal and archives; quiz sc-09/10, lj-07/08,
+ar-07; glossary `logrotate`, `atd`. No new check type was needed (`command` checks use `atq`). Needs real-VM verification:
+see the lab solutions.

@@ -308,3 +308,19 @@ components:
       [ "$(systemctl is-enabled shop-db.service 2>/dev/null || true)" = masked ]
       ! systemctl is-active -q shop-web.service
       ! systemctl is-active -q shop-reports.service
+
+  - id: queued-at-job
+    kind: setup
+    volatile: true
+    title: Queued at job
+    description: Queues a one-off at job for a user far in the future (a year ahead), so it never runs during a lab. Installs and starts atd if needed.
+    params:
+      user: { type: name }
+      command: { type: string }
+    script: |
+      rpm -q at >/dev/null || { echo "at is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      systemctl enable -q --now atd
+      echo {{command}} | su - {{user}} -c 'at 10:00 next year' >/dev/null 2>&1
+    verify: |
+      atq | awk '{print $NF}' | grep -qx {{user}}
+
