@@ -522,7 +522,7 @@ export class LabEngine {
     const def = this.environmentFor(inst).topology.nodes.find((n) => n.name === nodeName);
     const row = this.nodes(id).find((n) => n.name === nodeName);
     if (!def || !row || !def.terminal || row.vmid == null) throw new LabError('Nodul nu există.', 404);
-    await this.pve!.request('POST', `/nodes/${row.pve_node}/qemu/${row.vmid}/status/reset`, { timeout: 60 });
+    await this.pve!.reset(row.pve_node!, row.vmid);
     this.event(id, 'info', `${nodeName}: repornire forțată din consolă`);
     this.markRunning(id);
   }
