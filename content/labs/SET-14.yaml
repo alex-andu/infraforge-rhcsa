@@ -1,0 +1,368 @@
+id: SET-14
+title: "Task set 14: scripts that process command and file output"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty small scripts that turn data into answers: passwd and df style tables, access logs, CSV columns and live system facts."
+story: |
+  The monitoring team wants helper commands on **servera** that digest text. Most scripts read a sample file whose path is given as an argument (samples live in `/srv/out`); a few read live system facts. Each ticket names the script in `/usr/local/bin`, its output and exit status. The grader runs each one with several inputs. The tickets are independent. Start each script with `#!/bin/bash` and make it executable.
+objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
+skills: [shell-scripting]
+commands: [bash, test]
+prerequisites: [SCRIPT-01]
+learning:
+  - Combine awk, cut, sort, uniq and grep inside scripts
+  - Treat the first line of a table as a header
+  - Read live values from /proc and standard commands
+  - Print results in a stable, parseable format
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: file-content, with: { path: /srv/out/passwd.sample, content: "root:x:0:0:root:/root:/bin/bash\ndaemon:x:2:2:daemon:/sbin:/usr/sbin/nologin\nalice:x:1001:1001:Alice:/home/alice:/bin/bash\nbob:x:1002:1002:Bob:/home/bob:/bin/bash\nsvc:x:1003:1003:Service:/srv/svc:/usr/sbin/nologin\ncarol:x:1004:1004:Carol:/home/carol:/bin/zsh" } }
+  - { component: file-content, with: { path: /srv/out/df.sample, content: "Filesystem Size Used Avail Use% Mounted\n/dev/sda1 20G 15G 5G 75% /\n/dev/sdb1 10G 9G 1G 90% /data\ntmpfs 1G 0 1G 0% /run\n/dev/sdc1 5G 5G 0 100% /backup" } }
+  - { component: file-content, with: { path: /srv/out/access.log, content: "10.0.0.1 - GET /index.html 200 512\n10.0.0.2 - GET /missing 404 128\n10.0.0.1 - GET /about.html 200 256\n10.0.0.3 - POST /login 302 64\n10.0.0.1 - GET /missing 404 128\n10.0.0.2 - GET /index.html 200 512" } }
+  - { component: file-content, with: { path: /srv/out/data.csv, content: "id,name,dept,city,salary\n1,Ana,IT,Cluj,5200\n2,Bogdan,HR,Iasi,4100\n3,Carmen,IT,Cluj,6100\n4,Dan,Sales,Brasov,3900" } }
+  - { component: file-content, with: { path: /srv/out/words.txt, content: "The cat and the dog\nthe Bird and THE fish" } }
+  - { component: file-content, with: { path: /srv/out/nums.txt, content: "a 3\nb 4\nc 5" } }
+  - { component: file-content, with: { path: /srv/out/fields.txt, content: "one two three\nfour five\nsix" } }
+tasks:
+  - id: uidof
+    title: "UID of a user from a file"
+    description: "Write `/usr/local/bin/uidof`. `uidof FILE USER` reads a file in `/etc/passwd` format and prints the UID of USER. If USER is not in the file it prints nothing and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/uidof
+        label: "uidof behaves as specified"
+        runs:
+          - { args: ["/srv/out/passwd.sample", "alice"], expect_exit: 0, stdout_equals: "1001" }
+          - { args: ["/srv/out/passwd.sample", "root"], expect_exit: 0, stdout_equals: "0" }
+          - { args: ["/srv/out/passwd.sample", "nobody"], expect_exit: 1, stdout_equals: "" }
+
+  - id: homes
+    title: "Home directories of regular users"
+    description: "Write `/usr/local/bin/homes`. `homes FILE` reads a passwd-format file and prints, sorted alphabetically, the home directories of all users with a UID of 1000 or more."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/homes
+        label: "homes behaves as specified"
+        runs:
+          - { args: ["/srv/out/passwd.sample"], stdout_equals: "/home/alice\n/home/bob\n/home/carol\n/srv/svc" }
+
+  - id: nologincount
+    title: "Accounts without a login"
+    description: "Write `/usr/local/bin/nologincount`. `nologincount FILE` prints how many users in a passwd-format file have a shell ending in `nologin`."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/nologincount
+        label: "nologincount behaves as specified"
+        runs:
+          - { args: ["/srv/out/passwd.sample"], stdout_equals: "2" }
+
+  - id: shellstats
+    title: "Users per shell"
+    description: "Write `/usr/local/bin/shellstats`. `shellstats FILE` prints one line per distinct login shell, `SHELL COUNT`, sorted by shell name."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/shellstats
+        label: "shellstats behaves as specified"
+        runs:
+          - { args: ["/srv/out/passwd.sample"], stdout_equals: "/bin/bash 3\n/bin/zsh 1\n/usr/sbin/nologin 2" }
+
+  - id: fullfs
+    title: "Nearly full file systems"
+    description: "Write `/usr/local/bin/fullfs`. `fullfs FILE N` reads `df`-style output (first line is a header, column 5 is `Use%`, column 6 the mount point) and prints the mount points whose usage is N percent or more, one per line, in file order."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/fullfs
+        label: "fullfs behaves as specified"
+        runs:
+          - { args: ["/srv/out/df.sample", "90"], stdout_equals: "/data\n/backup" }
+          - { args: ["/srv/out/df.sample", "100"], stdout_equals: "/backup" }
+          - { args: ["/srv/out/df.sample", "76"], stdout_equals: "/data\n/backup" }
+
+  - id: count404
+    title: "Count error responses"
+    description: "Write `/usr/local/bin/count404`. `count404 FILE` prints how many lines of a web access log have the status `404` (the fifth field)."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/count404
+        label: "count404 behaves as specified"
+        runs:
+          - { args: ["/srv/out/access.log"], stdout_equals: "2" }
+
+  - id: topip
+    title: "The busiest client"
+    description: "Write `/usr/local/bin/topip`. `topip FILE` prints the client address (first field) that appears most often in an access log."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/topip
+        label: "topip behaves as specified"
+        runs:
+          - { args: ["/srv/out/access.log"], stdout_equals: "10.0.0.1" }
+
+  - id: bytesum
+    title: "Total bytes served"
+    description: "Write `/usr/local/bin/bytesum`. `bytesum FILE` prints the sum of the last field of every line of an access log."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/bytesum
+        label: "bytesum behaves as specified"
+        runs:
+          - { args: ["/srv/out/access.log"], stdout_equals: "1600" }
+
+  - id: urls
+    title: "Distinct request paths"
+    description: "Write `/usr/local/bin/urls`. `urls FILE` prints the distinct request paths (fourth field) of an access log, sorted."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/urls
+        label: "urls behaves as specified"
+        runs:
+          - { args: ["/srv/out/access.log"], stdout_equals: "/about.html\n/index.html\n/login\n/missing" }
+
+  - id: csvcol
+    title: "One column of a CSV"
+    description: "Write `/usr/local/bin/csvcol`. `csvcol FILE N` prints column N of a comma-separated file, skipping the header line."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/csvcol
+        label: "csvcol behaves as specified"
+        runs:
+          - { args: ["/srv/out/data.csv", "2"], stdout_equals: "Ana\nBogdan\nCarmen\nDan" }
+          - { args: ["/srv/out/data.csv", "4"], stdout_equals: "Cluj\nIasi\nCluj\nBrasov" }
+
+  - id: avgsal
+    title: "Average salary"
+    description: "Write `/usr/local/bin/avgsal`. `avgsal FILE` prints the integer average (rounded down) of the fifth column of a CSV with a header."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/avgsal
+        label: "avgsal behaves as specified"
+        runs:
+          - { args: ["/srv/out/data.csv"], stdout_equals: "4825" }
+
+  - id: lastfield
+    title: "The last word of every line"
+    description: "Write `/usr/local/bin/lastfield`. `lastfield FILE` prints the last whitespace-separated field of every line."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/lastfield
+        label: "lastfield behaves as specified"
+        runs:
+          - { args: ["/srv/out/fields.txt"], stdout_equals: "three\nfive\nsix" }
+
+  - id: today
+    title: "Today in another format"
+    description: "Write `/usr/local/bin/today`. It prints today's date as `YYYY/MM/DD`."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/today
+        label: "today behaves as specified"
+        runs:
+          - { args: [], expect_exit: 0, stdout_regex: "^[0-9]{4}/[0-9]{2}/[0-9]{2}$" }
+
+  - id: kmajor
+    title: "Kernel major version"
+    description: "Write `/usr/local/bin/kmajor`. It prints the major number of the running kernel (the part of `uname -r` before the first dot)."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/kmajor
+        label: "kmajor behaves as specified"
+        runs:
+          - { args: [], expect_exit: 0, stdout_regex: "^[0-9]+$" }
+
+  - id: memmib
+    title: "Total memory in MiB"
+    description: "Write `/usr/local/bin/memmib`. It prints the total memory (`MemTotal` in `/proc/meminfo`) in whole MiB."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/memmib
+        label: "memmib behaves as specified"
+        runs:
+          - { args: [], expect_exit: 0, stdout_regex: "^[1-9][0-9]+$" }
+
+  - id: load1
+    title: "One-minute load average"
+    description: "Write `/usr/local/bin/load1`. It prints the first number of `/proc/loadavg`."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/load1
+        label: "load1 behaves as specified"
+        runs:
+          - { args: [], expect_exit: 0, stdout_regex: "^[0-9]+\\.[0-9]+$" }
+
+  - id: ncpu
+    title: "Number of CPUs"
+    description: "Write `/usr/local/bin/ncpu`. It prints the number of processors available."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/ncpu
+        label: "ncpu behaves as specified"
+        runs:
+          - { args: [], expect_exit: 0, stdout_regex: "^[1-9][0-9]*$" }
+
+  - id: shorthost
+    title: "Short host name"
+    description: "Write `/usr/local/bin/shorthost`. It prints the host name without the domain part (everything before the first dot)."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/shorthost
+        label: "shorthost behaves as specified"
+        runs:
+          - { args: [], expect_exit: 0, stdout_regex: "^[A-Za-z0-9-]+$" }
+
+  - id: fieldsum
+    title: "Sum a column"
+    description: "Write `/usr/local/bin/fieldsum`. `fieldsum FILE N` prints the sum of the numbers in whitespace-separated column N."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/fieldsum
+        label: "fieldsum behaves as specified"
+        runs:
+          - { args: ["/srv/out/nums.txt", "2"], stdout_equals: "12" }
+
+  - id: distinctwords
+    title: "Distinct words"
+    description: "Write `/usr/local/bin/distinctwords`. `distinctwords FILE` prints how many different words the file has, ignoring capitalisation."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/distinctwords
+        label: "distinctwords behaves as specified"
+        runs:
+          - { args: ["/srv/out/words.txt"], stdout_equals: "6" }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  Each script is a small file in `/usr/local/bin` (start it with `#!/bin/bash`, then `chmod +x`). One possible set:
+
+  ```bash
+  cat > /usr/local/bin/uidof <<'EOF'
+  #!/bin/bash
+  uid=$(awk -F: -v u="$2" '$1==u {print $3}' "$1")
+  [ -n "$uid" ] || exit 1
+  echo "$uid"
+  EOF
+  chmod +x /usr/local/bin/uidof
+  cat > /usr/local/bin/homes <<'EOF'
+  #!/bin/bash
+  awk -F: '$3>=1000 {print $6}' "$1" | sort
+  EOF
+  chmod +x /usr/local/bin/homes
+  cat > /usr/local/bin/nologincount <<'EOF'
+  #!/bin/bash
+  grep -c 'nologin$' "$1"
+  EOF
+  chmod +x /usr/local/bin/nologincount
+  cat > /usr/local/bin/shellstats <<'EOF'
+  #!/bin/bash
+  awk -F: '{c[$7]++} END {for (s in c) print s, c[s]}' "$1" | sort
+  EOF
+  chmod +x /usr/local/bin/shellstats
+  cat > /usr/local/bin/fullfs <<'EOF'
+  #!/bin/bash
+  awk -v n="$2" 'NR>1 {u=$5; sub(/%/,"",u); if (u+0>=n) print $6}' "$1"
+  EOF
+  chmod +x /usr/local/bin/fullfs
+  cat > /usr/local/bin/count404 <<'EOF'
+  #!/bin/bash
+  awk '$5==404' "$1" | wc -l
+  EOF
+  chmod +x /usr/local/bin/count404
+  cat > /usr/local/bin/topip <<'EOF'
+  #!/bin/bash
+  awk '{print $1}' "$1" | sort | uniq -c | sort -nr | head -n 1 | awk '{print $2}'
+  EOF
+  chmod +x /usr/local/bin/topip
+  cat > /usr/local/bin/bytesum <<'EOF'
+  #!/bin/bash
+  awk '{s+=$NF} END {print s}' "$1"
+  EOF
+  chmod +x /usr/local/bin/bytesum
+  cat > /usr/local/bin/urls <<'EOF'
+  #!/bin/bash
+  awk '{print $4}' "$1" | sort -u
+  EOF
+  chmod +x /usr/local/bin/urls
+  cat > /usr/local/bin/csvcol <<'EOF'
+  #!/bin/bash
+  tail -n +2 "$1" | cut -d, -f"$2"
+  EOF
+  chmod +x /usr/local/bin/csvcol
+  cat > /usr/local/bin/avgsal <<'EOF'
+  #!/bin/bash
+  awk -F, 'NR>1 {s+=$5; n++} END {print int(s/n)}' "$1"
+  EOF
+  chmod +x /usr/local/bin/avgsal
+  cat > /usr/local/bin/lastfield <<'EOF'
+  #!/bin/bash
+  awk '{print $NF}' "$1"
+  EOF
+  chmod +x /usr/local/bin/lastfield
+  cat > /usr/local/bin/today <<'EOF'
+  #!/bin/bash
+  date +%Y/%m/%d
+  EOF
+  chmod +x /usr/local/bin/today
+  cat > /usr/local/bin/kmajor <<'EOF'
+  #!/bin/bash
+  uname -r | cut -d. -f1
+  EOF
+  chmod +x /usr/local/bin/kmajor
+  cat > /usr/local/bin/memmib <<'EOF'
+  #!/bin/bash
+  awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo
+  EOF
+  chmod +x /usr/local/bin/memmib
+  cat > /usr/local/bin/load1 <<'EOF'
+  #!/bin/bash
+  cut -d' ' -f1 /proc/loadavg
+  EOF
+  chmod +x /usr/local/bin/load1
+  cat > /usr/local/bin/ncpu <<'EOF'
+  #!/bin/bash
+  nproc
+  EOF
+  chmod +x /usr/local/bin/ncpu
+  cat > /usr/local/bin/shorthost <<'EOF'
+  #!/bin/bash
+  hostname | cut -d. -f1
+  EOF
+  chmod +x /usr/local/bin/shorthost
+  cat > /usr/local/bin/fieldsum <<'EOF'
+  #!/bin/bash
+  awk -v c="$2" '{s+=$c} END {print s}' "$1"
+  EOF
+  chmod +x /usr/local/bin/fieldsum
+  cat > /usr/local/bin/distinctwords <<'EOF'
+  #!/bin/bash
+  tr -s '[:space:]' '\n' < "$1" | tr 'A-Z' 'a-z' | grep -v '^$' | sort -u | wc -l
+  EOF
+  chmod +x /usr/local/bin/distinctwords
+  ```
+  - `awk -F: '$3>=1000'` splits on colons and compares the third field as a number.
+  - `sort | uniq -c | sort -nr` is the idiom for a frequency table.
+  - `$NF` is the last field of an awk record; `NR>1` skips a header.
+  - Scripts that read live system values (`/proc`, `uname`, `hostname`) are checked with patterns, because the values differ per machine.
+  - Only POSIX tools shipped in the minimal install are used; `nproc` comes from coreutils.
+tags: [scripting, text-processing, awk]

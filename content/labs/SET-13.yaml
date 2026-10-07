@@ -1,0 +1,431 @@
+id: SET-13
+title: "Task set 13: scripts that take input (arguments, options, stdin)"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty small scripts that process positional parameters, defaults, shift, getopts options and standard input, with validation and exit codes."
+story: |
+  The helper commands for **servera** must be friendly to their callers. Each ticket describes one script in `/usr/local/bin`: how it is called, what it prints and what status it returns, including the wrong-input cases. The grader runs every script with several inputs. The tickets are independent. Start each script with `#!/bin/bash` and make it executable.
+objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
+skills: [shell-scripting]
+commands: [bash, test]
+prerequisites: [SCRIPT-01]
+learning:
+  - Use $1, $#, $@, shift and parameter defaults
+  - Parse options with getopts
+  - Read standard input line by line or as a stream
+  - Validate input and return distinct exit codes
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: file-content, with: { path: /srv/args/readable.txt, content: "content" } }
+tasks:
+  - id: greet
+    title: "A greeting with a default"
+    description: "Write `/usr/local/bin/greet`. `greet NAME` prints `Hello, NAME`; `greet NAME WORD` prints `WORD, NAME`. Without a name it prints `Usage: greet NAME [WORD]` on standard error and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/greet
+        label: "greet behaves as specified"
+        runs:
+          - { args: ["Ana"], expect_exit: 0, stdout_equals: "Hello, Ana" }
+          - { args: ["Ana", "Good morning"], expect_exit: 0, stdout_equals: "Good morning, Ana" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+
+  - id: argcount
+    title: "How many arguments?"
+    description: "Write `/usr/local/bin/argcount`. It prints the number of arguments it received."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/argcount
+        label: "argcount behaves as specified"
+        runs:
+          - { args: [], stdout_equals: "0" }
+          - { args: ["a", "b", "c"], stdout_equals: "3" }
+          - { args: ["one two", "three"], stdout_equals: "2" }
+
+  - id: lastarg
+    title: "The last argument"
+    description: "Write `/usr/local/bin/lastarg`. It prints its last argument. With no arguments it prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/lastarg
+        label: "lastarg behaves as specified"
+        runs:
+          - { args: ["a", "b", "c"], expect_exit: 0, stdout_equals: "c" }
+          - { args: ["solo"], expect_exit: 0, stdout_equals: "solo" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+
+  - id: swap2
+    title: "Swap two values"
+    description: "Write `/usr/local/bin/swap2`. With exactly two arguments it prints them swapped, separated by a space. Otherwise it prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/swap2
+        label: "swap2 behaves as specified"
+        runs:
+          - { args: ["x", "y"], expect_exit: 0, stdout_equals: "y x" }
+          - { args: ["x"], expect_exit: 2, stdout_equals: "" }
+          - { args: ["a", "b", "c"], expect_exit: 2, stdout_equals: "" }
+
+  - id: whoareyou
+    title: "A default value"
+    description: "Write `/usr/local/bin/whoareyou`. It prints its first argument, or `anonymous` if none is given or if the first argument is empty."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/whoareyou
+        label: "whoareyou behaves as specified"
+        runs:
+          - { args: ["Dana"], stdout_equals: "Dana" }
+          - { args: [], stdout_equals: "anonymous" }
+          - { args: [""], stdout_equals: "anonymous" }
+
+  - id: rest
+    title: "All but the first"
+    description: "Write `/usr/local/bin/rest`. It prints every argument after the first, one per line, using `shift`."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/rest
+        label: "rest behaves as specified"
+        runs:
+          - { args: ["a", "b", "c"], stdout_equals: "b\nc" }
+          - { args: ["only"], stdout_equals: "" }
+          - { args: [], stdout_equals: "" }
+
+  - id: calc
+    title: "A tiny calculator"
+    description: "Write `/usr/local/bin/calc`. `calc A OP B` with OP one of `+`, `-`, `x`, `/` prints the integer result. Division by zero prints nothing and exits 3; any other operator prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/calc
+        label: "calc behaves as specified"
+        runs:
+          - { args: ["6", "+", "4"], expect_exit: 0, stdout_equals: "10" }
+          - { args: ["6", "-", "10"], expect_exit: 0, stdout_equals: "-4" }
+          - { args: ["6", "x", "7"], expect_exit: 0, stdout_equals: "42" }
+          - { args: ["9", "/", "2"], expect_exit: 0, stdout_equals: "4" }
+          - { args: ["1", "/", "0"], expect_exit: 3, stdout_equals: "" }
+          - { args: ["1", "%", "2"], expect_exit: 2, stdout_equals: "" }
+
+  - id: readable
+    title: "Check a file argument"
+    description: "Write `/usr/local/bin/readable`. `readable FILE` prints `yes` and exits 0 if FILE is a readable regular file, otherwise `no` and exit 1. With no argument it prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/readable
+        label: "readable behaves as specified"
+        runs:
+          - { args: ["/srv/args/readable.txt"], expect_exit: 0, stdout_equals: "yes" }
+          - { args: ["/no/such"], expect_exit: 1, stdout_equals: "no" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+
+  - id: flagv
+    title: "An optional -v flag"
+    description: "Write `/usr/local/bin/flagv` with `getopts`. `flagv NAME` prints `NAME`; `flagv -v NAME` prints `verbose: NAME`. An unknown option prints nothing on standard output and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/flagv
+        label: "flagv behaves as specified"
+        runs:
+          - { args: ["Ana"], expect_exit: 0, stdout_equals: "Ana" }
+          - { args: ["-v", "Ana"], expect_exit: 0, stdout_equals: "verbose: Ana" }
+          - { args: ["-x", "Ana"], expect_exit: 2, stdout_equals: "" }
+
+  - id: optnum
+    title: "Options with values"
+    description: "Write `/usr/local/bin/optnum` with `getopts`. It accepts `-n NUMBER` (required) and `-s TEXT` (optional, default `none`) and prints `num=NUMBER str=TEXT`. Without `-n` it prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/optnum
+        label: "optnum behaves as specified"
+        runs:
+          - { args: ["-n", "5"], expect_exit: 0, stdout_equals: "num=5 str=none" }
+          - { args: ["-s", "hi", "-n", "7"], expect_exit: 0, stdout_equals: "num=7 str=hi" }
+          - { args: ["-s", "hi"], expect_exit: 2, stdout_equals: "" }
+
+  - id: middle
+    title: "Drop first and last"
+    description: "Write `/usr/local/bin/middle`. It prints all arguments except the first and the last, one per line. With fewer than three arguments it prints nothing."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/middle
+        label: "middle behaves as specified"
+        runs:
+          - { args: ["a", "b", "c", "d"], stdout_equals: "b\nc" }
+          - { args: ["a", "b"], stdout_equals: "" }
+          - { args: ["a", "b", "c"], stdout_equals: "b" }
+
+  - id: hellostdin
+    title: "Greet a name from standard input"
+    description: "Write `/usr/local/bin/hellostdin`. It reads one line from standard input and prints `Hello, LINE`. If the line is empty or there is no input it prints nothing and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/hellostdin
+        label: "hellostdin behaves as specified"
+        runs:
+          - { stdin: "Ion\n", expect_exit: 0, stdout_equals: "Hello, Ion" }
+          - { stdin: "\n", expect_exit: 1, stdout_equals: "" }
+          - { stdin: "", expect_exit: 1, stdout_equals: "" }
+
+  - id: sumstdin
+    title: "Sum the numbers on standard input"
+    description: "Write `/usr/local/bin/sumstdin`. It reads lines from standard input, ignores blank lines, adds up the integers and prints the sum."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/sumstdin
+        label: "sumstdin behaves as specified"
+        runs:
+          - { stdin: "1\n2\n\n3\n", stdout_equals: "6" }
+          - { stdin: "", stdout_equals: "0" }
+          - { stdin: "-4\n4\n10\n", stdout_equals: "10" }
+
+  - id: shout
+    title: "Arguments or standard input"
+    description: "Write `/usr/local/bin/shout`. If it has arguments it prints them upper-cased on one line separated by spaces; with no arguments it upper-cases standard input instead."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/shout
+        label: "shout behaves as specified"
+        runs:
+          - { args: ["hello", "world"], stdout_equals: "HELLO WORLD" }
+          - { args: [], stdin: "abc\ndef\n", stdout_equals: "ABC\nDEF" }
+
+  - id: myname
+    title: "The script knows its name"
+    description: "Write `/usr/local/bin/myname`. It prints the base name of the file it was started as (`$0`), nothing else."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/myname
+        label: "myname behaves as specified"
+        runs:
+          - { args: [], stdout_equals: "myname" }
+
+  - id: commajoin
+    title: "Join standard input"
+    description: "Write `/usr/local/bin/commajoin`. It reads lines from standard input and prints them on one line joined with commas."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/commajoin
+        label: "commajoin behaves as specified"
+        runs:
+          - { stdin: "a\nb\nc\n", stdout_equals: "a,b,c" }
+          - { stdin: "solo\n", stdout_equals: "solo" }
+
+  - id: portcheck
+    title: "Validate a port number"
+    description: "Write `/usr/local/bin/portcheck`. If the argument is an integer from 1 to 65535 it prints `valid`; otherwise `invalid` and exit status 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/portcheck
+        label: "portcheck behaves as specified"
+        runs:
+          - { args: ["80"], expect_exit: 0, stdout_equals: "valid" }
+          - { args: ["65535"], expect_exit: 0, stdout_equals: "valid" }
+          - { args: ["0"], expect_exit: 1, stdout_equals: "invalid" }
+          - { args: ["70000"], expect_exit: 1, stdout_equals: "invalid" }
+          - { args: ["http"], expect_exit: 1, stdout_equals: "invalid" }
+
+  - id: ipcheck
+    title: "Validate a dotted address"
+    description: "Write `/usr/local/bin/ipcheck`. If the argument is four numbers from 0 to 255 separated by dots it prints `valid`; otherwise `invalid` and exit status 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/ipcheck
+        label: "ipcheck behaves as specified"
+        runs:
+          - { args: ["10.0.0.1"], expect_exit: 0, stdout_equals: "valid" }
+          - { args: ["256.1.1.1"], expect_exit: 1, stdout_equals: "invalid" }
+          - { args: ["1.2.3"], expect_exit: 1, stdout_equals: "invalid" }
+          - { args: ["a.b.c.d"], expect_exit: 1, stdout_equals: "invalid" }
+
+  - id: span
+    title: "A range of numbers"
+    description: "Write `/usr/local/bin/span`. `span A B` prints the integers from A to B inclusive on one line separated by spaces. If A is greater than B it prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/span
+        label: "span behaves as specified"
+        runs:
+          - { args: ["3", "7"], expect_exit: 0, stdout_equals: "3 4 5 6 7" }
+          - { args: ["5", "5"], expect_exit: 0, stdout_equals: "5" }
+          - { args: ["9", "2"], expect_exit: 2, stdout_equals: "" }
+
+  - id: longest
+    title: "The longest argument"
+    description: "Write `/usr/local/bin/longest`. It prints the longest argument (the first one if several are equally long). With no arguments it prints nothing and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/longest
+        label: "longest behaves as specified"
+        runs:
+          - { args: ["aa", "bbbb", "cc"], expect_exit: 0, stdout_equals: "bbbb" }
+          - { args: ["xx", "yy"], expect_exit: 0, stdout_equals: "xx" }
+          - { args: [], expect_exit: 1, stdout_equals: "" }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  Each script is a small file in `/usr/local/bin` (start it with `#!/bin/bash`, then `chmod +x`). One possible set:
+
+  ```bash
+  cat > /usr/local/bin/greet <<'EOF'
+  #!/bin/bash
+  [ $# -ge 1 ] || { echo "Usage: greet NAME [WORD]" >&2; exit 2; }
+  echo "${2:-Hello}, $1"
+  EOF
+  chmod +x /usr/local/bin/greet
+  cat > /usr/local/bin/argcount <<'EOF'
+  #!/bin/bash
+  echo $#
+  EOF
+  chmod +x /usr/local/bin/argcount
+  cat > /usr/local/bin/lastarg <<'EOF'
+  #!/bin/bash
+  [ $# -gt 0 ] || exit 2
+  echo "${@: -1}"
+  EOF
+  chmod +x /usr/local/bin/lastarg
+  cat > /usr/local/bin/swap2 <<'EOF'
+  #!/bin/bash
+  [ $# -eq 2 ] || exit 2
+  echo "$2 $1"
+  EOF
+  chmod +x /usr/local/bin/swap2
+  cat > /usr/local/bin/whoareyou <<'EOF'
+  #!/bin/bash
+  echo "${1:-anonymous}"
+  EOF
+  chmod +x /usr/local/bin/whoareyou
+  cat > /usr/local/bin/rest <<'EOF'
+  #!/bin/bash
+  [ $# -gt 0 ] && shift
+  for a in "$@"; do echo "$a"; done
+  exit 0
+  EOF
+  chmod +x /usr/local/bin/rest
+  cat > /usr/local/bin/calc <<'EOF'
+  #!/bin/bash
+  case "$2" in
+    +) echo $(($1 + $3)) ;;
+    -) echo $(($1 - $3)) ;;
+    x) echo $(($1 * $3)) ;;
+    /) [ "$3" -eq 0 ] && exit 3; echo $(($1 / $3)) ;;
+    *) exit 2 ;;
+  esac
+  EOF
+  chmod +x /usr/local/bin/calc
+  cat > /usr/local/bin/readable <<'EOF'
+  #!/bin/bash
+  [ $# -ge 1 ] || exit 2
+  if [ -f "$1" ] && [ -r "$1" ]; then echo yes; else echo no; exit 1; fi
+  EOF
+  chmod +x /usr/local/bin/readable
+  cat > /usr/local/bin/flagv <<'EOF'
+  #!/bin/bash
+  v=0
+  while getopts ":v" o; do
+    case $o in v) v=1 ;; *) exit 2 ;; esac
+  done
+  shift $((OPTIND-1))
+  if [ $v -eq 1 ]; then echo "verbose: $1"; else echo "$1"; fi
+  EOF
+  chmod +x /usr/local/bin/flagv
+  cat > /usr/local/bin/optnum <<'EOF'
+  #!/bin/bash
+  s=none; n=
+  while getopts ":n:s:" o; do
+    case $o in n) n=$OPTARG ;; s) s=$OPTARG ;; *) exit 2 ;; esac
+  done
+  [ -n "$n" ] || exit 2
+  echo "num=$n str=$s"
+  EOF
+  chmod +x /usr/local/bin/optnum
+  cat > /usr/local/bin/middle <<'EOF'
+  #!/bin/bash
+  for ((i=2; i<$#; i++)); do echo "${!i}"; done
+  exit 0
+  EOF
+  chmod +x /usr/local/bin/middle
+  cat > /usr/local/bin/hellostdin <<'EOF'
+  #!/bin/bash
+  read -r name
+  [ -n "$name" ] || exit 1
+  echo "Hello, $name"
+  EOF
+  chmod +x /usr/local/bin/hellostdin
+  cat > /usr/local/bin/sumstdin <<'EOF'
+  #!/bin/bash
+  s=0
+  while read -r n; do [ -z "$n" ] && continue; s=$((s+n)); done
+  echo "$s"
+  EOF
+  chmod +x /usr/local/bin/sumstdin
+  cat > /usr/local/bin/shout <<'EOF'
+  #!/bin/bash
+  if [ $# -gt 0 ]; then echo "${*^^}"; else tr "[:lower:]" "[:upper:]"; fi
+  EOF
+  chmod +x /usr/local/bin/shout
+  cat > /usr/local/bin/myname <<'EOF'
+  #!/bin/bash
+  basename "$0"
+  EOF
+  chmod +x /usr/local/bin/myname
+  cat > /usr/local/bin/commajoin <<'EOF'
+  #!/bin/bash
+  paste -sd, -
+  EOF
+  chmod +x /usr/local/bin/commajoin
+  cat > /usr/local/bin/portcheck <<'EOF'
+  #!/bin/bash
+  if [[ $1 =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; then echo valid; else echo invalid; exit 1; fi
+  EOF
+  chmod +x /usr/local/bin/portcheck
+  cat > /usr/local/bin/ipcheck <<'EOF'
+  #!/bin/bash
+  if [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    for o in "${BASH_REMATCH[@]:1}"; do [ "$o" -le 255 ] || { echo invalid; exit 1; }; done
+    echo valid
+  else echo invalid; exit 1; fi
+  EOF
+  chmod +x /usr/local/bin/ipcheck
+  cat > /usr/local/bin/span <<'EOF'
+  #!/bin/bash
+  [ "$1" -le "$2" ] || exit 2
+  seq -s " " "$1" "$2"
+  EOF
+  chmod +x /usr/local/bin/span
+  cat > /usr/local/bin/longest <<'EOF'
+  #!/bin/bash
+  [ $# -gt 0 ] || exit 1
+  m=$1
+  for a in "$@"; do [ ${#a} -gt ${#m} ] && m=$a; done
+  echo "$m"
+  EOF
+  chmod +x /usr/local/bin/longest
+  ```
+  - `${1:-default}` also replaces an empty argument; `${1-default}` only replaces an unset one.
+  - `getopts ":v"` with a leading colon silences its own error messages; options are read until the first non-option, and `shift $((OPTIND-1))` removes them.
+  - `"$@"` keeps arguments separate, `"$*"` joins them with the first character of `IFS`.
+  - Without `read -r`, backslashes in the input are interpreted; without `IFS=` leading blanks are lost.
+  - Test scripts by hand with the same cases the grader uses, including no arguments and bad input.
+tags: [scripting, arguments, input]
