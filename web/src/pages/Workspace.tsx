@@ -2,7 +2,7 @@
  * Lab / mock-exam workspace: tasks on the left, terminals in the centre, topology and status on the right.
  * Actions (check, reset, destroy, hints, exam submit) go to the server, which owns all infrastructure access.
  */
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, post, useApi } from '../api.ts';
 import type { ExamView, InstanceResponse, LabView, TaskView, LabState, TDiagnosisView } from '../types.ts';
@@ -12,6 +12,7 @@ import { Topology } from '../components/Topology.tsx';
 import { ReportView } from '../components/Report.tsx';
 import { Alert, BUSY_STATES, ErrorBox, Loading, ModeBadge, Modal, STATE_LABEL, StateBadge, fmtAgo, fmtClock, useTitle } from '../components/ui.tsx';
 import { Icon } from '../components/icons.tsx';
+import { Splitter, usePanel } from '../components/Panels.tsx';
 
 const poll = (d: InstanceResponse | undefined) => (!d ? 3000 : d.instance.busy || BUSY_STATES.includes(d.instance.state) ? 1500 : d.instance.state === 'destroyed' ? null : 8000);
 const TERMINAL_STATES: LabState[] = ['ready', 'running', 'passed', 'failed', 'grading'];
@@ -43,6 +44,25 @@ function Stages({ state, stage, error }: { state: LabState; stage: string | null
         );
       })}
     </div>
+  );
+}
+
+/** Header row of a side panel, with the collapse button; a collapsed panel shows only a narrow rail. */
+function PanelBar({ title, side, onToggle }: { title: string; side: 'left' | 'right'; onToggle: () => void }) {
+  return (
+    <div className="ws-panel-bar">
+      <span className="grow ellipsis">{title}</span>
+      <button className="btn sm ghost icon-btn" title={`Restrânge: ${title.toLowerCase()}`} aria-label={`Restrânge: ${title.toLowerCase()}`} onClick={onToggle}><Icon name={side === 'left' ? 'panelLeft' : 'panelRight'} width={15} /></button>
+    </div>
+  );
+}
+
+function PanelRail({ title, side, onToggle }: { title: string; side: 'left' | 'right'; onToggle: () => void }) {
+  return (
+    <button className="ws-rail" onClick={onToggle} title={`Extinde: ${title.toLowerCase()}`} aria-label={`Extinde: ${title.toLowerCase()}`}>
+      <Icon name={side === 'left' ? 'panelRight' : 'panelLeft'} width={15} />
+      <span className="ws-rail-label">{title}</span>
+    </button>
   );
 }
 
@@ -110,6 +130,8 @@ export function Workspace() {
   const [solution, setSolution] = useState<{ solution: string; diagnosis: TDiagnosisView | null } | null>(null);
   const prevState = useRef<LabState | null>(null);
   const lastReport = useRef<number | null>(null);
+  const left = usePanel('ws-left', 340, 220, 720);
+  const right = usePanel('ws-right', 300, 220, 560);
   const d = r.data;
   useTitle(d ? `${d.definition.id} · spațiu de lucru` : 'Spațiu de lucru');
 
@@ -164,6 +186,9 @@ export function Workspace() {
     void act(() => post(`/api/instances/${inst.id}/nodes/${node}/power-reset`, {}));
   };
   const showSolution = async () => { try { setSolution(await api(`/api/labs/${inst.refId}/solution`)); } catch (e) { setActionError((e as Error).message); } };
+  const focused = left.collapsed && right.collapsed;
+  const toggleFocus = () => { left.setCollapsed(!focused); right.setCollapsed(!focused); };
+  const bodyStyle = { '--wl': left.collapsed ? '36px' : `${left.width}px`, '--wr': right.collapsed ? '36px' : `${right.width}px` } as CSSProperties;
   const marksDone = exam ? exam.tasks.filter((t) => d.marks[t.id] === 'completed').length : 0;
 
   return (
@@ -195,8 +220,10 @@ export function Workspace() {
         )}
       </div>
 
-      <div className="ws-body">
+      <div className="ws-body" style={bodyStyle}>
+        {left.collapsed ? <PanelRail title="Sarcini și informații" side="left" onToggle={left.toggle} /> : (
         <aside className="ws-left">
+          <PanelBar title="Sarcini și informații" side="left" onToggle={left.toggle} />
           {actionError && <div className="ws-section"><ErrorBox error={actionError} /></div>}
           {inst.state === 'error' && <div className="ws-section"><Alert kind="bad"><b>Mediul a întâmpinat o eroare.</b><br />{inst.error}<div className="small" style={{ marginTop: 6 }}>{isExam ? 'Șterge-l și începe examenul din nou.' : 'Încearcă Resetează; dacă nu merge, șterge mediul și pornește din nou.'} Detaliile sunt în jurnalul de evenimente.</div></Alert>{isExam && <button className="btn danger sm mt" onClick={() => setConfirm('destroy')}>Șterge mediul</button>}</div>}
           {exam && (
@@ -231,6 +258,8 @@ export function Workspace() {
           )}
           {!isExam && d.report && <div className="ws-section"><button className="btn sm" onClick={showSolution}><Icon name="bulb" /> Soluția de referință</button></div>}
         </aside>
+        )}
+        <Splitter panel={left} side="left" label="Panoul de sarcini" />
 
         <section className="ws-center">
           <div className="ws-tabs">
@@ -238,7 +267,9 @@ export function Workspace() {
             {!provisioning && d.console && termNodes.map((n) => <button key={`c${n.name}`} className={tab === `con:${n.name}` ? 'active' : ''} onClick={() => setTab(`con:${n.name}`)} title="Consola serială Proxmox: funcționează fără rețea sau SSH (pornire, modul de urgență)"><Icon name="console" width={13} />consolă {n.name}</button>)}
             {d.report && <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}><Icon name="check" width={13} />rezultate {Math.round(d.report.score)}%</button>}
             <button className={tab === 'events' ? 'active' : ''} onClick={() => setTab('events')}><Icon name="history" width={13} />evenimente</button>
-            {consoleNode && !isExam && terminalOk && <button className="btn sm ghost" style={{ marginLeft: 'auto' }} disabled={acting || busy} onClick={() => powerReset(consoleNode)} title="Repornire forțată din Proxmox, ca să ajungi la meniul de pornire (GRUB)"><Icon name="refresh" width={13} />repornire forțată {consoleNode}</button>}
+            <span className="grow" />
+            {consoleNode && !isExam && terminalOk && <button className="btn sm ghost" disabled={acting || busy} onClick={() => powerReset(consoleNode)} title="Repornire forțată din Proxmox, ca să ajungi la meniul de pornire (GRUB)"><Icon name="refresh" width={13} />repornire forțată {consoleNode}</button>}
+            <button className="btn sm ghost icon-btn" onClick={toggleFocus} title={focused ? 'Arată panourile laterale' : 'Mărește terminalul (ascunde panourile laterale)'} aria-label={focused ? 'Arată panourile laterale' : 'Mărește terminalul'}><Icon name={focused ? 'minimize' : 'maximize'} width={14} /></button>
           </div>
           <div className="ws-pane">
             {provisioning || (inst.state === 'error' && !d.nodes.some((n) => n.ip)) ? (
@@ -279,7 +310,10 @@ export function Workspace() {
           </div>
         </section>
 
+        <Splitter panel={right} side="right" label="Panoul de stare" />
+        {right.collapsed ? <PanelRail title="Stare și evenimente" side="right" onToggle={right.toggle} /> : (
         <aside className="ws-right">
+          <PanelBar title="Stare și evenimente" side="right" onToggle={right.toggle} />
           <div className="ws-section"><h3>Topologie</h3><Topology nodes={def.topology.nodes} live={d.nodes} network={def.topology.network} /></div>
           <div className="ws-section">
             <h3>Mașini</h3>
@@ -309,6 +343,7 @@ export function Workspace() {
             <div className="events">{d.events.slice(0, 12).map((e, i) => <div key={i} className={`ev-${e.level}`}>{new Date(e.at).toLocaleTimeString('ro-RO')} {e.message}</div>)}</div>
           </div>
         </aside>
+        )}
       </div>
 
       {confirm === 'reset' && (
