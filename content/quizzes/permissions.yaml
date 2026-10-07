@@ -130,3 +130,109 @@ questions:
       - { id: c, text: "644 and 755", why: "That is umask 0022; 0033 also clears x from group and others on directories." }
       - { id: d, text: "744 and 744", why: "New files start from 666, so they never get x from the umask." }
     explanation: Clear every bit set in the mask from the starting mode (666 for files, 777 for directories). Do not subtract the digits.
+
+  - id: pm-10
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [TOOLS-10]
+    skills: [permissions]
+    context: |
+      ```console
+      $ ls -l run.sh
+      -rwxr-xr-x. 1 root ops 41 Oct  4 10:00 run.sh
+      $ chmod g=rw run.sh
+      ```
+    stem: What are the group permissions of run.sh afterwards?
+    options:
+      - { id: a, text: "`rwx`, because `=` only adds.", why: "`+` adds; `=` replaces the whole class." }
+      - { id: b, text: "`rw-`.", correct: true, why: "`=` sets the class to exactly the listed bits, so the group execute bit is cleared." }
+      - { id: c, text: "`r-x`, the old value.", why: "The old value is discarded, not kept." }
+      - { id: d, text: "The command fails because `=` needs a user class.", why: "`g=` is valid; the class is `g`." }
+    explanation: "`g=rw` replaces the group class with `rw-`. Use `g+rw` to add the bits and keep the rest."
+
+  - id: pm-11
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [FS-05]
+    skills: [permissions]
+    context: |
+      ```console
+      $ getfacl /srv/finance/budget.txt
+      # file: srv/finance/budget.txt
+      # owner: fiona
+      # group: finance
+      user::rw-
+      user:gareth:rw-         #effective:r--
+      group::r--
+      mask::r--
+      other::---
+      ```
+    stem: gareth reports that he cannot save changes to the file. Why?
+    options:
+      - { id: a, text: "He is not the owner, and ACL entries never grant write.", why: "ACL entries can grant write; this one is limited by the mask." }
+      - { id: b, text: "The mask `r--` limits his entry to read-only.", correct: true, why: "`#effective:r--` is the entry ANDed with the mask. A `chmod` that touched the group bits lowered the mask." }
+      - { id: c, text: "`other::---` overrides his entry.", why: "A named user entry is checked before the others class." }
+      - { id: d, text: "`user::rw-` blocks every other user.", why: "That entry is for the owner only." }
+    explanation: Raise the mask (`setfacl -m m::rw FILE`, or `chmod g+w` while the ACL exists) and check `#effective` again.
+
+  - id: pm-12
+    type: command
+    kind: command
+    level: foundation
+    objectives: [FS-05]
+    skills: [permissions]
+    stem: Give the user `ivy` read-only access to `/srv/reports/summary.txt` through an ACL, without changing its owner, group or mode for others.
+    answers: ['setfacl -m (u|user):ivy:r(--)? /srv/reports/summary\.txt']
+    example: setfacl -m u:ivy:r /srv/reports/summary.txt
+    explanation: "`-m` modifies the ACL; `u:ivy:r` is user, name, permissions."
+
+  - id: pm-13
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [FS-05]
+    skills: [permissions]
+    stem: You ran `setfacl -R -m g:auditors:rX /srv/reports`. Next week a colleague adds a new file to the directory and the auditors cannot read it. What was missing?
+    options:
+      - { id: a, text: "A `-d` (default) entry on the directory.", correct: true, why: "`-R -m` changes what exists now. Inheritance by future files comes only from a default ACL." }
+      - { id: b, text: "`-R` should have been `-r`.", why: "Both are not the issue; recursion never covers future files." }
+      - { id: c, text: "The `X` should have been `x`.", why: "That affects execute bits, not whether new files inherit the entry." }
+      - { id: d, text: "A reboot, so the ACL is applied.", why: "ACLs are stored in the file system and apply at once." }
+    explanation: Run both `setfacl -R -m ...` for existing items and `setfacl -d -m ...` (or `-R -d -m` for subdirectories) for new ones.
+
+  - id: pm-14
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [FS-05]
+    skills: [permissions]
+    context: |
+      ```console
+      # rm -f /srv/app/app.conf
+      rm: cannot remove '/srv/app/app.conf': Operation not permitted
+      # ls -l /srv/app/app.conf
+      -rw-r--r--. 1 root root 212 Oct  4 10:00 /srv/app/app.conf
+      ```
+    stem: You are root and the directory is writable. Which command tells you why the delete fails?
+    options:
+      - { id: a, text: "`getfacl /srv/app/app.conf`", why: "An ACL can restrict access, but it does not usually bind root this way." }
+      - { id: b, text: "`lsattr /srv/app/app.conf`", correct: true, why: "An immutable attribute (`i`) makes the file undeletable, even for root. `chattr -i` removes it." }
+      - { id: c, text: "`umask`", why: "The umask affects new files, not deleting existing ones." }
+      - { id: d, text: "`id root`", why: "Root's group membership is irrelevant to the attribute." }
+    explanation: "Permission bits look fine, so the next place to look is the file attribute. `chattr -i` removes it; do that only if the restriction was not deliberate."
+
+  - id: pm-15
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [FS-05]
+    skills: [permissions]
+    stem: A log file has the append-only attribute (`chattr +a`). Which action still works for a normal user who has write permission?
+    options:
+      - { id: a, text: "`echo entry >> app.log`", correct: true, why: "Adding data at the end is exactly what append-only allows." }
+      - { id: b, text: "`> app.log` to empty it", why: "Truncation is refused." }
+      - { id: c, text: "`mv app.log old.log`", why: "Renaming is refused." }
+      - { id: d, text: "`rm app.log`", why: "Deleting is refused." }
+    explanation: "Append-only keeps a log from being rewritten or removed, even by its owner, until someone with the right privilege runs `chattr -a`."

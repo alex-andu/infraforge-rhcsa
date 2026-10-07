@@ -14,7 +14,7 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 1 | RHEL 10 fundamentals | rhel-overview 2051/6, shell-basics 2635/7, documentation 1725/6 | TOOL-01, DOC-01, FUND-01, FUND-02 |
 | 2 | Essential tools | files-and-links 2175/7, redirection-grep 2190/7, text-processing 1882/7, archives 1853/6 | TOOL-01…05 |
 | 3 | Users, groups, privileged access | users-groups 2531/8, passwords-sudo 2544/8 | USR-01 ✅ verified, USR-02, USR-03 |
-| 4 | Permissions | permissions 2431/9 | PERM-01…04 |
+| 4 | Permissions | permissions ~3837/15 | PERM-01…05 |
 | 5 | Running systems | processes 2100/7, systemd-services 2301/8, tuning 1707/5, scheduling 1925/7, time-sync 1776/5 | PROC-01, SYS-01…03, TUNE-01, SCHED-01, TIME-01 |
 | 6 | Software management | dnf-repositories 1796/6, flatpak 1763/5 | SW-01…05 (SW-03 ✅ verified) |
 | 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01 |
@@ -49,13 +49,13 @@ chapter pair, each gap with a priority and the target file. They found:
 | Kind | Count | Notes |
 |---|---|---|
 | Guided | 16 | step-by-step |
-| Assisted | 16 | hints, no steps |
+| Assisted | 17 | hints, no steps |
 | Independent | 19 | no steps |
 | Troubleshooting | 15 | fault injectors plus a diagnosis block |
 | Exam tasks | 72 | 6 for each of the 12 categories in `ExamTaskCategory` (`shared/schema.ts`); each one can also run alone as a lab |
 | Mock exams | 5 | MOCK-01 beginner, MOCK-02 intermediate, MOCK-03 realistic, MOCK-04 difficult, MOCK-05 random |
 
-The labs are built from 66 scenario components (setup and fault scripts) and graded with 67 check types
+The labs are built from 67 scenario components (setup and fault scripts) and graded with 67 check types
 ([CHECKS](CHECKS.md), [FAULTS](FAULTS.md)).
 
 - **Verified on a real VM:** USR-01, TRB-04 (console, root password recovery) and SW-03 (local repo).
@@ -69,7 +69,7 @@ The labs are built from 66 scenario components (setup and fault scripts) and gra
 
 ## Quizzes
 
-- 231 questions over 35 quiz files, one per lesson.
+- 237 questions over 35 quiz files, one per lesson.
 - Types: single, multi, command (regex answers with a literal `example`) and order. Kinds: concept, command,
   output, scenario, order.
 - Thinnest quizzes, with 4-5 questions each: tuning, time-sync, flatpak, troubleshooting-method, bootloader,
@@ -78,7 +78,7 @@ The labs are built from 66 scenario components (setup and fault scripts) and gra
 
 ## Glossary
 
-- 131 terms in `content/glossary/terms.yaml`. The loader reads every `*.yaml` file in that folder.
+- 134 terms: `content/glossary/terms.yaml` plus `permissions-extra.yaml`. The loader reads every `*.yaml` file in that folder.
 - Lessons link to terms with `[[term]]`, which shows a hover definition. Unresolved links fail `content:check`.
 - **Missing terms:**
   - netmask and broadcast address
@@ -88,7 +88,7 @@ The labs are built from 66 scenario components (setup and fault scripts) and gra
 
 ## Commands
 
-- 126 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
+- 130 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
   verification, mistakes, related commands, an exam note and drills.
 - **Missing entries** (from the gap reports):
   - shutdown, fdisk, gdisk

@@ -118,6 +118,7 @@ Guidelines:
 | `system.yaml` | `user-files` | setup | Files scattered across the system for one user | user, paths, decoy |
 | `system.yaml` | `log-messages` | setup (volatile) | Messages in the system log | tag, facility, lines |
 | `system.yaml` | `file-mode` | fault | Wrong file mode | path, mode, owner |
+| `system.yaml` | `acl-mask-narrowed` | fault | ACL entry that a chmod has capped through the mask | path, user, perms, mode |
 | `time.yaml` | `chrony-server` | setup | Lab NTP server | stratum |
 | `time.yaml` | `timezone` | setup | Time zone | zone |
 | `web.yaml` | `httpd-site` | setup | Apache web site | docroot, port, content, label, firewall, start |

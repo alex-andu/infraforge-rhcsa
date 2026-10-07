@@ -4,12 +4,12 @@ title: Permissions, special bits and umask
 module: permissions
 minutes: 50
 level: foundation
-summary: How Linux decides whether a process may read, write or execute a file, how to build shared and drop-box directories with setgid and sticky, how umask shapes new files, and a method for diagnosing permission problems.
+summary: How Linux decides whether a process may read, write or execute a file, how to build shared and drop-box directories with setgid and sticky, how umask shapes new files, how ACLs and file attributes go beyond the basic bits, and a method for diagnosing permission problems.
 objectives: [TOOLS-10, FS-05, SEC-02]
 skills: [permissions, umask]
-commands: [ls, stat, chmod, chown, chgrp, umask, su, find]
-labs: [PERM-01, PERM-02, PERM-03, PERM-04]
-terms: [permission-bits, octal-mode, special-bits, setuid, setgid, sticky-bit, umask, acl, inode, login-shell, primary-group]
+commands: [ls, stat, chmod, chown, chgrp, umask, su, find, setfacl, getfacl, chattr, lsattr]
+labs: [PERM-01, PERM-02, PERM-03, PERM-04, PERM-05]
+terms: [permission-bits, octal-mode, special-bits, setuid, setgid, sticky-bit, umask, acl, inode, login-shell, primary-group, file-attribute, default-acl, acl-mask]
 related: [users-groups, selinux-fundamentals]
 sources:
   - { title: "EX200 exam objectives (RHEL 10)", url: "https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam" }
@@ -38,6 +38,8 @@ After this lesson you can:
 - Change ownership and permissions, including setuid, setgid and sticky, with `chown`, `chgrp` and `chmod`.
 - Build a collaborative directory where new files inherit the team's group, and a shared directory where users can only delete their own files.
 - Explain and set the umask, and make a default permission policy persistent for a user (EX200: *Manage default file permissions*).
+- Grant one extra user or group access with an ACL, including a default ACL for future files, and read the mask.
+- Recognise and set the immutable and append-only file attributes, which bind root too.
 - Find the real cause of a permission problem along the whole path (EX200: *Diagnose and correct file permission problems*).
 
 ## Theory
@@ -105,6 +107,12 @@ the bits you name, which makes them safer on existing files. The capital `X` add
 files that already have execute for someone): `chmod -R g+rwX dir` gives a group full access to a tree without making
 every document executable.
 
+In symbolic mode the operator matters. `+` adds the named bits, `-` removes them and `=` **replaces** the whole class:
+`chmod g=r file` leaves the group with exactly `r--`, whatever it had before, and `chmod o= file` clears the others
+class. The class letters are `u`, `g`, `o` and `a` (all three). With no class at all, as in `chmod +x script.sh`, GNU
+chmod acts like `a` but never sets a bit that the umask clears, so with a umask of `0027` it adds execute for the
+owner and the group only. When a task says "exactly", prefer `=`.
+
 One subtlety of GNU chmod: on directories, a short numeric mode such as `chmod 770` **preserves** existing setuid and
 setgid bits. To clear setgid, use `chmod g-s` or a five-digit mode like `00770`. This protects team directories from
 accidentally losing inheritance, but surprises people who expect octal modes to set every bit.
@@ -125,13 +133,86 @@ a prompt only affects that shell and what it starts. To make a value persistent:
 
 Verify with a fresh login: `su - alice -c umask`.
 
+### ACLs: access beyond one owner and one group
+
+The owner, group and others triplets can name only one user and one group. When a single extra person or team needs
+access (an auditor who must read a finance directory but belongs to no finance group), an [[acl|access control
+list]] adds entries for specific users or groups without changing the owner, the group or the mode for others.
+XFS supports ACLs without extra mount options.
+
+```console
+# setfacl -m u:audrey:r /srv/finance/q1.txt
+# ls -l /srv/finance/q1.txt
+-rw-rw----+ 1 fiona finance 88 Oct  4 10:20 /srv/finance/q1.txt
+# getfacl /srv/finance/q1.txt
+# file: srv/finance/q1.txt
+# owner: fiona
+# group: finance
+user::rw-
+user:audrey:r--
+group::rw-
+mask::rw-
+other::---
+```
+
+The `+` after the mode bits tells you that an ACL exists. [[cmd:getfacl]] shows it and [[cmd:setfacl]] changes it:
+`-m` adds or modifies entries (`u:NAME:PERMS`, `g:NAME:PERMS`), `-x` removes one, `-b` removes them all, `-R` recurses.
+Use `X` instead of `x` in recursive grants so that only directories (and files that already run) get execute.
+
+**The mask.** An ACL has a mask that caps the permissions of every named user, named group and the owning group. In
+`ls -l` the group triplet of a file with an ACL is no longer the group's permission: it is the mask. A later
+`chmod 640 file` therefore lowers the mask to `r--`, and every named entry with write is silently reduced.
+`getfacl` shows the result as `#effective:`. After any `chmod` on a file with an ACL, look at the mask. Set it
+explicitly with `setfacl -m m::rw file`. The owner entry and the others entry are not limited by the mask.
+
+**Default ACLs.** `setfacl -R -m ...` changes only what exists today. For files created later, put a **[[default-acl|default ACL]]** on the
+directory with `-d`:
+
+```console
+# setfacl -R -m u:audrey:rX /srv/finance/reports      # everything that exists now
+# setfacl -d -m u:audrey:rX /srv/finance/reports      # everything created from now on
+# getfacl /srv/finance/reports | grep default
+default:user::rwx
+default:user:audrey:r-x
+default:group::rwx
+default:mask::rwx
+default:other::---
+```
+
+Both commands are usually needed. A default ACL only applies to directories, new subdirectories inherit it, and while
+it exists the umask is not applied to new entries in that directory: the creating program's requested mode is
+limited by the default entries instead. Copy an ACL with `getfacl a | setfacl --set-file=- b`.
+
+### File attributes: restrictions that bind root
+
+File attributes are flags kept with the file, below the permission bits. [[cmd:lsattr]] lists them and
+[[cmd:chattr]] sets them. Two matter for administration:
+
+- **Immutable (`i`)**: the file cannot be modified, renamed, deleted or linked, and its owner, mode and ACL are frozen too. Root gets *Operation not permitted* like everyone else until `chattr -i` is run.
+- **Append-only (`a`)**: data can be added at the end (`>>`), but the file cannot be truncated, overwritten, renamed or deleted. This suits log files.
+
+```console
+# chattr +i /srv/app/app.conf
+# rm -f /srv/app/app.conf
+rm: cannot remove '/srv/app/app.conf': Operation not permitted
+# echo test > /srv/app/app.conf
+bash: /srv/app/app.conf: Operation not permitted
+# lsattr /srv/app/app.conf        # an i appears among the dashes
+# chattr -i /srv/app/app.conf
+```
+
+Do the other changes first. Because an immutable file refuses changes to its mode, owner and ACL, `setfacl` or
+`chown` on it fails; set the attribute last. A [[file-attribute|file attribute]] is the answer whenever root cannot
+change a file although the mode, the ACL and the mount all look fine. It is a property of the file, not of the
+path, so a copy or a restore does not carry it.
+
 ### A method for "Permission denied"
 
 1. Reproduce as the affected user, not as root: `su - dave -c 'cat /srv/reports/summary.txt'`. Root bypasses the checks you are trying to test.
 2. Identify the user's groups: `id dave`.
 3. Walk the path from `/` and check every directory for `x` for the class that applies: `namei -l /srv/reports/summary.txt` lists each component with its mode and owner.
 4. Check the file itself for the needed bit, in the class that applies.
-5. If the classic bits allow the access, look further: an ACL (`getfacl`), SELinux (`ls -Z`, AVC messages), a read-only mount, or file attributes (`lsattr`).
+5. If the classic bits allow the access, look further: an ACL and its mask (`getfacl`, read `#effective`), SELinux (`ls -Z`, AVC messages), a read-only mount (`findmnt`), or file attributes (`lsattr`, especially when even root is refused).
 
 ## Visualize
 
@@ -166,6 +247,10 @@ layers:
 | Persistent per-user umask | `echo 'umask 0027' >> /home/alice/.bashrc` |
 | Test as a user | [[cmd:su]] `su - dave -c 'cat FILE'` |
 | Find setuid programs | [[cmd:find]] `find / -perm -4000 -type f 2>/dev/null` |
+| Extra user on a file | [[cmd:setfacl]] `setfacl -m u:audrey:r FILE` |
+| Inherited by future files | `setfacl -d -m g:auditors:rX DIR` |
+| Show an ACL with effective rights | [[cmd:getfacl]] `getfacl FILE` |
+| Freeze a file, even from root | [[cmd:chattr]] `chattr +i FILE`; show with [[cmd:lsattr]] `lsattr FILE` |
 
 Building a team directory and proving inheritance:
 
@@ -204,6 +289,8 @@ notes:
 - `ls -l` on a file created by a team member inside a setgid directory - the group must be the directory's group.
 - `su - USER -c 'COMMAND'` for every user mentioned in the requirement, including users who must be **denied**: a requirement like "carol must not see the files" is only verified when carol's attempt fails.
 - `su - USER -c umask` after making a umask persistent.
+- `getfacl PATH` after any ACL change, reading the `#effective` comments and the `default:` lines of directories; then create a test file as a normal user and check that it is covered.
+- `lsattr PATH`, plus the forbidden action attempted as root, for immutable and append-only files.
 
 ## Common Mistakes
 
@@ -217,6 +304,10 @@ notes:
 - **Expecting group bits to help the owner.** The owner class is checked first and exclusively.
 - **Typing `umask 027` at the prompt** and calling it persistent.
 - **Setting setgid on files** when the requirement is about a directory's inheritance.
+- **Using `=` when you meant `+`**: `chmod g=w file` removes the group's read bit.
+- **ACL on today's files only.** `setfacl -R -m` without a default ACL leaves tomorrow's files uncovered.
+- **Ignoring the mask**: a `chmod` after `setfacl` narrows every named entry.
+- **Setting `chattr +i` before the last change**, then failing to `chown`, `chmod` or `setfacl` the file.
 
 ## Why Did This Fail?
 
@@ -239,6 +330,24 @@ cause: "The directory lacks the setgid bit, so new files take the creator's prim
 fix: "chmod g+s /srv/devteam (and chgrp -R devteam on existing files). Group write on new files also depends on users' umask."
 ```
 
+```diagnose
+symptom: "An ACL grants gareth read and write on budget.txt, yet he cannot save his changes."
+steps:
+  - { check: "Show the ACL", run: "getfacl /srv/finance/budget.txt", look_for: "an #effective comment narrower than the entry" }
+  - { check: "Read the mask", run: "getfacl /srv/finance/budget.txt | grep mask", look_for: "mask::r--" }
+cause: "A chmod 640 lowered the mask to r--, which caps every named entry."
+fix: "setfacl -m m::rw /srv/finance/budget.txt, then re-test as gareth."
+```
+
+```diagnose
+symptom: "Root cannot delete or edit a file; rm says Operation not permitted although the mode is 644 and the directory is writable."
+steps:
+  - { check: "Attributes", run: "lsattr /srv/app/app.conf", look_for: "an i among the dashes" }
+  - { check: "Mount", run: "findmnt -T /srv/app/app.conf", look_for: "ro in the options would be a different cause" }
+cause: "The immutable attribute is set."
+fix: "chattr -i /srv/app/app.conf if the restriction was not intended. Re-apply it only after the final change."
+```
+
 ## Exam Focus
 
 > [!EXAM]
@@ -249,6 +358,8 @@ fix: "chmod g+s /srv/devteam (and chgrp -R devteam on existing files). Group wri
 - "Users can only delete their own files" → sticky (`1xxx` or `+t`).
 - "Nobody else has access" → others `0`.
 - Default permissions for a user → `umask` in that user's `~/.bashrc`; verify with `su - user -c umask`.
+- "One more user or group can read, nobody else changes" → ACL (`setfacl -m`); "also for files created later" → add `setfacl -d -m`.
+- "Not even root may change or delete" → `chattr +i`; "may only grow" → `chattr +a`. Set the attribute last and confirm with `lsattr`.
 
 ## Lab
 
@@ -264,6 +375,10 @@ More practice for this chapter, from step-by-step to troubleshooting:
 
 ::lab[PERM-04]
 
+ACLs, default ACLs, the mask and file attributes in one realistic scenario:
+
+::lab[PERM-05]
+
 ## Quiz
 
 ::quiz
@@ -275,7 +390,11 @@ More practice for this chapter, from step-by-step to troubleshooting:
 - Octal: r=4 w=2 x=1, plus a leading digit for setuid 4, setgid 2, sticky 1.
 - setgid on a directory makes new files inherit its group; sticky restricts deletion to owners.
 - The umask removes bits from 666/777 at creation; persist it in `~/.bashrc` or `/etc/profile.d/`.
-- Diagnose as the affected user, walk the path with `namei -l`, then look at ACLs and SELinux.
+- `=` replaces a whole class in symbolic mode; `+` and `-` change only the named bits.
+- An ACL adds named users and groups; the mask caps them, and `chmod` on the group bits changes the mask.
+- Files created later are covered only by a default ACL (`setfacl -d`), which also replaces the umask in that directory.
+- `chattr +i` and `+a` bind root; `lsattr` shows them, and they must be set last.
+- Diagnose as the affected user, walk the path with `namei -l`, then look at ACLs, the mask, SELinux and file attributes.
 
 ## Cheat Sheet
 
@@ -292,4 +411,9 @@ su - alice -c umask                              # verify
 namei -l /path/to/file                           # every directory on the path
 su - dave -c 'cat /path/to/file'                 # test as the user
 find / -perm -4000 -type f 2>/dev/null           # setuid files
+chmod g=r FILE                                   # = replaces the class; o= clears it
+setfacl -m u:audrey:r FILE; getfacl FILE         # extra user; read #effective
+setfacl -R -m g:aud:rX DIR; setfacl -d -m g:aud:rX DIR   # existing + future
+setfacl -m m::rw FILE; setfacl -b FILE           # set mask; remove all entries
+chattr +i FILE; chattr +a LOG; lsattr FILE       # immutable / append-only
 ```

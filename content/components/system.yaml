@@ -230,3 +230,19 @@ components:
     verify: |
       m={{mode}}
       [ "$(stat -c %a {{path}})" = "${m#0}" ]
+
+  - id: acl-mask-narrowed
+    kind: fault
+    title: ACL entry limited by a narrowed mask
+    description: Gives a user an ACL entry on a file, then applies a chmod that lowers the mask, so the entry looks right in getfacl but the user cannot actually write. A realistic result of a "permissions cleanup" that ignored the ACL.
+    params:
+      path: { type: path }
+      user: { type: name }
+      perms: { type: string, default: rw }
+      mode: { type: octal, default: "0640" }
+    script: |
+      setfacl -m u:{{user}}:{{perms}} {{path}}
+      chmod {{mode}} {{path}}
+    verify: |
+      getfacl -p {{path}} | grep -q '^user:{{user}}:'
+      ! runuser -u {{user}} -- test -w {{path}}
