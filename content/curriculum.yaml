@@ -44,6 +44,8 @@ modules:
       - tuning
       - scheduling
       - time-sync
+      - kernel-modules
+      - cockpit
     track: [PROC-01, SYS-01, TUNE-01, SCHED-01, TIME-01, SYS-02, SYS-03]
 
   - id: software
@@ -53,6 +55,7 @@ modules:
     lessons:
       - dnf-repositories
       - flatpak
+      - containers-podman
     track: [SW-03, SW-01, SW-02, SW-04, SW-05]
 
   - id: networking
@@ -77,6 +80,7 @@ modules:
       - selinux-fundamentals
       - selinux-troubleshooting
       - selinux-policy-modules
+      - apache-vhosts
     track: [SEL-01, SEL-03, SEL-TRB-01, SEL-02]
 
   - id: storage

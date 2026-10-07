@@ -102,3 +102,16 @@ components:
       unset pw
     verify: |
       [ "$(passwd -S root | awk '{print $2}')" = P ]
+
+  - id: root-password-lab
+    kind: setup
+    title: Root password known to the lab
+    description: >
+      Sets root's password to the lab's well-known value, for labs that visit rescue or emergency mode, which ask for the
+      root password at the console. Compare root-password-unknown, which hides it.
+    params:
+      password: { type: string, default: "Lab-Password-2026" }
+    script: |
+      printf 'root:%s\n' {{password}} | chpasswd
+    verify: |
+      [ "$(passwd -S root | awk '{print $2}')" = P ]

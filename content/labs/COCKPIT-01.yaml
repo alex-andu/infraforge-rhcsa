@@ -1,0 +1,74 @@
+id: COCKPIT-01
+title: Cockpit on port 9091
+version: 1
+mode: assisted
+level: intermediate
+minutes: 30
+summary: Enable the Cockpit console through its socket, move it to port 9091 with a drop-in, SELinux label and firewall rule, and prove it survives a reboot. Beyond RHCSA.
+story: |
+  The operations team wants the web console on **servera**, but their monitoring already uses port 9090. Cockpit must listen on
+  port **9091** instead, be reachable through the firewall and come back after a reboot.
+objectives: [RUN-09, NET-04]
+skills: [cockpit, systemd, firewalld, selinux]
+commands: [systemctl, firewall-cmd, semanage, ss, curl]
+prerequisites: [INT-12]
+learning:
+  - Enable a socket-activated service
+  - Change a listening port with a drop-in and clear a list setting
+  - Label the port and open the firewall
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Operations server }
+tasks:
+  - id: enable
+    title: Cockpit starts on demand at boot
+    description: Install Cockpit if needed and make sure `cockpit.socket` is enabled and active.
+    skills: [cockpit, systemd]
+    hints:
+      - "`rpm -q cockpit`; `dnf install -y cockpit` if it is missing."
+      - "Enable the socket, not the service: `systemctl enable --now cockpit.socket`."
+    checks:
+      - { type: package, name: cockpit, installed: true }
+      - { type: service, unit: cockpit.socket, enabled: true, active: true }
+
+  - id: port
+    title: Listen on 9091 only
+    description: |
+      Cockpit must listen on TCP port **9091** and not on 9090. Use a drop-in for `cockpit.socket` (do not edit the packaged
+      unit). SELinux must stay enforcing, and the port label must be persistent.
+    skills: [cockpit, selinux]
+    hints:
+      - "`ListenStream=` is a list: first an empty `ListenStream=` line to clear the packaged value, then `ListenStream=9091`."
+      - "`systemctl edit cockpit.socket` creates the drop-in for you, or write /etc/systemd/system/cockpit.socket.d/listen.conf."
+      - "`semanage port -a -t websm_port_t -p tcp 9091`, then `systemctl daemon-reload; systemctl restart cockpit.socket`."
+    checks:
+      - { type: selinux_port, port: 9091, protocol: tcp, setype: websm_port_t }
+      - { type: command, run: "ss -ltn 'sport = :9091' | grep -q LISTEN", label: Something listens on 9091 }
+      - { type: command, run: "! ss -ltn 'sport = :9090' | grep -q LISTEN", label: Nothing listens on 9090 }
+      - { type: command, run: "curl -sk https://localhost:9091/ | grep -qi cockpit", label: Cockpit answers on 9091 }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: firewall
+    title: Open 9091 permanently
+    description: Port **9091/tcp** is open in the default zone, now and after a reboot.
+    skills: [firewalld]
+    checks:
+      - { type: firewall_port, port: 9091, protocol: tcp }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  dnf install -y cockpit
+  systemctl enable --now cockpit.socket
+  mkdir -p /etc/systemd/system/cockpit.socket.d
+  printf '[Socket]\nListenStream=\nListenStream=9091\n' > /etc/systemd/system/cockpit.socket.d/listen.conf
+  semanage port -a -t websm_port_t -p tcp 9091
+  systemctl daemon-reload
+  systemctl restart cockpit.socket
+  firewall-cmd --permanent --add-port=9091/tcp ; firewall-cmd --reload
+  ss -ltn 'sport = :9091'
+  ```
+
+  **Needs verification on a real RHEL 10 VM:** `cockpit` is available from the lab mirror (AppStream) or installed in the
+  template; the SELinux type for port 9090 is `websm_port_t` (`semanage port -l | grep 9090`); the cockpit.socket unit
+  name and the clearing behavior of `ListenStream=`; that `curl -k` output contains the word Cockpit.
+tags: [cockpit, socket, selinux, firewall]

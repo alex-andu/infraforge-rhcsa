@@ -83,3 +83,17 @@ questions:
     answers: ['tar -?xzf /root/web.tar.gz -C /srv/restore/?', 'tar -?xf /root/web.tar.gz -C /srv/restore/?', 'tar -?xvzf /root/web.tar.gz -C /srv/restore/?', 'tar -?xvf /root/web.tar.gz -C /srv/restore/?', 'tar -?zxf /root/web.tar.gz -C /srv/restore/?', 'tar -C /srv/restore/? -xzf /root/web.tar.gz', 'tar -C /srv/restore/? -xf /root/web.tar.gz', 'tar -?xzvf /root/web.tar.gz -C /srv/restore/?']
     example: tar -xzf /root/web.tar.gz -C /srv/restore
     explanation: "`-C` sets the extraction directory (it must exist)."
+
+  - id: ar-07
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-06]
+    skills: [archives]
+    stem: What is the difference between `rsync -a /srv/site/ /backup/` and `rsync -a /srv/site /backup/`?
+    options:
+      - { id: a, text: "None.", why: "The trailing slash on the source changes the result." }
+      - { id: b, text: "The first copies the contents of site into /backup; the second creates /backup/site.", correct: true, why: "The slash on the source means the contents." }
+      - { id: c, text: "The first deletes files in /backup.", why: "Only --delete does that." }
+      - { id: d, text: "The second is a dry run.", why: "A dry run needs -n." }
+    explanation: Check with `ls /backup` and use `-n` first when unsure.

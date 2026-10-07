@@ -1,0 +1,126 @@
+id: INT-10
+title: Ledger operations team (defaults, accounts, folders, sudo)
+version: 1
+mode: assisted
+level: intermediate
+minutes: 55
+summary: Change the defaults for new accounts first, then create a team that inherits them, set an expiry for a contractor, build a team folder and a drop box, and grant one team lead full sudo rights.
+story: |
+  The finance department is setting up a ledger operations team on **servera**. Company policy for **all new accounts from now on**
+  is a 90-day maximum password age and user IDs starting at 5000. The accounts for the team (`paula`, the team lead, and `raj`)
+  do not exist yet, so they must follow the policy automatically. The contractor `quentin` already has an account and
+  works until the end of March 2027.
+objectives: [USERS-01, USERS-02, USERS-03, USERS-04, TOOLS-10, SEC-02, FS-05]
+skills: [users, groups, passwords, sudo, permissions, umask]
+commands: [useradd, usermod, groupadd, chage, passwd, chmod, chown, id, su, visudo]
+prerequisites: [INT-09]
+learning:
+  - Find where defaults for new accounts are defined and change them before creating accounts
+  - Set an account expiry date
+  - Build a team folder and a sticky drop box side by side
+  - Give a team lead sudo rights through group membership
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Ledger server }
+setup:
+  - component: local-users
+    with: { users: quentin }
+tasks:
+  - id: defaults
+    title: Defaults for new accounts
+    description: |
+      From now on, new local users must get a maximum password age of **90 days** and a first user ID of **5000** (for regular users).
+      Do this before creating the team's accounts.
+    skills: [users, passwords]
+    hints:
+      - The defaults for `useradd` and the password-ageing values for new accounts are in a configuration file under `/etc`.
+      - "`grep -E 'UID_MIN|PASS_MAX_DAYS' /etc/login.defs` shows both settings with their present values."
+      - "Edit the two lines in `/etc/login.defs` (keep the format: name, spaces, value); changing a setting does not affect accounts that already exist."
+    checks:
+      - { type: file_contains, path: /etc/login.defs, pattern: "^PASS_MAX_DAYS[[:space:]]+90$" }
+      - { type: file_contains, path: /etc/login.defs, pattern: "^UID_MIN[[:space:]]+5000$" }
+
+  - id: accounts
+    title: The team
+    description: |
+      Create the group **`ledgerops`**, and the users **`paula`** and **`raj`** with `/bin/bash` and `ledgerops` as a supplementary group.
+      Both must pick up the new defaults. Their initial password is `Ledger-Start-2026`.
+    skills: [users, groups]
+    hints:
+      - "The order of the two tasks matters: look at the user ID `useradd` assigns."
+      - "`useradd -m -G ledgerops -s /bin/bash paula`, then set the password with `chpasswd`."
+      - "`id paula` and `chage -l paula` show whether the defaults were applied."
+    checks:
+      - { type: user_exists, user: paula, shell: /bin/bash }
+      - { type: user_exists, user: raj, shell: /bin/bash }
+      - { type: group_member, user: paula, group: ledgerops }
+      - { type: group_member, user: raj, group: ledgerops }
+      - { type: password_matches, user: paula, password: Ledger-Start-2026 }
+      - { type: password_matches, user: raj, password: Ledger-Start-2026 }
+      - { type: command, run: "[ \"$(id -u paula)\" -ge 5000 ] && [ \"$(id -u raj)\" -ge 5000 ]", label: "Both users got user IDs from 5000" }
+      - { type: password_aging, user: paula, max_days: 90 }
+      - { type: password_aging, user: raj, max_days: 90 }
+
+  - id: contractor
+    title: The contractor's account ends in March
+    description: The account of **`quentin`** must expire on **2027-03-31**. His password and files stay as they are.
+    skills: [users]
+    hints:
+      - "`chage` handles both password ageing and the date on which the account itself expires."
+      - "`chage -E 2027-03-31 quentin`, then `chage -l quentin`."
+    checks:
+      - { type: password_aging, user: quentin, expire_date: "2027-03-31" }
+      - { type: user_exists, user: quentin }
+
+  - id: folders
+    title: Team folder and drop box
+    description: |
+      - `/srv/ledgerops/team`: owner `root`, group `ledgerops`; the team can create, change and delete files in it; new files belong to `ledgerops`; others have no access.
+      - `/srv/ledgerops/dropbox`: every user can create files; a file can be deleted or renamed only by its owner (or root).
+      - The login shells of `paula` and `raj` must use umask `0007`.
+    skills: [permissions, umask]
+    hints:
+      - "Two directories, two special bits: one makes the group stick, the other restricts deletion."
+      - "`2770` for the team folder, `1777` for the drop box."
+      - "A per-user umask goes into that user's `~/.bashrc`: `su - paula -c umask` verifies it."
+    checks:
+      - { type: owner, path: /srv/ledgerops/team, user: root, group: ledgerops }
+      - { type: mode, path: /srv/ledgerops/team, mode: "2770" }
+      - { type: mode, path: /srv/ledgerops/dropbox, mode: "1777" }
+      - { type: umask, user: paula, value: "0007" }
+      - { type: umask, user: raj, value: "0007" }
+
+  - id: lead
+    title: Paula is the administrator
+    description: |
+      `paula` may run any command as root after entering **her own password**. `raj` gets no sudo rights. Use the group the distribution already
+      provides for this; do not edit `/etc/sudoers`.
+    skills: [sudo]
+    hints:
+      - "On RHEL, a rule for one administrative group is already in the sudoers configuration."
+      - "`grep -E '^%' /etc/sudoers` shows the group. Adding a user to it is a group-membership change."
+      - "`usermod -aG wheel paula`; then `sudo -l -U paula`."
+    checks:
+      - { type: group_member, user: paula, group: wheel }
+      - { type: sudo_privilege, user: paula, all: true, nopasswd: false }
+      - { type: group_member, user: raj, group: wheel, member: false, label: "raj is not an administrator" }
+      - { type: command, run: "! grep -q paula /etc/sudoers", label: "/etc/sudoers itself was not edited" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  sed -i 's/^PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/; s/^UID_MIN.*/UID_MIN          5000/' /etc/login.defs
+  groupadd ledgerops
+  for u in paula raj; do useradd -m -G ledgerops -s /bin/bash $u; echo "$u:Ledger-Start-2026" | chpasswd; done
+  id paula; chage -l paula | grep Maximum
+  chage -E 2027-03-31 quentin
+  mkdir -p /srv/ledgerops/team /srv/ledgerops/dropbox
+  chgrp ledgerops /srv/ledgerops/team; chmod 2770 /srv/ledgerops/team
+  chmod 1777 /srv/ledgerops/dropbox
+  for u in paula raj; do echo 'umask 0007' >> /home/$u/.bashrc; done
+  usermod -aG wheel paula
+  ```
+  - `UID_MIN` and `PASS_MAX_DAYS` are read by `useradd` at creation. Accounts that already exist keep their values,
+    which is why the defaults had to be changed first. Compare `useradd -D`, which shows defaults stored in `/etc/default/useradd`.
+  - `PASS_MAX_DAYS` in `login.defs` is copied into the shadow entry of each new account.
+  - Needs verification on a real RHEL 10 VM: that the template's `login.defs` has both lines uncommented.
+tags: [integration, users, login.defs, chage, sudo, umask]

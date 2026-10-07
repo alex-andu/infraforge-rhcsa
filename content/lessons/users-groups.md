@@ -8,7 +8,7 @@ summary: How Linux identifies users and groups, where accounts are stored, and h
 objectives: [USERS-01, USERS-03]
 skills: [users, groups]
 commands: [useradd, usermod, userdel, groupadd, gpasswd, id, getent, su]
-labs: [USR-01, USR-02]
+labs: [USR-01, USR-02, INT-09]
 terms: [uid, gid, primary-group, supplementary-group, user-private-group, gecos, system-account, nologin-shell, login-defs, shadow-file]
 related: [passwords-sudo, permissions]
 sources:
@@ -110,6 +110,10 @@ Most attributes can be set at creation with one option each:
 - `-e` account expiry date, `-r` system account
 
 Setting everything at creation is faster and safer than fixing the account afterwards.
+
+`/etc/skel` is only a template: files you add there appear in the home directories of users created **afterwards**; existing
+homes are untouched. To see who is or was logged in, use `who` and `w` (now), `last` (history from /var/log/wtmp, newest
+first, reboots included) and `lastlog` (last login per account).
 
 ### Accounts that must not log in
 

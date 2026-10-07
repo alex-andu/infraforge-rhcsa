@@ -308,7 +308,7 @@ export const MockExam = z.object({
 export type TMockExam = z.infer<typeof MockExam>;
 
 // ---------------- exam-style task catalog ----------------
-export const ExamTaskCategory = z.enum(['users', 'permissions', 'files', 'packages', 'systemd', 'networking', 'selinux', 'firewall', 'storage', 'lvm', 'nfs', 'shell']);
+export const ExamTaskCategory = z.enum(['users', 'permissions', 'files', 'packages', 'systemd', 'networking', 'selinux', 'firewall', 'storage', 'lvm', 'nfs', 'shell', 'boot']);
 export type TExamTaskCategory = z.infer<typeof ExamTaskCategory>;
 /**
  * One short exam-style task. It can be practised alone (the loader turns it into an `exam-task` lab with the same id)

@@ -1,0 +1,86 @@
+id: POD-01
+title: A web container as a systemd service
+version: 1
+mode: assisted
+level: intermediate
+minutes: 45
+summary: Serve a site from a Podman container with a bind mount, define it with a Quadlet file so that systemd starts it at boot, and open the port. Beyond RHCSA; not part of any mock exam.
+story: |
+  The intranet page in `/srv/web` on **servera** should be served by a container on port **8081**. It has to start by itself
+  after a reboot, be managed like any other service, and be reachable through the firewall. The container image comes from
+  `registry.access.redhat.com/ubi10/httpd-24`.
+objectives: [DEPLOY-02, SEC-05]
+skills: [containers, systemd, selinux]
+commands: [podman, systemctl, firewall-cmd, semanage, curl]
+prerequisites: [INT-12]
+learning:
+  - Write a Quadlet file and let systemd create the service
+  - Bind-mount content with the right SELinux label
+  - Open the published port and prove persistence
+requires: [internet]
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Intranet server }
+setup:
+  - component: file-content
+    with: { path: /srv/web/index.html, content: "<h1>Intranet in a container</h1>" }
+tasks:
+  - id: install
+    title: Podman is installed
+    description: Make sure the `podman` package is installed.
+    skills: [containers]
+    checks:
+      - { type: package, name: podman, installed: true }
+
+  - id: unit
+    title: A Quadlet unit that runs Apache
+    description: |
+      Create `/etc/containers/systemd/web.container` that runs the image `registry.access.redhat.com/ubi10/httpd-24`, publishes host port **8081** to
+      container port 8080, bind-mounts `/srv/web` at `/var/www/html` **with the SELinux relabel option**, and is wanted by
+      `multi-user.target`. Start the resulting service `web.service` now.
+    skills: [containers, systemd]
+    hints:
+      - "Sections: [Unit] with a Description, [Container] with Image=, PublishPort=, Volume=, and [Install] with WantedBy=."
+      - "Volume=/srv/web:/var/www/html:Z"
+      - "`systemctl daemon-reload` makes the generator create web.service; then `systemctl start web.service`. The first start pulls the image."
+    checks:
+      - { type: file_contains, path: /etc/containers/systemd/web.container, pattern: "^PublishPort=8081:8080$", label: Port 8081 is published }
+      - { type: file_contains, path: /etc/containers/systemd/web.container, pattern: "^Volume=/srv/web:/var/www/html:Z$", label: The site is bind-mounted with :Z }
+      - { type: file_contains, path: /etc/containers/systemd/web.container, pattern: "^WantedBy=multi-user.target$", label: Wanted by multi-user.target }
+      - { type: service, unit: web.service, active: true }
+      - { type: command, run: "curl -s http://localhost:8081/ | grep -q 'Intranet in a container'", label: The page is served on 8081 }
+
+  - id: firewall
+    title: Open 8081 and survive a reboot
+    description: Port **8081/tcp** is open in the default zone permanently, and the container service is running again after a reboot without manual action.
+    skills: [firewalld]
+    checks:
+      - { type: firewall_port, port: 8081, protocol: tcp }
+      - { type: service, unit: web.service, active: true }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  dnf install -y podman
+  cat > /etc/containers/systemd/web.container <<'EOF2'
+  [Unit]
+  Description=Intranet web container
+
+  [Container]
+  Image=registry.access.redhat.com/ubi10/httpd-24
+  PublishPort=8081:8080
+  Volume=/srv/web:/var/www/html:Z
+
+  [Install]
+  WantedBy=multi-user.target
+  EOF2
+  systemctl daemon-reload
+  systemctl start web.service
+  firewall-cmd --permanent --add-port=8081/tcp ; firewall-cmd --reload
+  curl -s http://localhost:8081/
+  ```
+
+  **Needs verification on a real RHEL 10 VM:** `podman` and the Quadlet generator are installed and active
+  (`/etc/containers/systemd` is read); the lab network can reach registry.access.redhat.com (`requires: [internet]`); the
+  image (UBI 10 httpd-24, listens on 8080 as a non-root user) exists in registry.access.redhat.com and serves `/var/www/html`; the unit starts at boot without `systemctl enable` because of the
+  `[Install]` section; the published port and firewalld cooperate without extra rules for loopback tests.
+tags: [podman, quadlet, containers, selinux, systemd]

@@ -1,0 +1,86 @@
+id: SCHED-02
+title: One-off jobs with at, and who may schedule
+version: 1
+mode: assisted
+level: foundation
+minutes: 30
+summary: Queue, inspect and remove at jobs as different users, make sure atd runs after a reboot, and restrict who may use at with an allow list.
+story: |
+  **servera** is used by two operators. `maria` has to run a report once tomorrow night, an old test job is still
+  waiting in the queue and must go, and only `maria` and root should be allowed to use `at` from now on.
+objectives: [DEPLOY-01]
+skills: [scheduling]
+commands: [at, systemctl]
+prerequisites: [SCHED-01]
+learning:
+  - Queue a job for a given user and time, and read what a queued job will run
+  - Remove a job by number
+  - Control access with /etc/at.allow and /etc/at.deny
+  - Confirm atd is enabled so queued jobs survive a reboot
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Operations server }
+setup:
+  - component: local-users
+    with: { users: "maria tom", password: "Redhat123!" }
+  - component: queued-at-job
+    with: { user: tom, command: "rm -rf /var/tmp/tom-test" }
+tasks:
+  - id: queue
+    title: Queue maria's report
+    description: |
+      As the user `maria`, queue a job that runs `/usr/bin/touch /var/tmp/report-done` tomorrow at 23:00. The job
+      must stay in the queue (it is not run during the lab). Make sure `atd` is enabled and running.
+    skills: [scheduling]
+    hints:
+      - "Switch with `su - maria` (or use `sudo -u maria`); the job belongs to the user who queues it."
+      - "`echo '/usr/bin/touch /var/tmp/report-done' | at 23:00 tomorrow`, then `atq`."
+      - "The scheduler is a service: `systemctl enable --now atd`."
+    checks:
+      - { type: command, run: "atq | awk '{print $NF}' | grep -qx maria", label: maria has a queued job }
+      - { type: command, run: "for j in $(atq | awk '$NF==\"maria\"{print $1}'); do at -c $j | grep -q 'touch /var/tmp/report-done' && exit 0; done; exit 1", label: The job runs the requested command }
+      - { type: service, unit: atd, enabled: true, active: true }
+
+  - id: remove
+    title: Remove tom's old job
+    description: |
+      Tom's test job, which would delete `/var/tmp/tom-test`, is waiting in the queue. Remove it **without** touching maria's job.
+    skills: [scheduling]
+    hints:
+      - "`atq` shows numbers and owners; as root you see every user's jobs."
+      - "`atrm NUMBER`."
+    checks:
+      - { type: command, run: "! atq | awk '{print $NF}' | grep -qx tom", label: tom has no queued jobs }
+      - { type: command, run: "atq | awk '{print $NF}' | grep -qx maria", label: maria's job is still queued }
+
+  - id: access
+    title: Only maria and root may use at
+    description: |
+      Create the allow list so that **only maria** (and root, who is always allowed) can use `at`. Do this with the
+      file `/etc/at.allow`; `tom` must be refused afterwards.
+    skills: [scheduling]
+    hints:
+      - "When /etc/at.allow exists, only the users listed in it may use at, and /etc/at.deny is ignored."
+      - "One user name per line, no spaces."
+      - "Test as tom: `su - tom -c 'echo true | at now + 1 hour'` must say that tom is not allowed."
+    checks:
+      - { type: file_contains, path: /etc/at.allow, pattern: "^maria$", label: maria is listed }
+      - { type: file_contains, path: /etc/at.allow, pattern: "^tom$", negate: true, label: tom is not listed }
+      - { type: command, run: "! su - tom -c 'echo true | at now + 1 hour' >/dev/null 2>&1", label: tom is refused }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  systemctl enable --now atd
+  su - maria -c "echo '/usr/bin/touch /var/tmp/report-done' | at 23:00 tomorrow"
+  atq
+  atrm <number of tom's job>
+  echo maria > /etc/at.allow
+  su - tom -c 'echo true | at now + 1 hour'    # refused
+  ```
+  Without `at.allow`, everyone except the users in `/etc/at.deny` may use `at`; with `at.allow`, only listed users may.
+  Root is always allowed.
+
+  **Needs verification on a real RHEL 10 VM:** `at` and `atd` are installed in the template (otherwise add them to
+  docs/RHEL_TEMPLATE.md); the exact refusal message of `at` for a user missing from at.allow; that
+  `at -c N` shows the command text in the output.
+tags: [at, atd, scheduling, access]

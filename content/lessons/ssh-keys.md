@@ -8,7 +8,7 @@ summary: Log in to remote systems with key pairs instead of passwords, configure
 objectives: [SEC-03, TOOLS-04, RUN-10]
 skills: [ssh-keys, remote-access]
 commands: [ssh, ssh-keygen, ssh-copy-id, scp, sshd, systemctl]
-labs: [SSH-01]
+labs: [SSH-01, INT-13]
 terms: [key-pair, authorized-keys, known-hosts, sshd-dropin, drop-in]
 related: [users-groups, firewalld, selinux-troubleshooting]
 sources:
@@ -96,6 +96,15 @@ Keywords that matter on the exam:
 - `PubkeyAuthentication yes` - allow key logins (default yes).
 - `PermitRootLogin` - `prohibit-password` (RHEL's default: root may log in with keys only), `yes`, or `no`.
 
+Keywords that restrict who can log in:
+
+- `PermitRootLogin no` - refuse direct root logins over SSH. Administrators log in as themselves and use `sudo`.
+- `DenyUsers temp` and `DenyGroups contractors` - refuse these accounts. `AllowUsers ops` and `AllowGroups admins` do the opposite and refuse **everyone else**: add one only when you are sure that every account that needs SSH is listed (the lab platform's own account included), or you lock yourself out.
+- `MaxAuthTries 3` - authentication attempts allowed per connection. `LoginGraceTime 30` - seconds to authenticate.
+- `ClientAliveInterval 300` with `ClientAliveCountMax 2` - drop a connection that stops answering keep-alives.
+
+`Port` may be given more than once: `Port 22` followed by `Port 2222` makes sshd listen on both.
+
 After every change, `sshd -t` tests the syntax (silent when valid) and `systemctl reload sshd` applies it. Existing
 sessions survive a reload; new connections use the new configuration. Keep one session open while you test with a
 second one.
@@ -104,7 +113,8 @@ second one.
 
 Moving sshd to another port needs three changes: `Port 2222` in the configuration, an SELinux port label
 (`semanage port -a -t ssh_port_t -p tcp 2222`) and a firewall rule (`firewall-cmd --permanent --add-port=2222/tcp`).
-Missing the SELinux label makes sshd fail to bind the port, which shows up in its journal - see the
+Add the new port **before** removing the old one, and keep an existing session open while a second session proves the new
+port works. Missing the SELinux label makes sshd fail to bind the port, which shows up in its journal - see the
 [SELinux troubleshooting lesson](/learn/selinux-troubleshooting).
 
 ### Transferring files

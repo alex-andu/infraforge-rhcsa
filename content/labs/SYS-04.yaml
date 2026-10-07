@@ -1,0 +1,129 @@
+id: SYS-04
+title: A shop stack that refuses to start
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 40
+summary: Three services of an online shop will not start, for different reasons that only the journal and systemctl cat explain (a masked dependency and a drop-in that adds a second ExecStart). Fix the causes, keep the drop-in's intent, and add an ordering rule.
+story: |
+  The shop on **servera** has three services: a database (`shop-db`), the web front end (`shop-web`, which needs the
+  database) and a reports job (`shop-reports`). After last week's "service cleanup" none of them starts, and the colleague
+  who did the cleanup is on leave. All three must run now and at every boot. The vendor unit files under
+  `/usr/lib/systemd/system` are not to be edited: local changes belong in `/etc/systemd/system`.
+objectives: [DEPLOY-02, RUN-07, RUN-09]
+skills: [systemd, logs]
+commands: [systemctl, journalctl]
+prerequisites: [SYS-01]
+learning:
+  - Read a dependency failure and follow it to the unit that is really broken
+  - Tell masked, disabled and failed apart
+  - Use systemctl cat and journalctl -u to find a bad drop-in
+  - Express ordering (After=) separately from requirement (Wants=/Requires=)
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Shop server }
+faults:
+  - { component: shop-stack }
+tasks:
+  - id: db-web
+    title: The database and the web front end run
+    description: |
+      `shop-db` and `shop-web` must be active now and enabled for boot. `shop-web` must keep requiring `shop-db`.
+    skills: [systemd, logs]
+    hints:
+      - Start with the web service and read what it says about why it did not start.
+      - "`systemctl status shop-web` and `journalctl -u shop-web -b --no-pager | tail` name a unit it depends on."
+      - "`systemctl is-enabled shop-db` tells you more than `status` does. A masked unit cannot be started by anything."
+      - "`systemctl unmask shop-db`, then `systemctl enable --now shop-db shop-web`."
+    checks:
+      - { type: service, unit: shop-db.service, active: true, enabled: true }
+      - { type: service, unit: shop-web.service, active: true, enabled: true }
+      - { type: command, run: "systemctl show -p Requires --value shop-web.service | grep -qw shop-db.service", label: "shop-web still requires shop-db" }
+
+  - id: reports
+    title: The reports job runs with its tuning
+    description: |
+      `shop-reports` must be active and enabled. The drop-in `10-tuning.conf` is wanted: the job must still run with
+      nice level 5 and with the `--quiet` argument. Fix the drop-in, not the vendor unit.
+    skills: [systemd, logs]
+    hints:
+      - "`systemctl cat shop-reports` prints the unit **and** its drop-ins, in the order systemd reads them."
+      - "`journalctl -u shop-reports -b` and `systemctl status` mention how many `ExecStart=` settings the unit has."
+      - For a normal service, a drop-in that wants to *replace* the command must first empty the list with an assignment of nothing.
+      - "In the drop-in: a line `ExecStart=` (empty) before `ExecStart=/usr/local/bin/shop-reports --quiet`; then `systemctl daemon-reload` and `systemctl enable --now shop-reports`."
+    checks:
+      - { type: service, unit: shop-reports.service, active: true, enabled: true }
+      - { type: command, run: "[ \"$(systemctl show -p Nice --value shop-reports.service)\" = 5 ]", label: "Nice=5 is in effect" }
+      - { type: command, run: "systemctl show -p ExecStart --value shop-reports.service | grep -q -- '--quiet'", label: "The job runs with --quiet" }
+      - { type: command, run: "! grep -q -- '--quiet' /usr/lib/systemd/system/shop-reports.service", label: "The vendor unit was not edited" }
+
+  - id: ordering
+    title: Reports start after the web front end
+    description: |
+      The reports job reads from the web front end's cache, so at boot it must start **after** `shop-web`. A failure of
+      `shop-web` must not stop the reports job. Implement this in a drop-in below `/etc/systemd/system`, without editing
+      the vendor unit.
+    skills: [systemd]
+    hints:
+      - Requirement and ordering are separate settings. Which one does a *weak* link use?
+      - "`After=` orders units. `Wants=` pulls a unit in without making the failure of that unit fatal."
+      - "A new drop-in with `[Unit]`, `After=shop-web.service` and `Wants=shop-web.service`, then `systemctl daemon-reload`."
+    checks:
+      - { type: command, run: "systemctl show -p After --value shop-reports.service | grep -qw shop-web.service", label: "shop-reports is ordered after shop-web" }
+      - { type: command, run: "systemctl show -p Wants --value shop-reports.service | grep -qw shop-web.service", label: "shop-reports wants shop-web (weak link)" }
+      - { type: command, run: "! systemctl show -p Requires --value shop-reports.service | grep -qw shop-web.service", label: "shop-reports does not require shop-web" }
+      - { type: command, run: "ls /etc/systemd/system/shop-reports.service.d/*.conf >/dev/null 2>&1", label: "The change is in a drop-in under /etc" }
+diagnosis:
+  symptom: "`systemctl start shop-web` fails with *Dependency failed*, and `shop-reports` reports a bad unit setting."
+  causes:
+    - A unit that the web service requires is masked
+    - A drop-in appends a second ExecStart instead of replacing the first
+    - A program file is not executable or missing
+    - The unit file has a syntax error
+  inspect:
+    - { run: "systemctl status shop-web; journalctl -u shop-web -b --no-pager | tail", look_for: "a dependency on shop-db.service that failed" }
+    - { run: "systemctl is-enabled shop-db; ls -l /etc/systemd/system/shop-db.service", look_for: "masked, and a link to /dev/null" }
+    - { run: "systemctl cat shop-reports", look_for: "two ExecStart lines, one in the unit and one in the drop-in" }
+    - { run: "journalctl -u shop-reports -b --no-pager | tail", look_for: "the message that there is more than one ExecStart (not allowed for a simple service)" }
+  evidence: |
+    `shop-web` reports a failed dependency on `shop-db`, and `shop-db` is masked, so nothing can start it. `systemctl cat
+    shop-reports` shows the vendor `ExecStart=` and the drop-in's second `ExecStart=`; a service that is not a oneshot
+    may have only one, so systemd refuses to load it.
+  root_cause: |
+    The cleanup masked the database unit, which broke every unit that requires it, and a tuning drop-in tried to
+    change the command by adding an `ExecStart=` instead of replacing the existing one.
+  fix: |
+    ```bash
+    systemctl unmask shop-db
+    systemctl enable --now shop-db shop-web
+    # drop-in /etc/systemd/system/shop-reports.service.d/10-tuning.conf:
+    #   [Service]
+    #   Nice=5
+    #   ExecStart=
+    #   ExecStart=/usr/local/bin/shop-reports --quiet
+    systemctl daemon-reload
+    systemctl enable --now shop-reports
+    printf '[Unit]\nAfter=shop-web.service\nWants=shop-web.service\n' > /etc/systemd/system/shop-reports.service.d/20-order.conf
+    systemctl daemon-reload
+    ```
+  verify: "`systemctl is-active shop-db shop-web shop-reports`, `systemctl show -p After,Wants shop-reports`, and **Check with reboot**."
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  systemctl status shop-web
+  systemctl is-enabled shop-db            # masked
+  systemctl unmask shop-db
+  systemctl enable --now shop-db shop-web
+  systemctl cat shop-reports              # two ExecStart lines
+  printf '[Service]\nNice=5\nExecStart=\nExecStart=/usr/local/bin/shop-reports --quiet\n' > /etc/systemd/system/shop-reports.service.d/10-tuning.conf
+  printf '[Unit]\nAfter=shop-web.service\nWants=shop-web.service\n' > /etc/systemd/system/shop-reports.service.d/20-order.conf
+  systemctl daemon-reload
+  systemctl enable --now shop-reports
+  systemctl show -p After,Wants,Nice shop-reports
+  ```
+  - `mask` links the unit to `/dev/null`: it cannot be started by hand or by a dependency until `unmask`.
+  - An empty `ExecStart=` in a drop-in clears the inherited list; the next line sets the new command.
+  - `After=` only orders; `Wants=` makes the web service start with the reports job but tolerates its failure.
+    `Requires=` would make the reports job fail with the web service.
+  - Needs verification on a real RHEL 10 VM: the exact wording of the error for a double ExecStart.
+tags: [systemd, dropin, mask, dependencies, journalctl]

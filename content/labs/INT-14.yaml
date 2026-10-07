@@ -1,0 +1,91 @@
+id: INT-14
+title: "Reporting portal on its own interface (exam style)"
+version: 1
+mode: independent
+level: advanced
+minutes: 55
+summary: Exam-style networking work around a service - host name, a dual-stack profile that must never become the default route, local name resolution, and a firewall rule that applies to one zone only.
+story: |
+  **servera** becomes the reporting portal. Its second interface **{{servera.nic2}}**, with the address **{{servera.spare_ip2}}** on the lab
+  network, carries the traffic of the reporting clients; the first interface is the management link and must not be touched. A
+  small API (`portal-api`, port 8480/tcp) is already running. **serverb** is a client.
+objectives: [NET-01, NET-02, NET-03, NET-04, SEC-01]
+skills: [networkmanager, ip-addressing, name-resolution, firewalld]
+commands: [hostnamectl, nmcli, ip, firewall-cmd, getent, ss]
+prerequisites: [NET-02, FW-02]
+learning:
+  - Create a persistent dual-stack profile on a second interface without changing the default route
+  - Bind a connection to a firewall zone and open a port in that zone only
+  - Resolve a name locally and test it the way applications do
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-network, role: Reporting portal }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Client }
+setup:
+  - node: servera
+    component: tcp-service
+    with: { name: portal-api, port: 8480, directory: /srv/portal-api, message: "Portal API ready" }
+tasks:
+  - id: hostname
+    title: Name of the server
+    description: The static host name of servera must be **`portal01.{{lab.domain}}`**, now and after a reboot.
+    skills: [name-resolution]
+    checks:
+      - { type: hostname, name: "portal01.{{lab.domain}}" }
+
+  - id: profile
+    title: A profile for the client interface
+    description: |
+      Create the NetworkManager profile **`portal-net`** on **{{servera.nic2}}**: address **{{servera.spare_ip2}}/{{lab.prefix}}** (static
+      IPv4), the IPv6 address **fd00:2b::31/64** (static), connected automatically at boot. This interface must **never** provide the
+      default route. The profile on {{servera.nic1}} is not to be changed.
+    skills: [networkmanager, ip-addressing]
+    checks:
+      - { type: nm_connection, name: portal-net, device: "{{servera.nic2}}", method4: manual, address4: "{{servera.spare_ip2}}/{{lab.prefix}}", method6: manual, address6: "fd00:2b::31/64", autoconnect: true }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "{{servera.spare_ip2}}/{{lab.prefix}}" }
+      - { type: ip_address, device: "{{servera.nic2}}", cidr: "fd00:2b::31/64" }
+      - { type: command, run: "[ \"$(nmcli -g ipv4.never-default connection show portal-net)\" = yes ]", label: "portal-net has ipv4.never-default" }
+      - { type: command, run: "[ \"$(ip -4 route show default | grep -c '{{servera.nic2}}')\" -eq 0 ]", label: "No default route uses the second interface" }
+
+  - id: name
+    title: A local name for the portal address
+    description: |
+      On servera, the name **`reports.portal.lab`** must resolve to **{{servera.spare_ip2}}**, without DNS, and the answer must
+      come from the same resolver path applications use.
+    skills: [name-resolution]
+    checks:
+      - { type: resolves, name: reports.portal.lab, address: "{{servera.spare_ip2}}" }
+
+  - id: zone
+    title: Portal traffic only through a dedicated zone
+    description: |
+      The connection **`portal-net`** belongs to the firewall zone **`internal`**. In that zone, port **8480/tcp** is open, now and after
+      a reboot. The port must **not** be open in the default zone. From serverb, the API at `http://{{servera.spare_ip2}}:8480/`
+      must answer.
+    skills: [firewalld]
+    checks:
+      - { type: command, run: "[ \"$(nmcli -g connection.zone connection show portal-net)\" = internal ]", label: "portal-net is assigned to the internal zone" }
+      - { type: firewall_port, zone: internal, port: 8480, protocol: tcp }
+      - { type: firewall_port, port: 8480, protocol: tcp, allowed: false, label: "8480/tcp is not open in the default zone" }
+      - { type: http, url: "http://{{servera.spare_ip2}}:8480/", from: serverb, status: 200, body_regex: Portal API ready }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  hostnamectl hostname portal01.{{lab.domain}}
+  nmcli connection add type ethernet ifname {{servera.nic2}} con-name portal-net \
+    ipv4.method manual ipv4.addresses {{servera.spare_ip2}}/{{lab.prefix}} ipv4.never-default yes \
+    ipv6.method manual ipv6.addresses fd00:2b::31/64 \
+    connection.autoconnect yes connection.zone internal
+  nmcli connection up portal-net
+  echo "{{servera.spare_ip2}} reports.portal.lab" >> /etc/hosts
+  getent hosts reports.portal.lab
+  firewall-cmd --permanent --zone=internal --add-port=8480/tcp
+  firewall-cmd --reload
+  firewall-cmd --get-active-zones
+  ```
+  - `ipv4.never-default yes` keeps a profile from installing a default route even if a gateway or DHCP offers one.
+  - `connection.zone` stores the zone in the profile, so the interface lands there every time it connects.
+  - A port opened in `internal` is reachable only through interfaces in that zone; the default zone stays closed.
+  - Needs verification on a real RHEL 10 VM: the keyfile profile written under `/etc/NetworkManager/system-connections/`,
+    and whether `firewall-cmd --reload` moves an already-active interface into the new zone without `nmcli connection up`.
+tags: [integration, exam-style, nmcli, firewalld, zones, name-resolution]

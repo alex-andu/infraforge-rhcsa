@@ -11,9 +11,9 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   lab orchestrator (clone → cloud-init → prepare → snapshot → grade → reset → destroy), grader with live and
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
-  - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
-  - 231 quiz questions, 126 commands with drills and 131 glossary terms
-  - 66 labs and 72 exam tasks
+  - 39 lessons, 6 of them Beyond RHCSA (about 58k words)
+  - 276 quiz questions, 141 commands with drills and 150 glossary terms
+  - 88 labs and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -33,6 +33,32 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 - **UI**: the sidebar, the lab workspace task panel and the status/events panel can be resized and collapsed;
   their state is kept in localStorage (PR #8).
 
+- **Content expansion, batch 1** (permissions, ACLs, file attributes): `permissions` lesson, commands `setfacl`,
+  `getfacl`, `chattr`, `lsattr`, six quiz questions, three glossary terms, lab PERM-05 and the fault component
+  `acl-mask-narrowed`. Not yet run on a real VM (see the verification list in the PR). The plan for the next
+  batches is in `/mnt/project-files/infraforge-rhcsa-content/plan-extindere-workbooks.md`.
+
+- **Content expansion, batch 2** (boot and targets): new exam-task category `boot` (XT-BOOT-01…06, solvable over SSH),
+  console lab BOOT-03 (targets, rescue and emergency mode), command `shutdown`, three quiz questions and a "which
+  stop point for which failure" table in `boot-troubleshooting`. Components `exam-boot-arg-added`,
+  `exam-scheduled-reboot` and `root-password-lab`. Never run on a real VM.
+
+- **Content expansion, batch 3**: troubleshooting labs BOOT-04 (pre-flight check before a scheduled reboot: default
+  target, leftover kernel argument, mandatory mount of an optional disk) and SYS-04 (masked dependency, double
+  `ExecStart=` in a drop-in, ordering vs requirement), with the component `shop-stack`. Never run on a real VM.
+
+- **Content expansion, batch 4**: integrated lab families with a Guided, Assisted and Exam-style step each. Storage:
+  INT-06, INT-07, INT-08 (partitions, swap partition and file, LVM, mount options, a disk with an old file system,
+  `wipefs`). Users and permissions: INT-09, INT-10, INT-11 (accounts, `login.defs` defaults, chage, sticky and setgid
+  folders, default ACLs, sudo drop-ins, offboarding). New component `old-filesystem`, command `wipefs`. Never run on a
+  real VM.
+
+- **Content expansion, batch 5**: network services family INT-12 (httpd on a new port through SELinux and firewall,
+  guided), INT-13 (second SSH port and sshd hardening, assisted) and INT-14 (second interface that never becomes the
+  default route, a zone-bound port, exam style); sshd hardening keywords in `ssh-keys`; netmask, prefix and broadcast
+  arithmetic, IPv6 notation, `ipv4.never-default` and `connection.zone` in `networkmanager`; command `nmtui`; six
+  quiz questions and two glossary terms. Never run on a real VM.
+
 ## Partially completed
 
 - **Real-VM verification of content.** Only USR-01, TRB-04 and SW-03 have run on real RHEL 10. The other 63 labs, the 72 exam tasks and
@@ -51,7 +77,6 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Not started
 
-- Containers / Podman as Beyond RHCSA material. Not an RHEL 10 EX200 objective; Alex has not decided.
 - An exam-task category for boot and recovery (RUN-01/02/03, DEPLOY-06). Nothing yet: no task, no `at`-job task, and
   no `at_job` check type.
 - Command drills graded on a real sandbox VM. Drills are graded by regex today (see Decisions).
@@ -137,5 +162,31 @@ port 8082).
 7. Add an `at`-job exam task with an `at_job` check type, unit tests and an entry in `docs/CHECKS.md`.
 8. Write the medium-priority book gaps chapter by chapter, and grow the thinnest quizzes (tuning, time-sync,
    flatpak, troubleshooting-method, bootloader, exam-strategy: 5 questions each).
-9. Ask Alex whether to add a Containers/Podman Beyond lesson. If yes, use Quadlet `.container` files and UBI 10
-    images, and keep it out of the mock exams.
+
+### Content expansion, batch 6 (software)
+
+SW-06 (own repository from a directory of RPMs with createrepo_c, `file://` baseurl, `rpm -V`, package groups); lesson
+dnf-repositories gained sections on groups, repositories from a directory or DVD, and `rpm -V`; new command
+`createrepo-c`, quiz dn-07/08, glossary `package-group` and `repodata`. Needs real-VM verification: see the lab solution.
+
+### Content expansion, batch 7 (scheduling, logs, transfer)
+
+SCHED-02 (at jobs per user, atrm, at.allow, atd enabled), LOG-02 (logrotate drop-in with dry run and forced rotation,
+journald `SystemMaxUse` drop-in), TOOL-06 (rsync -a, trailing slash, -n, --delete). New component `queued-at-job`;
+commands `at`, `logrotate`, `rsync`; lesson sections in scheduling, logs-journal and archives; quiz sc-09/10, lj-07/08,
+ar-07; glossary `logrotate`, `atd`. No new check type was needed (`command` checks use `atq`). Needs real-VM verification:
+see the lab solutions.
+
+### Content expansion, batch 8 (storage and users extras)
+
+STG-07 (grow a mounted ext4 partition with parted resizepart + resize2fs, relabel, `noexec,nosuid` in fstab); command
+`resize2fs` (with tune2fs/xfs_admin); lesson sections on growing partitions, mount options, /etc/skel and who/last;
+quiz pf-08/09, ug-09. Needs real-VM verification: see the STG-07 solution.
+
+### Content expansion, batch 9 (Beyond RHCSA)
+
+Four lessons flagged `beyond: true` (outside the COMPLETE rule): `apache-vhosts` (lab WEB-01), `kernel-modules` (KMOD-01),
+`cockpit` (COCKPIT-01) and `containers-podman` (POD-01, Quadlet, UBI 10 httpd image, `requires: [internet]`). Each has a
+quiz of five questions, glossary terms in `beyond-extra.yaml`, and a skill in the new BEYOND skill group. Commands
+`apachectl`, `modprobe` (with lsmod/modinfo) and `podman` carry `beyond: true`. None of it is in a mock exam or exam-task
+catalog. Never run on a real VM; each lab solution lists what to verify.

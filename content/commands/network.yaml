@@ -309,3 +309,33 @@ commands:
         answers: ['sshd -T \| grep -i passwordauthentication', 'sshd -T \| grep -i ''passwordauthentication''', 'sshd -T \| grep passwordauthentication', 'sshd -T \| grep -i PasswordAuthentication', 'sshd -T \| grep -i "passwordauthentication"']
         example: sshd -T | grep -i passwordauthentication
         explain: "`-T` prints the merged configuration with lowercase keywords."
+
+  - id: nmtui
+    name: nmtui
+    group: Networking
+    skills: [networkmanager]
+    objectives: [NET-01, NET-02, NET-03]
+    purpose: Edit NetworkManager connection profiles in a text menu. It writes the same profiles as nmcli.
+    syntax: nmtui [edit|connect|hostname] [NAME]
+    options:
+      - { flag: "edit [NAME]", meaning: "Open the profile editor, or edit a named profile directly." }
+      - { flag: "connect", meaning: "Activate or deactivate a connection." }
+      - { flag: "hostname", meaning: "Set the system host name." }
+    examples:
+      - run: nmtui edit portal-net
+        explain: "Opens the profile `portal-net`. Move with the arrow keys, change fields, choose OK, then leave the editor."
+      - run: nmtui hostname
+        explain: Prompts for the new host name and applies it.
+    output: "A full-screen text interface. Nothing is written until you confirm with OK; the profile is stored in /etc/NetworkManager/system-connections/."
+    verify: "`nmcli connection show NAME` and `ip address` show what was saved and what is applied. A change in nmtui is applied only after the connection is reactivated (`Activate a connection`, or `nmcli connection up NAME`)."
+    mistakes:
+      - "Editing a profile and leaving without reactivating it: the stored profile changed, the running interface did not."
+      - "Changing the profile of the interface you are connected through, which can end your session."
+    related: [nmcli, ip, hostnamectl]
+    exam: "Use whichever you are faster with, nmcli or nmtui, but verify with `nmcli`/`ip` and test after a reboot."
+    drills:
+      - id: edit
+        prompt: Open the editor for the connection profile `lab-static` directly.
+        answers: ['nmtui edit lab-static', 'nmtui-edit lab-static']
+        example: nmtui edit lab-static
+        explain: "`nmtui edit NAME` opens that profile."

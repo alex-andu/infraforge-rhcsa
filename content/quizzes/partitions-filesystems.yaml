@@ -93,3 +93,31 @@ questions:
       - "mkfs.xfs /dev/sdb1"
       - "mount /dev/sdb1 /data"
     explanation: Identify, label, partition, format, mount (then make it persistent in fstab).
+
+  - id: pf-08
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [STOR-01, FS-01]
+    skills: [partitions, filesystems]
+    stem: Partition 1 of /dev/sdb (ext4, mounted) has just been enlarged with parted. What is the next step to use the extra space?
+    options:
+      - { id: a, text: "xfs_growfs /dev/sdb1", why: "That is for XFS, not ext4." }
+      - { id: b, text: "resize2fs /dev/sdb1", correct: true, why: "It grows ext4 to fill the partition, even while mounted." }
+      - { id: c, text: "mkfs.ext4 /dev/sdb1", why: "That would destroy the data." }
+      - { id: d, text: "Unmount, then fsck -f, nothing else", why: "fsck does not grow a file system." }
+    explanation: Partition first, then the file system.
+
+  - id: pf-09
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [FS-01]
+    skills: [filesystems, fstab]
+    stem: Which fstab options field makes /srv/archive refuse to run programs and ignore set-user-ID bits?
+    options:
+      - { id: a, text: "defaults,noexec,nosuid", correct: true, why: "noexec blocks execution, nosuid ignores the SUID/SGID bits." }
+      - { id: b, text: "defaults,ro", why: "ro blocks writes, not execution." }
+      - { id: c, text: "defaults,nofail", why: "nofail only lets boot continue if the device is missing." }
+      - { id: d, text: "noauto,user", why: "These change who may mount and when." }
+    explanation: Apply it live with `mount -o remount /srv/archive`.

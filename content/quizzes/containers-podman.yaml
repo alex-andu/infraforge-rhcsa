@@ -1,0 +1,68 @@
+lesson: containers-podman
+questions:
+  - id: pd-01
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [DEPLOY-02]
+    skills: [containers]
+    stem: Start a detached container named web from registry.access.redhat.com/ubi10/httpd-24 and publish host port 8081 to container port 808080.
+    answers: ['podman run -d --name web -p 8081:8080 registry\.access\.redhat\.com/ubi10/httpd-24', 'podman run --name web -d -p 8081:8080 registry\.access\.redhat\.com/ubi10/httpd-24', 'podman run -d -p 8081:8080 --name web registry\.access\.redhat\.com/ubi10/httpd-24']
+    example: podman run -d --name web -p 8081:8080 registry.access.redhat.com/ubi10/httpd-24
+    explanation: "`-p HOST:CONTAINER` publishes the port."
+
+  - id: pd-02
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-05]
+    skills: [containers, selinux]
+    stem: A container bind-mounts /srv/web but cannot read the files. `ls -Z` shows var_t. What is the best fix?
+    options:
+      - { id: a, text: "Add :Z to the Volume (or label the directory container_file_t).", correct: true, why: "container_t may read only container_file_t." }
+      - { id: b, text: "setenforce 0", why: "Disabling SELinux hides the problem." }
+      - { id: c, text: "chmod 777 /srv/web", why: "Unix permissions are not the cause." }
+      - { id: d, text: "Run the container with --privileged in production", why: "It removes confinement." }
+    explanation: ":Z relabels privately; :z shares the label between containers."
+
+  - id: pd-03
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [DEPLOY-02]
+    skills: [containers, systemd]
+    stem: Where do you put a Quadlet file so that a rootful container becomes a system service?
+    options:
+      - { id: a, text: "/etc/containers/systemd/NAME.container", correct: true, why: "The generator turns it into NAME.service at daemon-reload." }
+      - { id: b, text: "/etc/systemd/system/NAME.container", why: "Not read by the Quadlet generator." }
+      - { id: c, text: "/usr/lib/systemd/NAME.conf", why: "Wrong location and format." }
+      - { id: d, text: "/var/lib/containers/NAME.service", why: "That directory holds container storage." }
+    explanation: Rootless files go to ~/.config/containers/systemd/.
+
+  - id: pd-04
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [DEPLOY-02]
+    skills: [containers]
+    stem: What happens to files a program writes inside a container when the container is removed?
+    options:
+      - { id: a, text: "They are deleted with the container, unless they were on a volume or bind mount.", correct: true, why: "The writable layer is removed with the container." }
+      - { id: b, text: "They are copied to /var/lib automatically.", why: "No automatic copy exists." }
+      - { id: c, text: "They are kept in the image.", why: "Images are read-only." }
+      - { id: d, text: "They move to the host's /tmp.", why: "Nothing like that happens." }
+    explanation: Keep data on a bind mount or a named volume.
+
+  - id: pd-05
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [DEPLOY-02]
+    skills: [containers, firewalld]
+    stem: A container publishes port 8081 and works with curl on the server, but a remote browser times out. What do you check?
+    options:
+      - { id: a, text: "The host firewall: is 8081/tcp open permanently in the active zone?", correct: true, why: "Published ports still need a host firewall rule." }
+      - { id: b, text: "Whether the image has a latest tag.", why: "Unrelated to connectivity." }
+      - { id: c, text: "The container's hostname.", why: "Not used for remote access." }
+      - { id: d, text: "Whether podman is rootless; that always blocks remote access.", why: "Rootless can publish high ports." }
+    explanation: Test locally first, then from another host.

@@ -1,0 +1,193 @@
+# Exam-style tasks: boot and recovery (XT-BOOT-01..06). Nothing here needs the serial console: every requirement can
+# be solved and graded over SSH, so the tasks can be drawn into mock exams. Interrupting the boot itself (rd.break,
+# root password recovery) stays in the labs BOOT-02 and TRB-04, which need the console.
+tasks:
+  - id: XT-BOOT-01
+    category: boot
+    level: foundation
+    title: A server without a desktop
+    summary: Make a machine that currently starts a graphical session boot into text mode by default.
+    points: 10
+    minutes: 4
+    objectives: [DEPLOY-03, RUN-02]
+    skills: [boot, systemd]
+    commands: [systemctl]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [default-target]
+    setup:
+      - component: default-target
+        with: { target: graphical.target }
+    description: |
+      **servera** is a headless application server, but it is configured to start the graphical target at boot.
+
+      From the next boot on, it must start in the multi-user (text) target. Do not reboot it yourself and do not
+      switch the running system.
+    checks:
+      - { type: default_target, target: multi-user.target }
+    solution: |
+      ```bash
+      systemctl get-default                     # graphical.target
+      systemctl set-default multi-user.target   # persistent: changes the default.target link
+      systemctl get-default
+      ```
+      `systemctl isolate` would change the running system only, and is lost at the next boot. `set-default` is what
+      the exam grades after a reboot.
+
+  - id: XT-BOOT-02
+    category: boot
+    level: foundation
+    title: Quiet boot, audited boot
+    summary: Change the kernel command line of every installed boot entry, adding one argument and removing another.
+    points: 10
+    minutes: 6
+    objectives: [DEPLOY-06, RUN-03]
+    skills: [boot]
+    commands: [grubby]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [grub, kernel-args]
+    faults:
+      - component: exam-boot-arg-added
+        with: { arg: quiet }
+    description: |
+      Every boot entry installed on **servera** must, from the next boot, start the kernel with the argument
+      **`audit=1`** and **without** the argument **`quiet`**. All other arguments that the entries already have must
+      stay. The change must survive a reboot.
+    checks:
+      - { type: kernel_arg, arg: "audit=1" }
+      - { type: command, run: "! grubby --info=ALL | grep '^args=' | grep -qw quiet", label: "No boot entry still has the quiet argument" }
+      - { type: command, run: "! grubby --info=ALL | grep '^args=' | grep -vqw 'audit=1'", label: "Every boot entry has audit=1" }
+      - { type: command, run: "grubby --info=DEFAULT | grep -q '^args=.*\\bro\\b'", label: "Existing arguments (such as ro) were kept" }
+    solution: |
+      ```bash
+      grubby --info=ALL | grep -E '^(index|kernel|args)'
+      grubby --update-kernel=ALL --args="audit=1" --remove-args="quiet"
+      grubby --info=ALL | grep '^args='
+      ```
+      `--update-kernel=ALL` edits every boot entry; `--remove-args` takes the argument without a value. Editing the
+      line in the GRUB menu with `e` would only change the current boot.
+
+  - id: XT-BOOT-03
+    category: boot
+    level: intermediate
+    title: Ctrl+Alt+Del must do nothing
+    summary: Stop the three-key combination on the console from rebooting the machine, without disabling normal reboots.
+    points: 10
+    minutes: 5
+    objectives: [RUN-01]
+    skills: [boot, systemd]
+    commands: [systemctl]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [ctrl-alt-del]
+    description: |
+      **servera** sits in a rack where someone once rebooted it by accident from a KVM keyboard.
+
+      Pressing **Ctrl+Alt+Del** on the console must no longer reboot the machine, now and after any reboot, and it
+      must be impossible for another unit to bring the combination back to life by starting it. Rebooting with
+      `systemctl reboot` must keep working.
+    checks:
+      - { type: command, run: "systemctl is-enabled ctrl-alt-del.target || true", stdout_equals: masked, label: "ctrl-alt-del.target is masked" }
+      - { type: command, run: "systemctl cat reboot.target >/dev/null 2>&1 && ! [ \"$(systemctl is-enabled reboot.target 2>/dev/null)\" = masked ]", label: "reboot.target itself is not masked" }
+    solution: |
+      ```bash
+      systemctl status ctrl-alt-del.target      # an alias for reboot.target
+      systemctl mask ctrl-alt-del.target        # link /etc/systemd/system/ctrl-alt-del.target to /dev/null
+      systemctl is-enabled ctrl-alt-del.target  # masked
+      ```
+      The key combination makes systemd start `ctrl-alt-del.target`. Masking it makes that start fail, while
+      `reboot.target` is untouched. A `systemctl daemon-reload` is not needed for `mask`.
+      Needs verification on a real VM: that the key press is then ignored (test it on the Proxmox console).
+
+  - id: XT-BOOT-04
+    category: boot
+    level: intermediate
+    title: Cancel the pending reboot
+    summary: A reboot is scheduled for later and must not happen. Find it and cancel it.
+    points: 10
+    minutes: 4
+    objectives: [RUN-01]
+    skills: [boot, systemd]
+    commands: [shutdown, systemctl]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [shutdown]
+    faults:
+      - component: exam-scheduled-reboot
+        with: { minutes: 600 }
+    description: |
+      An earlier maintenance plan left a reboot of **servera** scheduled for later today. The maintenance has been
+      cancelled, and the machine must stay up.
+
+      Find out whether a shutdown or reboot is pending and cancel it, without rebooting the machine yourself and
+      without disrupting the users who are logged in.
+    checks:
+      - { type: command, run: "! test -e /run/systemd/shutdown/scheduled", persistent: false, label: "No shutdown is scheduled" }
+      - { type: command, run: "systemctl is-system-running | grep -qE 'running|degraded'", persistent: false, label: "The system is still up and running" }
+    solution: |
+      ```bash
+      cat /run/systemd/shutdown/scheduled     # shows the mode and the planned time
+      shutdown -c                             # cancel the scheduled shutdown or reboot
+      ls /run/systemd/shutdown/scheduled      # gone
+      ```
+      `shutdown -c` also sends the cancel message to logged-in users.
+      Needs verification on a real VM: the exact path `/run/systemd/shutdown/scheduled`.
+
+  - id: XT-BOOT-05
+    category: boot
+    level: advanced
+    title: A boot menu people can use
+    summary: Make the GRUB menu always visible and wait eight seconds, persistently.
+    points: 15
+    minutes: 8
+    objectives: [DEPLOY-06]
+    skills: [boot]
+    commands: [grub2-mkconfig]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [grub]
+    description: |
+      Administrators sometimes miss the boot menu of **servera** because it flashes by. The menu must be shown at
+      every boot and must wait **8 seconds** before starting the default entry. The change must be made so that it is
+      still in effect after a reboot and after future kernel updates.
+    checks:
+      - { type: file_contains, path: /etc/default/grub, pattern: "^GRUB_TIMEOUT=8$" }
+      - { type: file_contains, path: /etc/default/grub, pattern: "^GRUB_TIMEOUT_STYLE=menu$" }
+      - { type: file_contains, path: /boot/grub2/grub.cfg, pattern: "set timeout=8", fixed: true, label: "grub.cfg was regenerated with the new timeout" }
+    solution: |
+      ```bash
+      vi /etc/default/grub                     # GRUB_TIMEOUT=8 and GRUB_TIMEOUT_STYLE=menu
+      grub2-mkconfig -o /boot/grub2/grub.cfg
+      grep -E 'set timeout' /boot/grub2/grub.cfg
+      ```
+      The settings live in `/etc/default/grub`, but GRUB reads the generated `grub.cfg`, so the file must be
+      regenerated. Needs verification on a real VM: that `/boot/grub2/grub.cfg` is the right output path on the
+      lab template (BIOS or UEFI) and whether a `GRUB_TIMEOUT_STYLE` line already exists in the template.
+
+  - id: XT-BOOT-06
+    category: boot
+    level: advanced
+    title: Logs that outlive the reboot
+    summary: Keep the journal across reboots and cap how much disk space it may use.
+    points: 15
+    minutes: 8
+    objectives: [RUN-08, RUN-07]
+    skills: [logs, boot]
+    commands: [journalctl, systemctl]
+    needs: { disks: 0, nic2: false, serverb: false }
+    uses: [journald]
+    description: |
+      After an unexpected reboot of **servera** nobody could read what happened, because the journal was kept only in
+      memory. From the next boot on, the journal must be stored on disk, and the total size of the stored journal
+      must not exceed **200 MiB**. Use a drop-in file below `/etc/systemd/journald.conf.d/` and do not edit
+      `/etc/systemd/journald.conf`.
+    checks:
+      - { type: journal_persistent }
+      - { type: command, run: "journalctl --disk-usage >/dev/null && grep -rqE '^SystemMaxUse=200M$' /etc/systemd/journald.conf.d/", label: "A drop-in sets SystemMaxUse=200M" }
+      - { type: command, run: "! grep -qE '^[^#]*SystemMaxUse' /etc/systemd/journald.conf", label: "The main journald.conf was not edited" }
+    solution: |
+      ```bash
+      mkdir -p /etc/systemd/journald.conf.d
+      printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\n' > /etc/systemd/journald.conf.d/50-keep.conf
+      systemctl restart systemd-journald
+      journalctl --disk-usage
+      ls /var/log/journal
+      ```
+      With `Storage=persistent` journald creates `/var/log/journal` itself. `SystemMaxUse` caps the persistent journal.
+      Needs verification on a real VM: that the `journal_persistent` check agrees with a drop-in in this form.

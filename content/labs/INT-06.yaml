@@ -1,0 +1,164 @@
+id: INT-06
+title: Media archive server, step by step (partition, swap, LVM, growth)
+version: 1
+mode: guided
+level: intermediate
+minutes: 55
+summary: A guided build of one server's storage - a labeled XFS partition, swap, an LVM volume mounted by UUID - and an online extension, all persistent across a reboot.
+story: |
+  **servera** will store a media archive. The infrastructure team added three blank disks: **{{servera.disk1}}**
+  (5 GiB) for fixed partitions, and **{{servera.disk2}}** and **{{servera.disk3}}** for a flexible volume that must
+  grow later. Everything must survive a reboot.
+objectives: [STOR-01, STOR-02, STOR-03, STOR-04, STOR-05, STOR-06, FS-01, FS-04]
+skills: [partitions, filesystems, fstab, swap, lvm]
+commands: [parted, mkfs, mkswap, swapon, blkid, pvcreate, vgcreate, lvcreate, lvextend, findmnt, lsblk]
+prerequisites: [STG-01, LVM-01]
+learning:
+  - Plan the work in the order partitions, file systems, persistence, then LVM
+  - Mount by UUID and validate fstab before any reboot
+  - Create swap that survives a reboot
+  - Extend a logical volume and its file system online
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Media archive server }
+tasks:
+  - id: archive
+    title: A labeled XFS partition for the archive
+    description: On **{{servera.disk1}}** create a GPT label and a **1 GiB** partition with an **XFS** file system labeled `archive`, mounted at `/archive` by UUID.
+    skills: [partitions, filesystems, fstab]
+    steps:
+      - title: Create the partition table and the partition
+        explain: A new disk has no partition table. GPT is the modern choice, and `parted` writes changes immediately.
+        command: |
+          parted -s {{servera.disk1}} mklabel gpt
+          parted -s {{servera.disk1}} mkpart archive xfs 1MiB 1025MiB
+          udevadm settle
+        expected: (no output; `lsblk {{servera.disk1}}` now shows partition 1 of 1G)
+      - title: Create the file system with a label
+        command: mkfs.xfs -L archive {{servera.disk1}}1
+        expected: meta-data={{servera.disk1}}1 isize=512 ...
+      - title: Mount it persistently by UUID
+        explain: Device names can change between boots, UUIDs do not. `findmnt --verify` finds typos before the reboot does.
+        command: |
+          mkdir -p /archive
+          echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /archive xfs defaults 0 0" >> /etc/fstab
+          findmnt --verify && systemctl daemon-reload && mount -a
+        expected: (findmnt --verify prints a line saying there are no errors)
+      - title: Verify
+        command: findmnt /archive; blkid {{servera.disk1}}1
+        expected: |
+          TARGET   SOURCE      FSTYPE OPTIONS
+          /archive /dev/sdb1   xfs    rw,relatime,...
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 1, min_mib: 1000, max_mib: 1050 }
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: xfs, fs_label: archive }
+      - { type: mount, mountpoint: /archive, fstype: xfs }
+      - { type: fstab, mountpoint: /archive, by: uuid, fstype: xfs }
+
+  - id: swap
+    title: Persistent swap on the same disk
+    description: Add a **512 MiB** swap partition to **{{servera.disk1}}**, behind the archive partition, active now and at every boot, referenced by UUID.
+    skills: [partitions, swap, fstab]
+    steps:
+      - title: Add the partition behind the first one
+        explain: The first partition ends at 1025 MiB, so the next one starts there. Never touch partition 1.
+        command: |
+          parted -s {{servera.disk1}} mkpart swap linux-swap 1025MiB 1537MiB
+          udevadm settle
+        expected: (no output)
+      - title: Write the swap signature and activate
+        command: |
+          mkswap {{servera.disk1}}2
+          swapon {{servera.disk1}}2
+        expected: Setting up swapspace version 1, size = 512 MiB ...
+      - title: Make it persistent
+        command: |
+          echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}2) none swap defaults 0 0" >> /etc/fstab
+          findmnt --verify && systemctl daemon-reload
+          swapon --show
+        expected: |
+          NAME      TYPE      SIZE USED PRIO
+          /dev/sdb2 partition 512M   0B   -2
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 2, min_mib: 500, max_mib: 530 }
+      - { type: swap, device: "{{servera.disk1}}2", active: true, in_fstab: true }
+
+  - id: lvm
+    title: An LVM volume for the cache
+    description: |
+      Create the volume group **`vgmedia`** from **{{servera.disk2}}** and **{{servera.disk3}}** (physical extents
+      of 4 MiB), a logical volume **`lvcache`** of **2 GiB** with an **ext4** file system, mounted at `/cache` by UUID.
+    skills: [lvm, filesystems, fstab]
+    steps:
+      - title: Physical volumes and the volume group
+        command: |
+          pvcreate {{servera.disk2}} {{servera.disk3}}
+          vgcreate -s 4M vgmedia {{servera.disk2}} {{servera.disk3}}
+        expected: |
+          Physical volume "/dev/sdc" successfully created.
+          Physical volume "/dev/sdd" successfully created.
+          Volume group "vgmedia" successfully created
+      - title: The logical volume and its file system
+        command: |
+          lvcreate -n lvcache -L 2G vgmedia
+          mkfs.ext4 /dev/vgmedia/lvcache
+        expected: 'Logical volume "lvcache" created.'
+      - title: Mount by UUID
+        command: |
+          mkdir -p /cache
+          echo "UUID=$(blkid -s UUID -o value /dev/vgmedia/lvcache) /cache ext4 defaults 0 0" >> /etc/fstab
+          findmnt --verify && systemctl daemon-reload && mount -a
+        expected: (no errors)
+    checks:
+      - { type: vg, vg: vgmedia, pvs: ["{{servera.disk2}}", "{{servera.disk3}}"], pe_size_mib: 4 }
+      - { type: lv, vg: vgmedia, lv: lvcache, min_mib: 2040 }
+      - { type: filesystem, device: /dev/vgmedia/lvcache, fstype: ext4 }
+      - { type: mount, mountpoint: /cache, fstype: ext4 }
+      - { type: fstab, mountpoint: /cache, by: uuid, fstype: ext4 }
+      - { type: fstab_valid }
+
+  - id: grow
+    title: Grow the cache while it is in use
+    description: The cache is filling up. Make **`lvcache`** **3 GiB** in total and let the file system use the new space, without unmounting.
+    skills: [lvm, filesystems]
+    steps:
+      - title: Check the free space in the group
+        command: vgs vgmedia
+        expected: |
+          VG      #PV #LV #SN Attr   VSize  VFree
+          vgmedia   2   1   0 wz--n- 14.99g <12.99g
+      - title: Extend the volume and the file system together
+        explain: '`-r` (`--resizefs`) grows the file system after the volume. ext4 and XFS can both grow while mounted; neither can shrink while mounted (XFS cannot shrink at all).'
+        command: lvextend -L 3G -r /dev/vgmedia/lvcache
+        expected: Logical volume vgmedia/lvcache successfully resized.
+      - title: Verify both layers
+        command: lvs vgmedia; df -h /cache
+        expected: |
+          LV      VG      Attr       LSize
+          lvcache vgmedia -wi-ao---- 3.00g
+          /dev/mapper/vgmedia-lvcache  2.9G ... /cache
+    checks:
+      - { type: lv, vg: vgmedia, lv: lvcache, min_mib: 3060, max_mib: 3100 }
+      - { type: command, run: "[ \"$(df -BM --output=size /cache | tail -1 | tr -dc 0-9)\" -ge 2800 ]", label: "The file system on /cache uses the new space" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  parted -s {{servera.disk1}} mklabel gpt mkpart archive xfs 1MiB 1025MiB mkpart swap linux-swap 1025MiB 1537MiB
+  udevadm settle
+  mkfs.xfs -L archive {{servera.disk1}}1
+  mkswap {{servera.disk1}}2
+  pvcreate {{servera.disk2}} {{servera.disk3}}
+  vgcreate -s 4M vgmedia {{servera.disk2}} {{servera.disk3}}
+  lvcreate -n lvcache -L 2G vgmedia
+  mkfs.ext4 /dev/vgmedia/lvcache
+  mkdir -p /archive /cache
+  {
+    echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /archive xfs defaults 0 0"
+    echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}2) none swap defaults 0 0"
+    echo "UUID=$(blkid -s UUID -o value /dev/vgmedia/lvcache) /cache ext4 defaults 0 0"
+  } >> /etc/fstab
+  findmnt --verify && systemctl daemon-reload && mount -a && swapon -a
+  lvextend -L 3G -r /dev/vgmedia/lvcache
+  ```
+  Order matters for a reboot-safe result: validate fstab with `findmnt --verify` before the reboot, not after.
+tags: [integration, partitions, swap, lvm, fstab, lvextend]

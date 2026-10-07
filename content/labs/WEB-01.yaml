@@ -1,0 +1,92 @@
+id: WEB-01
+title: Two virtual hosts on one Apache server
+version: 1
+mode: independent
+level: intermediate
+minutes: 45
+summary: Publish two sites from /srv/www with name-based virtual hosts on port 8090, with SELinux labels, the firewall and everything persistent. Beyond RHCSA.
+story: |
+  **servera** must host two small sites: `site1.{{lab.domain}}` and `site2.{{lab.domain}}`. Their pages are already in
+  `/srv/www/site1` and `/srv/www/site2`. Port 80 is taken, so both sites use port **8090**. The web server is installed
+  but not configured or started.
+objectives: [RUN-09, SEC-05, SEC-07]
+skills: [web-server, selinux, firewalld]
+commands: [apachectl, semanage, restorecon, firewall-cmd, systemctl]
+prerequisites: [INT-12]
+learning:
+  - Write name-based virtual hosts and test them with a Host header
+  - Label content and a port persistently
+  - Open the port permanently and enable the service
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Web server }
+setup:
+  - component: file-content
+    with: { path: /srv/www/site1/index.html, content: "Welcome to site one" }
+  - component: file-content
+    with: { path: /srv/www/site2/index.html, content: "Welcome to site two" }
+tasks:
+  - id: vhosts
+    title: Two virtual hosts on port 8090
+    description: |
+      httpd listens on port **8090** and serves `site1.{{lab.domain}}` from `/srv/www/site1` and
+      `site2.{{lab.domain}}` from `/srv/www/site2`, each in its own file under `/etc/httpd/conf.d/`. Each site must show
+      its own page when requested with its own name. The configuration must pass `httpd -t`.
+    skills: [web-server]
+    hints:
+      - "Add `Listen 8090` once, then one `<VirtualHost *:8090>` block per site with `ServerName`, `DocumentRoot` and a `<Directory>` that has `Require all granted`."
+      - "Test without DNS: `curl -s -H \"Host: site2.{{lab.domain}}\" http://localhost:8090/`."
+    checks:
+      - { type: command, run: "httpd -t 2>&1 | grep -q 'Syntax OK'", label: The configuration is valid }
+      - { type: command, run: "curl -s -H 'Host: site1.{{lab.domain}}' http://localhost:8090/ | grep -q 'site one'", label: site1 answers with its own page }
+      - { type: command, run: "curl -s -H 'Host: site2.{{lab.domain}}' http://localhost:8090/ | grep -q 'site two'", label: site2 answers with its own page }
+
+  - id: selinux
+    title: Labels that survive a relabel
+    description: Apache must be allowed to read `/srv/www` (including both sites) and to use port 8090, with **persistent** SELinux rules. SELinux stays enforcing.
+    skills: [selinux]
+    hints:
+      - "A persistent file rule is `semanage fcontext`; apply it with `restorecon -R`."
+      - "`semanage port -a -t http_port_t -p tcp 8090`."
+    checks:
+      - { type: selinux_default_type, path: /srv/www/site1/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_default_type, path: /srv/www/site2/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, path: /srv/www, setype: httpd_sys_content_t, recursive: true }
+      - { type: selinux_port, port: 8090, protocol: tcp, setype: http_port_t }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: open
+    title: Reachable and persistent
+    description: Port 8090/tcp is open in the default zone permanently, and `httpd` is enabled and running now and after a reboot.
+    skills: [firewalld, systemd]
+    checks:
+      - { type: firewall_port, port: 8090, protocol: tcp }
+      - { type: service, unit: httpd, enabled: true, active: true }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  cat > /etc/httpd/conf.d/sites.conf <<'EOF2'
+  Listen 8090
+  EOF2
+  for n in 1 2; do cat > /etc/httpd/conf.d/site$n.conf <<EOF2
+  <VirtualHost *:8090>
+      ServerName  site$n.{{lab.domain}}
+      DocumentRoot "/srv/www/site$n"
+      <Directory "/srv/www/site$n">
+          Require all granted
+      </Directory>
+  </VirtualHost>
+  EOF2
+  done
+  semanage fcontext -a -t httpd_sys_content_t '/srv/www(/.*)?'
+  restorecon -Rv /srv/www
+  semanage port -a -t http_port_t -p tcp 8090
+  firewall-cmd --permanent --add-port=8090/tcp ; firewall-cmd --reload
+  httpd -t && systemctl enable --now httpd
+  curl -s -H 'Host: site2.{{lab.domain}}' http://localhost:8090/
+  ```
+  The `Listen` line must appear only once across all files, otherwise httpd reports an address already in use.
+
+  **Needs verification on a real RHEL 10 VM:** `httpd` is installed in the template (docs/RHEL_TEMPLATE.md); Apache's
+  default configuration on RHEL 10 still includes `conf.d/*.conf`; `semanage` is available (policycoreutils-python-utils).
+tags: [apache, httpd, virtual-hosts, selinux, firewall]

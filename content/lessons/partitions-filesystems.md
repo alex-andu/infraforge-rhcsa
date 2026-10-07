@@ -7,8 +7,8 @@ level: foundation
 summary: Identify disks safely, create and delete GPT partitions without touching existing data, and create, mount and use XFS, ext4 and VFAT file systems.
 objectives: [STOR-01, FS-01, STOR-06]
 skills: [block-devices, partitions, filesystems]
-commands: [lsblk, blkid, parted, mkfs, mount, umount, findmnt, df]
-labs: [STG-01, STG-06]
+commands: [lsblk, blkid, parted, mkfs, mount, umount, findmnt, df, resize2fs]
+labs: [STG-01, STG-06, STG-07]
 terms: [block-device, gpt, mbr, partition, filesystem-uuid, filesystem-label, xfs, ext4, vfat, mount-point]
 related: [persistent-mounts-swap, lvm]
 sources:
@@ -111,6 +111,15 @@ both shown by `blkid` and `lsblk -f`. Formatting again creates a new UUID.
 mkfs tools refuse to overwrite an existing file system unless forced (`mkfs.xfs -f`, `mkfs.ext4 -F`). Treat that refusal
 as a warning that you may have picked the wrong device. `wipefs -a DEV` removes old signatures deliberately.
 
+### Growing a partition and its file system
+
+Growing takes two steps, in this order: first the layer underneath, then the file system. A partition can only grow
+into free space that follows it on the disk. `parted /dev/sdb resizepart 1 3073MiB` moves the end of partition 1 (the
+kernel may need `partprobe /dev/sdb` to notice); then `resize2fs /dev/sdb1` grows ext4 and `xfs_growfs /mountpoint`
+grows XFS, both while mounted. Shrinking is different: XFS cannot shrink at all, and ext4 only offline and in the reverse
+order (file system first, then the partition), which is why the exam does not ask for it. Whether `resizepart` on a
+mounted partition needs the `-s` flag or a confirmation on RHEL 10: *needs real-VM verification*.
+
 ### Mounting and unmounting
 
 A file system becomes usable when it is **mounted** on a directory, its [[mount-point|mount point]]: `mkdir /archive;
@@ -208,6 +217,14 @@ notes:
 - `blkid DEV` - `TYPE` and `LABEL` as requested.
 - `findmnt MOUNTPOINT` - source and type; `df -hT` - size.
 - Write a test file and read it back, as the user who must use the file system.
+
+## Mount options
+
+The fourth `/etc/fstab` field (and `mount -o`) takes comma-separated options. `defaults` means `rw,suid,dev,exec,auto,nouser,async`.
+Common additions are `noexec` (no program may be run from it), `nosuid` (set-user-ID bits are ignored), `nodev`,
+`ro`, and `nofail` (boot continues if the device is missing). After editing fstab run `systemctl daemon-reload`
+and apply a change to a mounted file system with `mount -o remount /mountpoint`; `findmnt /mountpoint` shows the options
+in effect. Remember that `noexec` blocks running scripts directly, but `bash script.sh` still works.
 
 ## Common Mistakes
 

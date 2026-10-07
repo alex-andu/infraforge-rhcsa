@@ -230,3 +230,97 @@ components:
     verify: |
       m={{mode}}
       [ "$(stat -c %a {{path}})" = "${m#0}" ]
+
+  - id: acl-mask-narrowed
+    kind: fault
+    title: ACL entry limited by a narrowed mask
+    description: Gives a user an ACL entry on a file, then applies a chmod that lowers the mask, so the entry looks right in getfacl but the user cannot actually write. A realistic result of a "permissions cleanup" that ignored the ACL.
+    params:
+      path: { type: path }
+      user: { type: name }
+      perms: { type: string, default: rw }
+      mode: { type: octal, default: "0640" }
+    script: |
+      setfacl -m u:{{user}}:{{perms}} {{path}}
+      chmod {{mode}} {{path}}
+    verify: |
+      getfacl -p {{path}} | grep -q '^user:{{user}}:'
+      ! runuser -u {{user}} -- test -w {{path}}
+
+  - id: shop-stack
+    kind: fault
+    title: Three-unit service stack with a masked dependency and a double ExecStart
+    description: >
+      Installs shop-db, shop-web and shop-reports under /usr/lib/systemd/system, all stopped and disabled. shop-db is
+      masked, and shop-web requires it, so shop-web fails with a dependency error. shop-reports has a drop-in that adds a
+      second ExecStart without clearing the first, which systemd refuses to load for a simple service. Used by the
+      systemd troubleshooting lab. The programs only write a heartbeat file.
+    script: |
+      mkdir -p /var/lib/shop
+      for n in shop-db shop-web shop-reports; do
+        cat > "/usr/local/bin/$n" <<'EOF'
+      #!/bin/bash
+      n=$(basename "$0")
+      while true; do date --iso-8601=seconds > "/var/lib/shop/$n.beat"; sleep 20; done
+      EOF
+        chmod 0755 "/usr/local/bin/$n"
+      done
+      cat > /usr/lib/systemd/system/shop-db.service <<'EOF'
+      [Unit]
+      Description=Shop database (InfraForge lab)
+
+      [Service]
+      ExecStart=/usr/local/bin/shop-db
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      cat > /usr/lib/systemd/system/shop-web.service <<'EOF'
+      [Unit]
+      Description=Shop web front end (InfraForge lab)
+      Requires=shop-db.service
+
+      [Service]
+      ExecStart=/usr/local/bin/shop-web
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      cat > /usr/lib/systemd/system/shop-reports.service <<'EOF'
+      [Unit]
+      Description=Shop nightly reports (InfraForge lab)
+
+      [Service]
+      ExecStart=/usr/local/bin/shop-reports
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      mkdir -p /etc/systemd/system/shop-reports.service.d
+      cat > /etc/systemd/system/shop-reports.service.d/10-tuning.conf <<'EOF'
+      [Service]
+      Nice=5
+      ExecStart=/usr/local/bin/shop-reports --quiet
+      EOF
+      systemctl daemon-reload
+      systemctl mask shop-db.service >/dev/null 2>&1
+    verify: |
+      [ "$(systemctl is-enabled shop-db.service 2>/dev/null || true)" = masked ]
+      ! systemctl is-active -q shop-web.service
+      ! systemctl is-active -q shop-reports.service
+
+  - id: queued-at-job
+    kind: setup
+    volatile: true
+    title: Queued at job
+    description: Queues a one-off at job for a user far in the future (a year ahead), so it never runs during a lab. Installs and starts atd if needed.
+    params:
+      user: { type: name }
+      command: { type: string }
+    script: |
+      rpm -q at >/dev/null || { echo "at is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      systemctl enable -q --now atd
+      echo {{command}} | su - {{user}} -c 'at 10:00 next year' >/dev/null 2>&1
+    verify: |
+      atq | awk '{print $NF}' | grep -qx {{user}}
+

@@ -117,3 +117,17 @@ questions:
       - "passwd kim"
       - "id kim"
     explanation: The group must exist before useradd can reference it; the password makes the account usable; id proves the result.
+
+  - id: ug-09
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [USERS-01]
+    skills: [users]
+    stem: You add a file to /etc/skel. Whose home directory receives it?
+    options:
+      - { id: a, text: "Every existing user's home.", why: "skel is only copied when an account is created." }
+      - { id: b, text: "Users created afterwards with useradd -m (or the default).", correct: true, why: "useradd copies /etc/skel into the new home." }
+      - { id: c, text: "Only root's home.", why: "root's home is not affected." }
+      - { id: d, text: "Nobody, skel is read-only.", why: "Administrators can add files to it." }
+    explanation: Existing homes need a manual copy.

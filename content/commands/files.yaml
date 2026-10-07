@@ -86,11 +86,14 @@ commands:
         explain: Everyone can create files, the sticky bit lets only owners delete or rename them.
       - run: chmod -R g+rwX,o-rwx /srv/project
         explain: Group gets read/write everywhere and execute on directories only; others lose everything.
+      - run: chmod u=rwx,g=rx,o= /srv/bin/tool.sh
+        explain: "`=` sets a class to exactly the listed bits, whatever it had before; `o=` with nothing after it clears the class."
     output: "In `ls -l`, an `s` replaces `x` when setuid/setgid is set *with* execute, `S` when set *without* execute; `t`/`T` likewise for sticky."
     verify: "`ls -ld PATH` or `stat -c %a PATH`; then test as the affected user with `su - user -c ...`."
     mistakes:
       - "`chmod 770` on a directory that had setgid keeps the setgid bit (GNU chmod preserves setuid/setgid on directories for short numeric modes); clear it with `chmod g-s` or a five-digit mode such as `00770`."
       - "`chmod -R 755` makes every file executable. Use `X` or separate `find -type d/-type f` runs."
+      - "`+` and `-` only add or remove the named bits, `=` replaces the whole class: `g=rw` also clears a group execute bit. With no class (`chmod +x`) GNU chmod behaves like `a`, but never sets bits that the umask clears."
       - "Fixing the file but not the directories above it: reading a file needs `x` on every directory in the path."
     related: [chown, chgrp, umask, stat]
     exam: Translate the requirement into owner/group/others first, then into digits; check special bits separately.
@@ -104,6 +107,11 @@ commands:
         answers: ['chmod \+t /srv/public', 'chmod o\+t /srv/public', 'chmod a\+t /srv/public']
         example: chmod +t /srv/public
         explain: Symbolic mode changes only the named bit.
+      - id: exact-group
+        prompt: Make the group permissions of `report.txt` exactly read-only, whatever the group could do before. Use symbolic mode.
+        answers: ['chmod g=r report\.txt']
+        example: chmod g=r report.txt
+        explain: "`=` replaces the whole class, so any `w` or `x` the group had is cleared too."
       - id: others-off
         prompt: Remove all permissions for *others* from `/srv/finance`, recursively.
         answers: ['chmod -R o-rwx /srv/finance', 'chmod -R o= /srv/finance', 'chmod o-rwx -R /srv/finance', 'chmod --recursive o-rwx /srv/finance']
@@ -330,3 +338,150 @@ commands:
         answers: ['tar -?xzf site\.tar\.gz -C /srv/site', 'tar -?zxf site\.tar\.gz -C /srv/site', 'tar -?xf site\.tar\.gz -C /srv/site', 'tar -?xvzf site\.tar\.gz -C /srv/site', 'tar -?xzvf site\.tar\.gz -C /srv/site', 'tar -C /srv/site -xzf site\.tar\.gz', 'tar -C /srv/site -xf site\.tar\.gz']
         example: tar -xzf site.tar.gz -C /srv/site
         explain: "`-C` changes the extraction directory."
+
+  - id: setfacl
+    name: setfacl
+    group: Files & permissions
+    skills: [permissions]
+    objectives: [FS-05, TOOLS-10]
+    purpose: Add, change or remove access control list entries, to give one more user or group access to a file or directory without changing its owner or group.
+    syntax: setfacl [-R] [-d] -m|-x|-b ENTRY FILE...
+    options:
+      - { flag: "-m u:NAME:PERMS", meaning: "Modify or add an entry for a user. `g:NAME:PERMS` does the same for a group, `m::PERMS` sets the mask, `o::PERMS` the others class." }
+      - { flag: "-x u:NAME", meaning: "Remove one entry." }
+      - { flag: "-b", meaning: "Remove every extended entry (and all defaults), leaving the plain owner/group/others bits." }
+      - { flag: "-d", meaning: "Act on the *default* ACL of a directory: the entries that new files and subdirectories inherit." }
+      - { flag: "-R", meaning: "Recursive. It touches only what exists now; it does not make future files inherit anything." }
+      - { flag: "PERMS: r w x X -", meaning: "`X` grants execute only on directories or on files that already have it, like `chmod X`." }
+    examples:
+      - run: setfacl -m u:audrey:r /srv/finance/q1.txt
+        explain: audrey can read the file; its owner, group and mode bits for others stay as they were.
+      - run: setfacl -R -m g:auditors:rX /srv/finance/reports
+        explain: The group `auditors` can read everything that exists in the tree and enter its directories.
+      - run: setfacl -d -m g:auditors:rX /srv/finance/reports
+        explain: Default ACL. Files and directories created in the future inherit the auditors entry.
+      - run: setfacl -x u:audrey /srv/finance/q1.txt
+        explain: Removes only audrey's entry.
+    output: "`setfacl` prints nothing on success. `ls -l` then shows a `+` after the mode bits, and `getfacl` lists the entries."
+    verify: "`getfacl FILE` shows the entry, and `su - user -c 'cat FILE'` proves the effect. A default ACL shows as `default:` lines on the directory."
+    mistakes:
+      - "Using `-R` and expecting future files to be covered. That needs a default ACL (`-d`), and existing files need the plain `-m` as well, so a complete setup runs both."
+      - "Forgetting the mask. The group triplet in `ls -l` of a file with an ACL is the mask, and a later `chmod 640` lowers it and silently narrows every named entry."
+      - "Forgetting that a default ACL goes on directories only, and that it replaces the umask for new files in that directory."
+    related: [getfacl, chmod, ls]
+    exam: "When a task says a user or group must have access that the owner/group/others triplet cannot express, think ACL. Apply the access ACL and the default ACL, then test as that user."
+    drills:
+      - id: user-rw
+        prompt: Give the user `bob` read and write access to `/srv/data/plan.txt` with an ACL, without touching the owner or the mode bits.
+        answers: ['setfacl -m (u|user):bob:rw-? /srv/data/plan\.txt', 'setfacl --modify (u|user):bob:rw-? /srv/data/plan\.txt']
+        example: setfacl -m u:bob:rw /srv/data/plan.txt
+        explain: "`-m` adds or changes an entry; `u:bob:rw` is user, name, permissions."
+      - id: default-group
+        prompt: Make every file and directory created in `/srv/data` from now on readable by the group `auditors` (default ACL only, no recursion).
+        answers: ['setfacl -d -m (g|group):auditors:r(X|-X)? /srv/data', 'setfacl -m (d|default):(g|group):auditors:r(X|-X)? /srv/data', 'setfacl -m -d (g|group):auditors:r(X|-X)? /srv/data']
+        example: setfacl -d -m g:auditors:rX /srv/data
+        explain: "`-d` targets the default ACL, which new entries in the directory inherit."
+      - id: remove-all
+        prompt: Remove every ACL entry from `/srv/data/plan.txt`.
+        answers: ['setfacl -b /srv/data/plan\.txt', 'setfacl --remove-all /srv/data/plan\.txt']
+        example: setfacl -b /srv/data/plan.txt
+        explain: "`-b` strips all extended entries and defaults."
+
+  - id: getfacl
+    name: getfacl
+    group: Files & permissions
+    skills: [permissions]
+    objectives: [FS-05, TOOLS-10]
+    purpose: Show the full ACL of a file or directory, including the mask, the default entries, and what each entry effectively grants.
+    syntax: getfacl [-R] [-p] FILE...
+    options:
+      - { flag: "-R", meaning: "Recursive." }
+      - { flag: "-p", meaning: "Print absolute paths as given instead of stripping the leading `/` (with a message on stderr)." }
+      - { flag: "-d", meaning: "Show only the default ACL." }
+    examples:
+      - run: getfacl /srv/finance/q1.txt
+        explain: Owner, named users, owning group, named groups, mask and others, in that order.
+      - run: getfacl /srv/finance/reports
+        explain: On a directory, the `default:` lines are what new entries will inherit.
+      - run: getfacl /srv/a.txt | setfacl --set-file=- /srv/b.txt
+        explain: Copies the ACL of one file onto another.
+    output: "A line such as `user:audrey:r-x  #effective:r--` means the entry says `r-x` but the mask limits it to `r--`."
+    verify: "Compare the `#effective` comments with what the user can really do (`su - user -c ...`)."
+    mistakes:
+      - "Reading only `ls -l`: the `+` tells you an ACL exists, but only `getfacl` shows who is in it."
+      - "Ignoring `#effective`. An entry that looks right can be masked down to nothing."
+    related: [setfacl, ls, chmod]
+    exam: "Run `getfacl` before and after every ACL change. The `#effective` comment is the quickest way to spot a mask problem."
+    drills:
+      - id: show
+        prompt: Show the ACL of `/srv/data/plan.txt`.
+        answers: ['getfacl (-p )?/srv/data/plan\.txt', 'getfacl (-p )?--absolute-names /srv/data/plan\.txt']
+        example: getfacl /srv/data/plan.txt
+        explain: Plain `getfacl FILE` prints the whole ACL.
+
+  - id: chattr
+    name: chattr
+    group: Files & permissions
+    skills: [permissions]
+    objectives: [FS-05]
+    purpose: Set file attributes that sit below the permission bits, such as immutable (`i`) and append-only (`a`). They bind root as well.
+    syntax: chattr [-R] +|-|=ATTRS FILE...
+    options:
+      - { flag: "+i", meaning: "Immutable: the file cannot be changed, renamed, deleted or linked, and (for ACLs and ownership) its metadata is frozen too." }
+      - { flag: "+a", meaning: "Append-only: data can be added to the end, but not rewritten, truncated, renamed or deleted." }
+      - { flag: "-i / -a", meaning: "Remove the attribute again." }
+      - { flag: "-R", meaning: "Recursive." }
+    examples:
+      - run: chattr +i /srv/app/app.conf
+        explain: Freezes the file. Even `rm -f` as root fails with *Operation not permitted*.
+      - run: chattr +a /srv/app/audit.log
+        explain: The log can only grow; `>>` works, `>` and `rm` do not.
+      - run: chattr -i /srv/app/app.conf
+        explain: Unfreezes it, so the file can be changed again.
+    output: "`chattr` prints nothing on success. Look for the attribute with `lsattr`."
+    verify: "`lsattr FILE` shows the letter; then try the forbidden action as root and read the error."
+    mistakes:
+      - "Debugging an *Operation not permitted* error that appears for root by reading permission bits. Run `lsattr` first."
+      - "Setting `+i` before the other changes. Changing owner, mode or ACL of an immutable file is refused too, so finish those first."
+      - "Expecting `+i` to survive being copied: the copy does not inherit the attribute."
+    related: [lsattr, chmod, ls]
+    exam: "A task that says *no one, not even root, may delete or change* a file wants `chattr +i`; one that says a log may only grow wants `+a`. The grader reads the attribute and tests the behaviour."
+    drills:
+      - id: immutable
+        prompt: Make `/srv/app/app.conf` immutable.
+        answers: ['chattr \+i /srv/app/app\.conf']
+        example: chattr +i /srv/app/app.conf
+        explain: "`+i` adds the immutable attribute."
+      - id: append-only
+        prompt: Make `/srv/app/audit.log` append-only.
+        answers: ['chattr \+a /srv/app/audit\.log']
+        example: chattr +a /srv/app/audit.log
+        explain: "`+a` allows appending but nothing else."
+
+  - id: lsattr
+    name: lsattr
+    group: Files & permissions
+    skills: [permissions]
+    objectives: [FS-05]
+    purpose: List the file attributes that `chattr` sets.
+    syntax: lsattr [-d] [-R] [FILE...]
+    options:
+      - { flag: "-d", meaning: "Show a directory itself instead of its contents." }
+      - { flag: "-R", meaning: "Recursive." }
+    examples:
+      - run: lsattr /srv/app/app.conf
+        explain: One line per file; an `i` in the flag columns means immutable, an `a` append-only.
+      - run: lsattr -d /srv/app
+        explain: Attributes of the directory itself.
+    output: "A row of dashes with letters in some positions, then the file name. The number of columns and the other letters depend on the e2fsprogs version and the file system."
+    verify: "The letter you expect is present. Then test the behaviour, because an attribute can also be missing after a restore or copy."
+    mistakes:
+      - "Using `ls -l` and concluding that the file is plain: attributes do not appear there."
+    related: [chattr, ls]
+    exam: "`lsattr` is step 5 of the permission-denied method, after the mode bits, the ACL and SELinux."
+    drills:
+      - id: show
+        prompt: Show the file attributes of `/srv/app/app.conf`.
+        answers: ['lsattr /srv/app/app\.conf']
+        example: lsattr /srv/app/app.conf
+        explain: "`lsattr FILE` prints its attribute flags."

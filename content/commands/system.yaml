@@ -403,3 +403,194 @@ commands:
         answers: ['hostnamectl set-hostname node1\.example\.com', 'hostnamectl hostname node1\.example\.com', 'nmcli general hostname node1\.example\.com']
         example: hostnamectl set-hostname node1.example.com
         explain: hostnamectl writes /etc/hostname.
+
+  - id: shutdown
+    name: shutdown
+    group: Services & boot
+    skills: [boot]
+    objectives: [RUN-01]
+    purpose: Power off, halt or reboot the machine now or at a scheduled time, warning logged-in users, and cancel a pending shutdown.
+    syntax: shutdown [-r|-h|-P|-H] [TIME] [MESSAGE]   |   shutdown -c
+    options:
+      - { flag: "-r", meaning: "Reboot." }
+      - { flag: "-h / -P", meaning: "Halt or power off (the default action is power off)." }
+      - { flag: "TIME", meaning: "`now`, `+15` (minutes from now) or `hh:mm`. Without a time the default is one minute." }
+      - { flag: "-c", meaning: "Cancel a pending shutdown or reboot." }
+      - { flag: "MESSAGE", meaning: "A wall message sent to logged-in users." }
+    examples:
+      - run: shutdown -r now
+        explain: Reboot at once. `systemctl reboot` has the same effect.
+      - run: shutdown -h +30 "Maintenance in 30 minutes"
+        explain: Powers off in 30 minutes and warns users who are logged in.
+      - run: shutdown -c
+        explain: Cancels the pending shutdown and tells users it is off.
+    output: "A schedule prints `Shutdown scheduled for ...` (stderr). Nothing is printed on cancel."
+    verify: "A pending job exists while `/run/systemd/shutdown/scheduled` does; `systemctl is-system-running` shows the system state. After a reboot, `uptime` or `who -b` confirms it happened."
+    mistakes:
+      - "Typing `shutdown` with no time and no `-r` on a remote machine: it powers the machine off in one minute, and you cannot start it again from SSH."
+      - "Scheduling a reboot and leaving it behind after plans change. Cancel it with `shutdown -c`."
+    related: [systemctl, grubby]
+    exam: "A task that says the machine must be rebooted or powered off at a given time uses this command; one that says to stop a reboot wants `shutdown -c`."
+    drills:
+      - id: reboot-later
+        prompt: Schedule a reboot in 20 minutes.
+        answers: ['shutdown -r \+20', 'shutdown --reboot \+20', 'shutdown -r \+20 .*']
+        example: shutdown -r +20
+        explain: "`-r` selects reboot and `+20` is minutes from now."
+      - id: cancel
+        prompt: Cancel a pending shutdown.
+        answers: ['shutdown -c']
+        example: shutdown -c
+        explain: "`-c` cancels a scheduled shutdown or reboot."
+
+  - id: at
+    name: at / atq / atrm
+    group: Scheduling
+    skills: [scheduling]
+    objectives: [DEPLOY-01]
+    purpose: Run commands once at a later time as the user who queued them, list the queue and remove jobs. Needs the atd service.
+    syntax: at TIME [-f FILE]   |   atq   |   atrm JOB...
+    options:
+      - { flag: "TIME", meaning: "HH:MM, noon, midnight, tomorrow, `now + 2 hours`, `10:00 2026-12-24`." }
+      - { flag: "-f FILE", meaning: "Read the commands from a file instead of standard input." }
+      - { flag: "-c JOB", meaning: "Print what a queued job will run." }
+      - { flag: "/etc/at.allow, /etc/at.deny", meaning: "Access lists; if at.allow exists only the users in it may use at, otherwise everyone except those in at.deny." }
+    examples:
+      - run: echo '/usr/local/bin/backup' | at 23:30 tomorrow
+        explain: Queue one job; at prints its number and time.
+        output: "job 4 at Thu Oct  8 23:30:00 2026"
+      - run: atq; atrm 4
+        explain: List the queue (number, time, queue letter, user), then delete job 4.
+    verify: "`atq`, `at -c JOB`, `systemctl is-active atd`."
+    mistakes:
+      - "Forgetting that atd must be enabled; a job queued without it never runs."
+      - "Expecting a relative path or an interactive environment: the job gets your current directory and environment variables, not your aliases."
+    related: [crontab, systemctl]
+    exam: "Read the time carefully (`23:00 tomorrow` is not `now + 23 hours`). `atq` is your proof."
+    drills:
+      - id: queue
+        prompt: Queue the command `/usr/bin/true` to run once at 03:00 tomorrow (read from standard input).
+        answers: ["at 03:00 tomorrow <<< '/usr/bin/true'", "at 03:00 tomorrow <<< /usr/bin/true", 'at tomorrow 03:00 <<< /usr/bin/true', "at tomorrow 03:00 <<< '/usr/bin/true'", "echo '/usr/bin/true' \\| at 03:00 tomorrow", "echo /usr/bin/true \\| at 03:00 tomorrow"]
+        example: "echo '/usr/bin/true' | at 03:00 tomorrow"
+        explain: "`at` reads the commands from standard input."
+      - id: remove
+        prompt: Remove at job number 7.
+        answers: ['atrm 7', 'at -r 7', 'at -d 7']
+        explain: "`atq` shows the number; `atrm` deletes it."
+
+  - id: logrotate
+    name: logrotate
+    group: Logs
+    skills: [logs]
+    objectives: [RUN-07, RUN-08]
+    purpose: Rotate, compress and expire log files according to rules in /etc/logrotate.conf and /etc/logrotate.d/, normally run daily by a systemd timer.
+    syntax: logrotate [-d] [-f] CONFIGFILE
+    options:
+      - { flag: "-d", meaning: "Debug: show what would happen without changing anything." }
+      - { flag: "-f", meaning: "Force rotation now even if it is not due." }
+      - { flag: "weekly / rotate N / compress / missingok / notifempty / size 10M", meaning: "Common directives inside a `/path/to/log { ... }` block." }
+    examples:
+      - run: logrotate -d /etc/logrotate.d/payroll
+        explain: Dry run of one configuration file - always do this first.
+      - run: logrotate -f /etc/logrotate.d/payroll
+        explain: Rotate now, for testing.
+    verify: "`logrotate -d FILE` shows no errors; after `-f` the rotated files exist next to the log."
+    mistakes:
+      - "A syntax error or a stray character in a drop-in makes logrotate skip that file; run `-d` after every edit."
+      - "Rotating a file that a service keeps open without `copytruncate` or a `postrotate` reload: the service keeps writing to the old file."
+    related: [journalctl]
+    exam: "Drop-in files go in /etc/logrotate.d/. Check with `logrotate -d`."
+    drills:
+      - id: dry-run
+        prompt: Test the logrotate configuration /etc/logrotate.d/payroll without changing anything.
+        answers: ['logrotate -d /etc/logrotate.d/payroll', 'logrotate --debug /etc/logrotate.d/payroll']
+        explain: "`-d` is debug mode and makes no changes."
+
+  - id: rsync
+    name: rsync
+    group: Files
+    skills: [archives]
+    objectives: [TOOLS-06]
+    purpose: Copy and synchronise directory trees locally or over SSH, transferring only what changed.
+    syntax: rsync [options] SOURCE DEST
+    options:
+      - { flag: "-a", meaning: "Archive mode: recursive, keeps permissions, times, owners, symlinks." }
+      - { flag: "-v / -n", meaning: "Verbose / dry run (show what would be copied)." }
+      - { flag: "--delete", meaning: "Remove files in the destination that are gone from the source." }
+      - { flag: "-A -X", meaning: "Also keep ACLs and extended attributes (SELinux labels need -X)." }
+    examples:
+      - run: rsync -av /srv/site/ /backup/site/
+        explain: "The trailing slash on the source means copy the contents; without it you get /backup/site/site."
+      - run: rsync -avn --delete /srv/site/ /backup/site/
+        explain: Dry run showing what would be copied and deleted.
+    verify: "`diff -r SOURCE DEST`, `rsync -avn` shows nothing left to do."
+    mistakes:
+      - "Missing or extra trailing slash on the source."
+      - "Running `--delete` without a dry run first."
+    related: [scp, tar]
+    exam: "Use `rsync -a`. Dry-run with `-n` before `--delete`."
+    drills:
+      - id: mirror
+        prompt: Copy the contents of /srv/site/ to /backup/site/ preserving permissions and times, using rsync archive mode.
+        answers: ['rsync -a /srv/site/ /backup/site/', 'rsync -av /srv/site/ /backup/site/', 'rsync -a /srv/site/ /backup/site', 'rsync -av /srv/site/ /backup/site']
+        explain: "`-a` is archive mode; the trailing slash on the source copies its contents."
+
+  - id: apachectl
+    name: apachectl / httpd -t
+    group: Services & boot
+    skills: [web-server]
+    objectives: [RUN-09]
+    beyond: true
+    purpose: Check the Apache configuration syntax and show how virtual hosts were parsed, before restarting the service.
+    syntax: httpd -t   |   httpd -S   |   apachectl configtest
+    options:
+      - { flag: "httpd -t", meaning: "Syntax check of all configuration files." }
+      - { flag: "httpd -S", meaning: "Show the parsed virtual hosts, their ports and the file and line that defined each." }
+      - { flag: "apachectl graceful", meaning: "Reload the configuration without dropping connections (the systemd unit offers `systemctl reload httpd`)." }
+    examples:
+      - run: httpd -t
+        explain: Prints Syntax OK, or the file and line of the first error.
+        output: Syntax OK
+      - run: httpd -S
+        explain: Lists name-based virtual hosts and the default one (the first defined for each address and port).
+    verify: "`httpd -t` before every restart; `curl -sI http://localhost/`."
+    mistakes:
+      - "Restarting before testing: a syntax error leaves the site down."
+    related: [systemctl, curl, semanage]
+    exam: "Beyond EX200. Test the configuration first, then `systemctl restart httpd`."
+    drills:
+      - id: test
+        prompt: Check the Apache configuration for syntax errors.
+        answers: ['httpd -t', 'apachectl configtest', 'apachectl -t']
+        explain: "`httpd -t` prints Syntax OK or the offending line."
+
+  - id: modprobe
+    name: lsmod / modinfo / modprobe
+    group: Services & boot
+    skills: [kernel-modules]
+    objectives: [DEPLOY-06]
+    beyond: true
+    purpose: List loaded kernel modules, show information about a module, and load or unload one with its dependencies.
+    syntax: lsmod   |   modinfo MODULE   |   modprobe [-r] MODULE [PARAMETER=VALUE]
+    options:
+      - { flag: "lsmod", meaning: "Loaded modules with size and the modules that use them." }
+      - { flag: "modinfo MODULE", meaning: "File name, description, parameters and dependencies." }
+      - { flag: "modprobe MODULE", meaning: "Load a module and its dependencies." }
+      - { flag: "modprobe -r MODULE", meaning: "Unload (fails while the module is in use)." }
+    examples:
+      - run: modinfo -p loop
+        explain: Only the parameters a module accepts.
+      - run: modprobe loop max_loop=16
+        explain: Load with a parameter; to make it permanent write it to /etc/modprobe.d/.
+    verify: "`lsmod | grep NAME`, `cat /sys/module/NAME/parameters/PARAM`."
+    mistakes:
+      - "Using insmod, which does not resolve dependencies."
+      - "Expecting modprobe to survive a reboot: list the module in /etc/modules-load.d/NAME.conf."
+    related: [systemctl]
+    exam: "Beyond EX200."
+    drills:
+      - id: load
+        prompt: Load the kernel module `loop` together with its dependencies.
+        answers: ['modprobe loop']
+        explain: "modprobe resolves dependencies; insmod does not."
+

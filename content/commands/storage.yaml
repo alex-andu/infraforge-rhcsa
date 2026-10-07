@@ -384,3 +384,72 @@ commands:
         prompt: List the NFS exports of `nas`.
         answers: ['showmount -e nas', 'showmount --exports nas']
         explain: "`-e` asks mountd for the export list."
+
+  - id: wipefs
+    name: wipefs
+    group: Disks & file systems
+    skills: [filesystems, partitions]
+    objectives: [STOR-01, STOR-02]
+    purpose: List and erase file system, RAID and partition-table signatures from a device, so that tools such as pvcreate or mkfs no longer refuse it.
+    syntax: wipefs [-a] [-f] DEVICE
+    options:
+      - { flag: "(no option)", meaning: "Only list the signatures found. Nothing is erased." }
+      - { flag: "-a", meaning: "Erase all signatures found on the device." }
+      - { flag: "-f", meaning: "Force, needed when the device is in use or for a whole disk that has partitions." }
+    examples:
+      - run: wipefs /dev/sdc
+        explain: Lists what is on the disk. A line with TYPE xfs means a file system was created directly on the disk.
+      - run: wipefs -a /dev/sdc
+        explain: Erases those signatures. The data blocks are not overwritten, but the disk is no longer recognised as having a file system.
+    output: "Offset, type, UUID and label for every signature; `-a` prints one `bytes were erased` line per signature."
+    verify: "`wipefs DEVICE` prints nothing, and `blkid DEVICE` finds no TYPE."
+    mistakes:
+      - "Running `wipefs -a` on the wrong device. Check with `lsblk -f` and `findmnt` first; the old data becomes unreachable."
+      - "Wiping a disk that is still mounted or part of an active volume group."
+    related: [pvcreate, mkfs, blkid, lsblk]
+    exam: "If `pvcreate` or `mkfs` refuses a disk because of an existing signature, list it with `wipefs`, then decide: erase it with `wipefs -a` or force the tool (`pvcreate -ff`, `mkfs -f`)."
+    drills:
+      - id: erase
+        prompt: Erase every signature from `/dev/sdd`.
+        answers: ['wipefs -a /dev/sdd', 'wipefs --all /dev/sdd']
+        example: wipefs -a /dev/sdd
+        explain: "`-a` erases all signatures. Without it `wipefs` only lists them."
+      - id: list
+        prompt: List the signatures on `/dev/sdd` without changing anything.
+        answers: ['wipefs /dev/sdd']
+        example: wipefs /dev/sdd
+        explain: Without options `wipefs` is read-only.
+
+  - id: resize2fs
+    name: resize2fs / tune2fs / xfs_admin
+    group: Disks & file systems
+    skills: [filesystems]
+    objectives: [FS-01, STOR-01]
+    purpose: "Grow an ext4 file system after its partition or volume grew (resize2fs), and change ext4 or XFS labels (tune2fs -L, xfs_admin -L)."
+    syntax: resize2fs DEVICE [SIZE]   |   tune2fs -L LABEL DEVICE   |   xfs_admin -L LABEL DEVICE
+    options:
+      - { flag: "resize2fs DEVICE", meaning: "Grow the ext4 file system to fill the device; works while mounted. XFS uses `xfs_growfs MOUNTPOINT` instead." }
+      - { flag: "tune2fs -L / e2label", meaning: "Set the ext4 label." }
+      - { flag: "xfs_admin -L LABEL", meaning: "Set the XFS label (file system must be unmounted)." }
+    examples:
+      - run: resize2fs /dev/sdb1
+        explain: After enlarging partition 1 of /dev/sdb, grow the ext4 file system into it.
+      - run: tune2fs -L archive /dev/sdb1
+        explain: Change the label; the UUID stays the same.
+    verify: "`df -h MOUNTPOINT`, `blkid DEVICE`."
+    mistakes:
+      - "Using resize2fs on an XFS file system (use xfs_growfs) or xfs_growfs on ext4."
+      - "Growing the file system before the partition: there is nothing to grow into."
+    related: [parted, xfs-growfs, blkid]
+    exam: "Layer by layer: partition or volume first, then the file system."
+    drills:
+      - id: grow
+        prompt: "Grow the ext4 file system on /dev/vdb1 to fill its (already enlarged) partition."
+        answers: ['resize2fs /dev/vdb1']
+        example: resize2fs /dev/vdb1
+        explain: With no size argument it grows to the size of the device.
+      - id: label
+        prompt: "Set the label of the ext4 file system on /dev/vdb1 to backup."
+        answers: ['tune2fs -L backup /dev/vdb1', 'e2label /dev/vdb1 backup']
+        explain: "`tune2fs -L` and `e2label` do the same."
+

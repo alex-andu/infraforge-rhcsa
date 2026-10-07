@@ -1,0 +1,41 @@
+terms:
+  - id: virtual-host
+    term: Virtual host
+    definition: A web server configuration block that answers for one name (or address and port). With name-based virtual hosts one server and one IP address serve several sites, chosen by the Host header.
+    see: [document-root]
+  - id: document-root
+    term: Document root
+    definition: The directory a web server maps to the URL path /. On RHEL the Apache default is /var/www/html; other locations need the SELinux type httpd_sys_content_t.
+    see: [virtual-host]
+  - id: httpd-sys-content-t
+    term: httpd_sys_content_t
+    definition: The SELinux file type that web server processes (httpd_t) may read. New directories outside /var/www do not have it by default.
+    see: [document-root]
+  - id: kernel-module
+    term: Kernel module
+    definition: A loadable piece of the Linux kernel, such as a driver or file system, loaded and unloaded at run time with modprobe. Modules belong to one kernel version and live in /lib/modules/VERSION.
+    see: [modprobe-d]
+  - id: modprobe-d
+    term: /etc/modprobe.d
+    definition: The directory of .conf files that set module options, aliases, blacklists and install rules, read each time a module is loaded. Distinct from /etc/modules-load.d, which lists modules to load at boot.
+    see: [kernel-module]
+  - id: cockpit
+    term: Cockpit
+    definition: A web console for Linux servers that shows and changes services, logs, storage, networking and accounts by calling the normal system tools. Listens on TCP port 9090 through cockpit.socket.
+    see: [socket-activation]
+  - id: socket-activation
+    term: Socket activation
+    definition: A systemd mechanism in which a .socket unit listens on a port and starts the matching service only when the first connection arrives.
+    see: [cockpit]
+  - id: container
+    term: Container
+    definition: An isolated group of Linux processes started from an image, with its own view of files, network and processes. Not a virtual machine; it shares the host kernel.
+    see: [image, quadlet]
+  - id: image
+    term: Container image
+    definition: A read-only template made of layers, identified by a registry name and tag, from which containers are started.
+    see: [container]
+  - id: quadlet
+    term: Quadlet
+    definition: The Podman mechanism that turns a .container file in /etc/containers/systemd into a systemd service at daemon-reload. It replaces podman generate systemd.
+    see: [container]

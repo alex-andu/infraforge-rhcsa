@@ -1,0 +1,10 @@
+terms:
+  - id: file-attribute
+    term: File attribute
+    definition: A flag stored with the file, below the permission bits, that restricts what can be done to it. The two that matter are immutable (`i`, set with `chattr +i`) and append-only (`a`). They apply to root as well; `lsattr` lists them.
+  - id: default-acl
+    term: Default ACL
+    definition: ACL entries on a directory that new files and subdirectories inherit. It is set with `setfacl -d`, and while it exists the umask is not applied to new entries in that directory.
+  - id: acl-mask
+    term: ACL mask
+    definition: The upper limit on the permissions of every named user and group entry in an ACL. On a file with an ACL, the group triplet shown by `ls -l` is the mask, so `chmod` on the group bits lowers or raises it. `getfacl` shows the result as `#effective`.

@@ -84,3 +84,32 @@ questions:
       - { id: c, text: "gpgcheck is on.", why: "Signature checks come after download." }
       - { id: d, text: "The system is not registered.", why: "Lab repositories do not need registration." }
     explanation: Fix the baseurl, then `dnf clean all; dnf repolist`.
+
+  - id: dn-07
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [SW-01]
+    skills: [dnf]
+    stem: Which baseurl correctly points a repository at the directory /srv/localrepo?
+    options:
+      - { id: a, text: "file://srv/localrepo", why: "Two slashes: the path loses its leading slash." }
+      - { id: b, text: "file:///srv/localrepo", correct: true, why: "file:// plus the absolute path /srv/localrepo." }
+      - { id: c, text: "/srv/localrepo", why: "baseurl needs a URL scheme." }
+      - { id: d, text: "dir:///srv/localrepo", why: "dnf does not know a dir scheme." }
+    explanation: The directory must also contain repodata, created with createrepo_c.
+
+  - id: dn-08
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [SW-02]
+    skills: [dnf]
+    stem: "`rpm -V openssh-server` prints `S.5....T.  c /etc/ssh/sshd_config`. What does it mean?"
+    options:
+      - { id: a, text: "The package is damaged and must be reinstalled.", why: "A changed configuration file is normal." }
+      - { id: b, text: "The configuration file differs in size, checksum and time from the packaged one - expected for an edited config file.", correct: true, why: "S, 5 and T flag the differences; c marks a configuration file." }
+      - { id: c, text: "The file is missing.", why: "A missing file shows as 'missing'." }
+      - { id: d, text: "The signature is invalid.", why: "-V does not check signatures." }
+    explanation: Worry about changed binaries, not edited configuration files.
+

@@ -79,3 +79,31 @@ questions:
       - "Reboot"
       - "journalctl --list-boots shows the previous boot"
     explanation: Configure, restart, check files, reboot, check boots.
+
+  - id: lj-07
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-07]
+    skills: [logs]
+    stem: Which command tests a logrotate configuration file without changing any log?
+    options:
+      - { id: a, text: "logrotate -f FILE", why: "-f forces a real rotation." }
+      - { id: b, text: "logrotate -d FILE", correct: true, why: "-d is debug mode: it only reports what it would do." }
+      - { id: c, text: "logrotate --check FILE", why: "There is no such option." }
+      - { id: d, text: "systemctl restart logrotate", why: "logrotate runs from a timer, it is not a daemon." }
+    explanation: Use -d after every edit, -f to prove the rule works.
+
+  - id: lj-08
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-08]
+    skills: [logs]
+    stem: Where do you set a 200 MB limit for the persistent journal?
+    options:
+      - { id: a, text: "SystemMaxUse=200M in a [Journal] section of a file in /etc/systemd/journald.conf.d/", correct: true, why: "A drop-in is the clean way; restart systemd-journald afterwards." }
+      - { id: b, text: "MaxSize=200M in /etc/rsyslog.conf", why: "rsyslog does not control the journal." }
+      - { id: c, text: "A rotate 200 line in /etc/logrotate.d/journal", why: "logrotate does not manage the binary journal." }
+      - { id: d, text: "Storage=200M in journald.conf", why: "Storage= selects volatile or persistent, not a size." }
+    explanation: "`journalctl --disk-usage` shows the current use."

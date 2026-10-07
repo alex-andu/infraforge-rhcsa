@@ -1,0 +1,145 @@
+id: PERM-05
+title: Auditors, frozen records and a budget nobody can save
+version: 1
+mode: assisted
+level: intermediate
+minutes: 45
+summary: Give an outside auditor read access to a finance directory and to the files created there later, freeze a signed report so even root cannot change it, keep an audit log append-only, and find out why an ACL entry no longer works.
+story: |
+  The finance team (`fiona` and `hana`, group `finance`) keeps its quarterly files on **servera** in
+  `/srv/finance`. An external auditor, `audrey`, needs to read the reports, but she must not join the finance group
+  and must not be able to change anything. The intern `ivan` must see nothing. A contractor, `gareth`, was given
+  write access to the budget file through an ACL, and since a "permissions cleanup" he can no longer save it. The
+  accounts, the directory and the files already exist.
+objectives: [FS-05, TOOLS-10]
+skills: [permissions]
+commands: [setfacl, getfacl, chattr, lsattr, chmod, ls, su]
+prerequisites: [PERM-03]
+learning:
+  - Grant access to one extra user without changing group membership or the mode for others
+  - Cover files that already exist and files that will be created later
+  - Read the ACL mask and the effective rights
+  - Freeze a file with the immutable attribute and keep a log append-only, in the right order
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Finance file server }
+setup:
+  - component: local-users
+    with: { users: fiona hana, group: finance }
+  - component: local-users
+    with: { users: audrey ivan gareth }
+  - component: directory
+    with: { path: /srv/finance, mode: "0755" }
+  - component: directory
+    with: { path: /srv/finance/reports, group: finance, mode: "2770" }
+  - component: file-content
+    with: { path: /srv/finance/reports/q1.txt, content: "Q1 revenue: 1.2M", owner: fiona, group: finance, mode: "0660" }
+  - component: file-content
+    with: { path: /srv/finance/reports/q2.txt, content: "Q2 revenue: 1.4M", owner: fiona, group: finance, mode: "0660" }
+  - component: file-content
+    with: { path: /srv/finance/reports/q2-signed.txt, content: "Q2 signed off by the board", owner: fiona, group: finance, mode: "0660" }
+  - component: file-content
+    with: { path: /srv/finance/audit.log, content: "audit log started", owner: fiona, group: finance, mode: "0660" }
+  - component: file-content
+    with: { path: /srv/finance/budget.txt, content: "Budget 2027 draft", owner: fiona, group: finance, mode: "0660" }
+faults:
+  - { component: acl-mask-narrowed, with: { path: /srv/finance/budget.txt, user: gareth, perms: rw, mode: "0640" } }
+tasks:
+  - id: auditor
+    title: Read-only access for the auditor
+    description: |
+      `audrey` must be able to read every file in `/srv/finance/reports` that exists now, and every file or
+      subdirectory that is created there later, whoever creates it and whatever umask that person uses. She must not
+      be able to change or create anything. She stays out of the `finance` group (and every other new group), and
+      `ivan` still sees nothing. The owner, group and mode for others of the directory stay as they are.
+    skills: [permissions]
+    hints:
+      - The classic triplets name one owner and one group. What lets you add a single extra user?
+      - Existing files and future files are two different problems. A recursive change only reaches what exists.
+      - "Directories need execute (search) to be entered; `X` gives execute only where it makes sense."
+      - "Two commands on the same directory: one with `-R -m`, one with `-d -m`. The entry is `u:audrey:rX`."
+      - "Check with `getfacl`, and test as the user: `su - audrey -c 'cat /srv/finance/reports/q1.txt'`."
+    checks:
+      - { type: command, as_user: audrey, run: "cat /srv/finance/reports/q1.txt /srv/finance/reports/q2.txt /srv/finance/reports/q2-signed.txt >/dev/null", label: "audrey can read the existing reports" }
+      - { type: command, as_user: audrey, run: "! test -w /srv/finance/reports/q1.txt && ! test -w /srv/finance/reports", label: "audrey cannot write to the reports or the directory" }
+      - { type: command, as_user: ivan, run: "! ls /srv/finance/reports >/dev/null 2>&1", label: "ivan still sees nothing" }
+      - { type: command, run: "f=/srv/finance/reports/.chk-$$; runuser -u fiona -- sh -c 'umask 007; touch \"$0\"' \"$f\"; runuser -u audrey -- cat \"$f\" >/dev/null 2>&1; rc=$?; rm -f \"$f\"; exit $rc", label: "A file fiona creates later is readable by audrey, even with a strict umask" }
+      - { type: command, run: "! id -nG audrey | tr ' ' '\\n' | grep -qx finance", label: "audrey is not in the finance group" }
+      - { type: mode, path: /srv/finance/reports, mode: "2770", label: "The directory keeps owner, group and others bits" }
+
+  - id: signed-report
+    title: The signed report is frozen
+    description: |
+      `/srv/finance/reports/q2-signed.txt` is the version the board signed. From now on nobody, root included, may
+      modify, rename or delete it until an administrator removes the restriction on purpose. Its content must not
+      change, and audrey must still be able to read it.
+    skills: [permissions]
+    hints:
+      - Permission bits do not stop root. Something stronger sits below them.
+      - "`lsattr` lists the flags, `chattr` sets them. One letter means immutable."
+      - Think about the order of your work in the two tasks. Some changes are refused on a frozen file.
+    checks:
+      - { type: command, run: "lsattr /srv/finance/reports/q2-signed.txt | cut -d' ' -f1 | grep -q i", label: "q2-signed.txt is immutable" }
+      - { type: file_contains, path: /srv/finance/reports/q2-signed.txt, pattern: "Q2 signed off by the board", fixed: true, label: "The signed report is unchanged" }
+      - { type: command, as_user: audrey, run: "cat /srv/finance/reports/q2-signed.txt >/dev/null", label: "audrey can still read it" }
+
+  - id: audit-log
+    title: A log that can only grow
+    description: |
+      `/srv/finance/audit.log` records approvals. Finance staff must still be able to add lines, but nobody may
+      overwrite, truncate, rename or delete it. The existing lines must stay, and the file must not be frozen
+      completely.
+    skills: [permissions]
+    hints:
+      - Immutable is too strong here, because appending would be refused as well.
+      - "`chattr` has a flag that allows adding to the end only."
+    checks:
+      - { type: command, run: "lsattr /srv/finance/audit.log | cut -d' ' -f1 | grep -q a", label: "audit.log is append-only" }
+      - { type: command, run: "! lsattr /srv/finance/audit.log | cut -d' ' -f1 | grep -q i", label: "audit.log is not immutable" }
+      - { type: file_contains, path: /srv/finance/audit.log, pattern: "audit log started", fixed: true, label: "The existing log lines are intact" }
+
+  - id: budget
+    title: gareth can save the budget again
+    description: |
+      `gareth` was given read and write access to `/srv/finance/budget.txt` through an ACL entry and he keeps that
+      entry, but he cannot save the file. Fix it without adding him to a group, without opening the file to others,
+      and without removing his ACL entry.
+    skills: [permissions]
+    hints:
+      - Do not guess. Read what the system says is effective for gareth.
+      - "`getfacl FILE` prints an `#effective` comment when an entry is limited. By what?"
+      - The group triplet of `ls -l` on a file with an ACL is not what it looks like.
+      - "Raise the mask: `setfacl -m m::rw FILE`. Then test again as gareth."
+    checks:
+      - { type: command, as_user: gareth, run: "test -w /srv/finance/budget.txt", label: "gareth can write to the budget" }
+      - { type: command, run: "getfacl -p /srv/finance/budget.txt | grep -qx 'user:gareth:rw-'", label: "gareth's ACL entry is kept" }
+      - { type: command, as_user: ivan, run: "! test -r /srv/finance/budget.txt", label: "ivan cannot read the budget" }
+      - { type: file_contains, path: /srv/finance/budget.txt, pattern: "Budget 2027 draft", fixed: true, label: "The budget is unchanged" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  # auditor: existing items, then the default ACL for future ones
+  setfacl -R -m u:audrey:rX /srv/finance/reports
+  setfacl -d -m u:audrey:rX /srv/finance/reports
+  getfacl /srv/finance/reports
+  su - audrey -c 'cat /srv/finance/reports/q1.txt'
+
+  # budget: the mask was lowered by a chmod 640
+  getfacl /srv/finance/budget.txt          # user:gareth:rw-  #effective:r--
+  setfacl -m m::rw /srv/finance/budget.txt
+
+  # attributes last
+  chattr +i /srv/finance/reports/q2-signed.txt
+  chattr +a /srv/finance/audit.log
+  lsattr /srv/finance/reports/q2-signed.txt /srv/finance/audit.log
+  ```
+  - A recursive `-m` changes existing files; only the default ACL (`-d`) reaches files created later. The default
+    ACL also replaces the umask for new entries in that directory, which is why even `umask 007` does not hide new
+    files from audrey.
+  - The ACL on `q2-signed.txt` has to be set **before** `chattr +i`: an immutable file refuses `setfacl`, `chmod`
+    and `chown`.
+  - `+a` lets finance append lines but blocks truncating and deleting; `+i` on the log would have blocked appending.
+  - `ls -l` on a file with an ACL shows the mask in the group position, so `chmod 640` lowered every named entry to
+    read-only. `getfacl` shows it as `#effective:r--`.
+  - Attributes and ACLs live in the file system, so they survive the reboot that this lab checks.
+tags: [permissions, acl, default-acl, mask, chattr, lsattr]

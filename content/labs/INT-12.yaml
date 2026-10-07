@@ -1,0 +1,152 @@
+id: INT-12
+title: An intranet site on a new port, step by step (httpd, SELinux, firewall)
+version: 1
+mode: guided
+level: intermediate
+minutes: 55
+summary: Serve a site from a non-default directory on port 8090 and make it reachable from another server, working through the four layers one at a time - web server configuration, SELinux file and port labels, the firewall and persistence.
+story: |
+  The intranet team publishes its pages from `/srv/intranet` on **servera**. The web server must listen on port **8090** because
+  port 80 is used by another application. **serverb** is a workstation that must be able to open the site. Right now `httpd` is
+  stopped, nothing is configured for the new directory or port, and the content file is in place.
+objectives: [NET-03, NET-04, SEC-01, SEC-05, SEC-06, SEC-07, DEPLOY-02]
+skills: [selinux, firewalld, systemd]
+commands: [systemctl, semanage, restorecon, firewall-cmd, ss, curl, ls]
+prerequisites: [SEL-01, FW-02]
+learning:
+  - Treat a new service as four separate changes - configuration, SELinux, firewall, service state
+  - Label a new document root and a new port with persistent SELinux rules
+  - Open a port permanently and prove reachability from another host
+  - Read the evidence when one layer is still missing
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Web server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Workstation }
+setup:
+  - { node: servera, component: stopped-service, with: { unit: httpd.service } }
+  - node: servera
+    component: file-content
+    with: { path: /srv/intranet/index.html, content: "Intranet home page", mode: "0644" }
+tasks:
+  - id: config
+    title: Configure httpd for the new directory and port
+    description: |
+      `httpd` must listen on port **8090** and serve `/srv/intranet` for requests to that port. Write the configuration in its own file
+      below `/etc/httpd/conf.d/`, check its syntax, and do not start the service yet.
+    skills: [systemd]
+    steps:
+      - title: Write the configuration
+        explain: |
+          `Listen` adds the port, the `VirtualHost` binds the document root, and `Require all granted` is needed in the `Directory`
+          block, because httpd denies access to directories outside its default tree.
+        command: |
+          cat > /etc/httpd/conf.d/intranet.conf <<'EOF'
+          Listen 8090
+          <VirtualHost *:8090>
+              DocumentRoot /srv/intranet
+              <Directory /srv/intranet>
+                  Require all granted
+              </Directory>
+          </VirtualHost>
+          EOF
+        expected: (no output)
+      - title: Check the syntax
+        command: httpd -t
+        expected: Syntax OK
+    checks:
+      - { type: command, run: "httpd -t 2>&1 | grep -q 'Syntax OK'", label: "The httpd configuration is syntactically valid" }
+      - { type: command, run: "grep -rhEq '^[[:space:]]*Listen[[:space:]]+8090' /etc/httpd/conf.d/", label: "httpd is configured to listen on 8090" }
+      - { type: command, run: "grep -rhq 'DocumentRoot[[:space:]]*\"\\?/srv/intranet' /etc/httpd/conf.d/", label: "The document root is /srv/intranet" }
+
+  - id: selinux
+    title: Label the directory and the port
+    description: |
+      SELinux must allow `httpd` to read `/srv/intranet` and to bind port 8090. Both labels must survive a relabel of the file system, and
+      SELinux stays enforcing.
+    skills: [selinux]
+    steps:
+      - title: See what the files look like now
+        command: ls -Zd /srv/intranet; ls -Z /srv/intranet/index.html
+        expected: |
+          unconfined_u:object_r:var_t:s0 /srv/intranet
+          unconfined_u:object_r:var_t:s0 /srv/intranet/index.html
+        why: '`var_t` is not a web-content type. httpd would get "Permission denied" even though the Unix permissions are open.'
+      - title: Add a persistent file-context rule and apply it
+        explain: '`semanage fcontext` stores the rule in the policy; `restorecon` applies it to the files that exist. `chcon` would be lost at the next relabel.'
+        command: |
+          semanage fcontext -a -t httpd_sys_content_t '/srv/intranet(/.*)?'
+          restorecon -Rv /srv/intranet
+        expected: Relabeled /srv/intranet/index.html from ... to ...httpd_sys_content_t...
+      - title: Allow the port
+        explain: 'By default `httpd` may bind only the ports labelled `http_port_t`. Port 8090 is not among them.'
+        command: |
+          semanage port -l | grep -w http_port_t
+          semanage port -a -t http_port_t -p tcp 8090
+        expected: http_port_t   tcp   80, 81, 443, 488, 8008, 8009, 8443, 9000
+    checks:
+      - { type: selinux_default_type, path: /srv/intranet/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, path: /srv/intranet/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_port, port: 8090, protocol: tcp, setype: http_port_t }
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+
+  - id: firewall
+    title: Open the port in the firewall
+    description: Port **8090/tcp** must be open in the default zone, now and after a reboot.
+    skills: [firewalld]
+    steps:
+      - title: Add the port permanently and reload
+        explain: '`--permanent` writes the configuration; `--reload` applies it to the running firewall. Without `--permanent` the rule disappears at the next reload or reboot.'
+        command: |
+          firewall-cmd --permanent --add-port=8090/tcp
+          firewall-cmd --reload
+        expected: |
+          success
+          success
+      - title: Verify
+        command: firewall-cmd --list-ports
+        expected: 8090/tcp
+    checks:
+      - { type: firewall_port, port: 8090, protocol: tcp }
+
+  - id: service
+    title: Start httpd now and at boot, and open the site from serverb
+    description: '`httpd` runs now and starts at boot. The site is reachable from **serverb** on port 8090 and shows the intranet page.'
+    skills: [systemd]
+    steps:
+      - title: Enable and start
+        command: systemctl enable --now httpd
+        expected: Created symlink '/etc/systemd/system/multi-user.target.wants/httpd.service' → '/usr/lib/systemd/system/httpd.service'.
+      - title: Check the listener
+        command: ss -tlnp | grep 8090
+        expected: LISTEN 0 511 *:8090 *:* users:(("httpd",pid=...,fd=...))
+      - title: Test from the local machine and from the other server
+        explain: 'If the local test works but the remote one does not, the firewall is the next layer to check. If httpd does not start at all, read `journalctl -u httpd` for a "Permission denied" bind error (a missing port label).'
+        command: curl -s http://localhost:8090/
+        expected: Intranet home page
+    checks:
+      - { type: service, unit: httpd.service, active: true, enabled: true }
+      - { type: http, url: "http://servera:8090/", from: serverb, status: 200, body_regex: Intranet home page }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  cat > /etc/httpd/conf.d/intranet.conf <<'EOF'
+  Listen 8090
+  <VirtualHost *:8090>
+      DocumentRoot /srv/intranet
+      <Directory /srv/intranet>
+          Require all granted
+      </Directory>
+  </VirtualHost>
+  EOF
+  httpd -t
+  semanage fcontext -a -t httpd_sys_content_t '/srv/intranet(/.*)?'
+  restorecon -Rv /srv/intranet
+  semanage port -a -t http_port_t -p tcp 8090
+  firewall-cmd --permanent --add-port=8090/tcp && firewall-cmd --reload
+  systemctl enable --now httpd
+  curl -s http://localhost:8090/
+  ```
+  When a new service does not work, check the layers in order: does it start (journal, `ss`), does it answer locally (SELinux labels,
+  Unix permissions), is it reachable from outside (firewall). Needs verification on a real RHEL 10 VM: that the template's
+  `semanage` tool is installed, and the printed `http_port_t` port list.
+tags: [integration, httpd, selinux, firewalld, semanage]

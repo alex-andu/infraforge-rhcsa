@@ -1,0 +1,120 @@
+id: INT-11
+title: "Support desk: offboarding and access rules (exam style)"
+version: 1
+mode: independent
+level: advanced
+minutes: 50
+summary: Exam-style users, groups, permissions and sudo work - retire a departed user without deleting anything, reassign their files, tidy group membership, and set access for a project folder.
+story: |
+  A support engineer, `vic`, has left. His account has files in `/srv/projects/alpha` and in his home directory, and the company wants
+  nothing deleted. His work goes to `tessa`. The outside reviewer `uri` must be able to read the project but not change it.
+objectives: [USERS-01, USERS-03, USERS-04, TOOLS-10, FS-05]
+skills: [users, groups, sudo, permissions]
+commands: [passwd, usermod, chage, chown, chmod, setfacl, gpasswd, visudo]
+prerequisites: [INT-10]
+learning:
+  - Lock and expire an account without removing it
+  - Reassign file ownership recursively
+  - Remove a user from one group while keeping others
+  - Combine group access, an ACL and a restricted sudo rule
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Support server }
+setup:
+  - component: local-users
+    with: { users: tessa vic, group: support }
+  - component: local-users
+    with: { users: tessa, group: finance }
+  - component: local-users
+    with: { users: tessa, group: wheel }
+  - component: local-users
+    with: { users: uri }
+  - component: directory
+    with: { path: /srv/projects, mode: "0755" }
+  - component: directory
+    with: { path: /srv/projects/alpha, owner: vic, group: vic, mode: "0750" }
+  - component: file-content
+    with: { path: /srv/projects/alpha/plan.txt, content: "Alpha plan v2", owner: vic, group: vic, mode: "0640" }
+  - component: file-content
+    with: { path: /srv/projects/alpha/notes.txt, content: "Alpha notes", owner: vic, group: vic, mode: "0600" }
+tasks:
+  - id: retire
+    title: vic's account is retired
+    description: |
+      `vic` must not be able to log in in any way: his password is locked, his login shell is `/sbin/nologin`, and the account expires
+      immediately. The account, its home directory and its files stay on the system.
+    skills: [users]
+    checks:
+      - { type: user_exists, user: vic, shell: /sbin/nologin }
+      - { type: command, run: "[ \"$(passwd -S vic | awk '{print $2}')\" = L ]", label: "vic's password is locked" }
+      - { type: command, run: "chage -l vic | grep -i 'account expires' | grep -vqi never", label: "vic's account has an expiry date" }
+      - { type: path_exists, path: /home/vic, kind: dir, label: "vic's home directory was kept" }
+
+  - id: handover
+    title: The project belongs to the support group
+    description: |
+      Everything below `/srv/projects/alpha`, the directory included, belongs to `tessa` and the group `support`. Members of `support` can
+      create and edit files there, and new files belong to the group. Others have no access. The content must not change.
+    skills: [permissions]
+    checks:
+      - { type: command, run: "[ \"$(find /srv/projects/alpha -user vic | wc -l)\" -eq 0 ]", label: "Nothing under alpha belongs to vic any more" }
+      - { type: owner, path: /srv/projects/alpha, user: tessa, group: support }
+      - { type: owner, path: /srv/projects/alpha/plan.txt, user: tessa, group: support }
+      - { type: owner, path: /srv/projects/alpha/notes.txt, user: tessa, group: support }
+      - { type: mode, path: /srv/projects/alpha, mode: "2770" }
+      - { type: command, run: "[ \"$(stat -c %a /srv/projects/alpha/plan.txt)\" -ge 660 ] && [ \"$(stat -c %a /srv/projects/alpha/notes.txt)\" -ge 660 ]", label: "Group members can edit the existing files" }
+      - { type: file_contains, path: /srv/projects/alpha/plan.txt, pattern: "Alpha plan v2", fixed: true, label: "The plan is unchanged" }
+
+  - id: reviewer
+    title: uri reads the project
+    description: |
+      `uri` must be able to read every file in the project, including files added later, and not change anything. `uri` must not join
+      `support`, and the group and mode of `/srv/projects/alpha` stay as required by the previous task.
+    skills: [permissions]
+    checks:
+      - { type: command, as_user: uri, run: "cat /srv/projects/alpha/plan.txt /srv/projects/alpha/notes.txt >/dev/null", label: "uri can read the existing files" }
+      - { type: command, as_user: uri, run: "! test -w /srv/projects/alpha/plan.txt && ! test -w /srv/projects/alpha", label: "uri cannot write" }
+      - { type: command, run: "f=/srv/projects/alpha/.chk-uri-$$; runuser -u tessa -- sh -c 'umask 007; touch \"$0\"' \"$f\"; runuser -u uri -- cat \"$f\" >/dev/null 2>&1; rc=$?; rm -f \"$f\"; exit $rc", label: "A file added later under a strict umask is readable by uri" }
+      - { type: command, run: "! id -nG uri | tr ' ' '\\n' | grep -qx support", label: "uri is not in support" }
+
+  - id: groups
+    title: tessa leaves finance, keeps the rest
+    description: |
+      `tessa` must no longer be a member of the group `finance`. Her membership of `support` and `wheel` and her primary group stay.
+    skills: [groups]
+    checks:
+      - { type: group_member, user: tessa, group: finance, member: false }
+      - { type: group_member, user: tessa, group: support }
+      - { type: group_member, user: tessa, group: wheel }
+
+  - id: logs
+    title: Support may read the journal
+    description: |
+      Members of `support` may run `journalctl` as root without a password (any arguments), but no other command as root. Do not edit
+      `/etc/sudoers`; the configuration must stay valid.
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: tessa, command: "/usr/bin/journalctl -u sshd", allowed: true, nopasswd: true }
+      - { type: sudo_privilege, user: tessa, command: "/usr/bin/cat /etc/shadow", allowed: false }
+      - { type: command, run: "visudo -c >/dev/null", label: "The sudoers configuration is valid" }
+      - { type: command, run: "! grep -q support /etc/sudoers", label: "/etc/sudoers itself was not edited" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  usermod -L -s /sbin/nologin vic            # or: passwd -l vic
+  chage -E 0 vic
+  chown -R tessa:support /srv/projects/alpha
+  chmod 2770 /srv/projects/alpha
+  chmod -R g+rwX /srv/projects/alpha
+  chmod -R o-rwx /srv/projects/alpha
+  setfacl -R -m u:uri:rX /srv/projects/alpha
+  setfacl -d -m u:uri:rX /srv/projects/alpha
+  gpasswd -d tessa finance
+  echo '%support ALL=(root) NOPASSWD: /usr/bin/journalctl' > /etc/sudoers.d/support
+  chmod 440 /etc/sudoers.d/support && visudo -c
+  ```
+  - `chage -E 0` sets the expiry date to the epoch, which means the account is expired now. `usermod -L` locks the password;
+    the shell stops interactive use.
+  - `chown -R tessa:support` changes owner and group at once. The `X` in `g+rwX` avoids making every file executable.
+  - Needs verification on a real RHEL 10 VM: the exact `chage -l` wording (`Account expires`) and `passwd -S` output.
+tags: [integration, exam-style, users, offboarding, acl, sudo]

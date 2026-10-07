@@ -4,7 +4,7 @@ State on 2026-10-07 (main `82131be`). The counts come from the content loader (`
 0 warnings). "Verified" means the item ran on a real RHEL 10 VM. Everything else has passed only the schema and
 cross-reference checks, `bash -n` rendering and the Proxmox test double.
 
-## RHCSA theory modules (15 chapters, 35 lessons)
+## RHCSA theory modules (15 chapters, 39 lessons)
 
 All 15 chapters meet the COMPLETE rule. Each lesson has the full section structure (Introduction → Cheat Sheet).
 The words/questions column gives each lesson's word count and its number of quiz questions.
@@ -14,18 +14,18 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 1 | RHEL 10 fundamentals | rhel-overview 2051/6, shell-basics 2635/7, documentation 1725/6 | TOOL-01, DOC-01, FUND-01, FUND-02 |
 | 2 | Essential tools | files-and-links 2175/7, redirection-grep 2190/7, text-processing 1882/7, archives 1853/6 | TOOL-01…05 |
 | 3 | Users, groups, privileged access | users-groups 2531/8, passwords-sudo 2544/8 | USR-01 ✅ verified, USR-02, USR-03 |
-| 4 | Permissions | permissions 2431/9 | PERM-01…04 |
-| 5 | Running systems | processes 2100/7, systemd-services 2301/8, tuning 1707/5, scheduling 1925/7, time-sync 1776/5 | PROC-01, SYS-01…03, TUNE-01, SCHED-01, TIME-01 |
+| 4 | Permissions | permissions ~3837/15 | PERM-01…05 |
+| 5 | Running systems | processes 2100/7, systemd-services 2301/8, tuning 1707/5, scheduling 1925/7, time-sync 1776/5 | PROC-01, SYS-01…04, TUNE-01, SCHED-01, TIME-01 |
 | 6 | Software management | dnf-repositories 1796/6, flatpak 1763/5 | SW-01…05 (SW-03 ✅ verified) |
 | 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01 |
 | 8 | firewalld | firewalld 1759/7 | FW-01…03 |
-| 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4 | SEL-01…03, SEL-TRB-01 |
+| 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4, apache-vhosts (Beyond) | SEL-01…03, SEL-TRB-01 |
 | 10 | Partitions, file systems, swap | partitions-filesystems 2241/7, persistent-mounts-swap 1994/7 | STG-01, STG-05, STG-06, TRB-01 |
 | 11 | LVM | lvm 2048/8, lvm-snapshots (Beyond) 1683/4 | LVM-01…04 |
 | 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01 |
 | 13 | Shell scripting | scripting-basics 2271/7, scripting-automation 1928/6 | SCRIPT-01…04 |
-| 14 | Logs, boot, troubleshooting | troubleshooting-method 1807/5, logs-journal 1923/6, boot-troubleshooting 2869/8, bootloader 1697/5 | TRB-01…04 (TRB-04 ✅ verified), LOG-01, BOOT-02 |
-| 15 | Exam preparation | exam-strategy 1828/5 | EXAM-01, EXAM-02, INT-01…05 |
+| 14 | Logs, boot, troubleshooting | troubleshooting-method 1807/5, logs-journal 1923/6, boot-troubleshooting 2869/8, bootloader 1697/5 | TRB-01…04 (TRB-04 ✅ verified), LOG-01, BOOT-02…04 |
+| 15 | Exam preparation | exam-strategy 1828/5 | EXAM-01, EXAM-02, INT-01…14 |
 
 Known content defects:
 - The umask arithmetic is wrong in 4 places ([CURRENT_STATE](CURRENT_STATE.md#known-bugs-and-issues)).
@@ -48,28 +48,27 @@ chapter pair, each gap with a priority and the target file. They found:
 
 | Kind | Count | Notes |
 |---|---|---|
-| Guided | 16 | step-by-step |
-| Assisted | 16 | hints, no steps |
-| Independent | 19 | no steps |
-| Troubleshooting | 15 | fault injectors plus a diagnosis block |
-| Exam tasks | 72 | 6 for each of the 12 categories in `ExamTaskCategory` (`shared/schema.ts`); each one can also run alone as a lab |
+| Guided | 19 | step-by-step |
+| Assisted | 20 | hints, no steps |
+| Independent | 22 | no steps |
+| Troubleshooting | 17 | fault injectors plus a diagnosis block |
+| Exam tasks | 78 | 6 for each of the 13 categories in `ExamTaskCategory` (`shared/schema.ts`); each one can also run alone as a lab |
 | Mock exams | 5 | MOCK-01 beginner, MOCK-02 intermediate, MOCK-03 realistic, MOCK-04 difficult, MOCK-05 random |
 
-The labs are built from 66 scenario components (setup and fault scripts) and graded with 67 check types
+The labs are built from 72 scenario components (setup and fault scripts) and graded with 67 check types
 ([CHECKS](CHECKS.md), [FAULTS](FAULTS.md)).
 
 - **Verified on a real VM:** USR-01, TRB-04 (console, root password recovery) and SW-03 (local repo).
 - **Next to verify:** one guided and one troubleshooting lab per chapter.
 - **Never run anywhere real:** every mock exam.
 - **Not in the catalog yet:**
-  - exam tasks for boot, recovery and targets (adding a `boot` category means extending the `ExamTaskCategory` enum)
   - a one-time `at` job task
   - a lab for a repository built from the installation ISO
 - **Unused lab mode:** `command` exists in the schema, but no content uses it.
 
 ## Quizzes
 
-- 231 questions over 35 quiz files, one per lesson.
+- 276 questions over 39 quiz files, one per lesson.
 - Types: single, multi, command (regex answers with a literal `example`) and order. Kinds: concept, command,
   output, scenario, order.
 - Thinnest quizzes, with 4-5 questions each: tuning, time-sync, flatpak, troubleshooting-method, bootloader,
@@ -78,17 +77,16 @@ The labs are built from 66 scenario components (setup and fault scripts) and gra
 
 ## Glossary
 
-- 131 terms in `content/glossary/terms.yaml`. The loader reads every `*.yaml` file in that folder.
+- 150 terms: `content/glossary/terms.yaml` plus `permissions-extra.yaml`, `network-extra.yaml` and `software-extra.yaml` (software, logrotate, atd) and `beyond-extra.yaml` (web, kernel modules, Cockpit, containers). The loader reads every `*.yaml` file in that folder.
 - Lessons link to terms with `[[term]]`, which shows a hover definition. Unresolved links fail `content:check`.
 - **Missing terms:**
-  - netmask and broadcast address
   - software terms: package, repository, dependency, gpg key, package group, nvra
   - time terms: chronyd, ntp, time zone, rtc
   - mount option and file attribute
 
 ## Commands
 
-- 126 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
+- 141 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
   verification, mistakes, related commands, an exam note and drills.
 - **Missing entries** (from the gap reports):
   - shutdown, fdisk, gdisk

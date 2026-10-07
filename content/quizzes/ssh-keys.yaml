@@ -113,3 +113,42 @@ questions:
       - { id: c, text: "chmod on /etc/ssh/sshd_config", why: "Not a bind problem." }
       - { id: d, text: "setenforce 0", why: "That disables protection instead of labeling the port." }
     explanation: A new sshd port needs the config line, an SELinux port label and a firewall rule.
+
+  - id: sk-09
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-09, SEC-03]
+    skills: [ssh-keys]
+    stem: You add `PermitRootLogin no` at the bottom of /etc/ssh/sshd_config, run `sshd -t` (silent) and reload sshd, but `sshd -T | grep permitrootlogin` still shows `prohibit-password`. What is the most likely cause?
+    options:
+      - { id: a, text: "A drop-in in /etc/ssh/sshd_config.d/ sets the keyword earlier and sshd keeps the first value it reads.", correct: true, why: "The Include line is near the top, so drop-ins are read first and win for most keywords." }
+      - { id: b, text: "`sshd -t` does not accept the line.", why: "`sshd -t` is silent when the syntax is valid." }
+      - { id: c, text: "A reload cannot change PermitRootLogin; only a reboot can.", why: "A reload applies new settings to new connections." }
+      - { id: d, text: "SELinux blocks the keyword.", why: "SELinux does not interpret sshd keywords." }
+    explanation: Find the earlier definition with `grep -ri permitrootlogin /etc/ssh/` and change it there, or add your own file that sorts before it, such as 00-local.conf.
+
+  - id: sk-10
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [SEC-07, RUN-09]
+    skills: [ssh-keys, selinux]
+    stem: After adding `Port 2222` to a drop-in, `systemctl restart sshd` fails and the journal shows that sshd could not bind the port. Port 22 was also removed from the configuration. Which two changes are needed besides fixing the firewall?
+    options:
+      - { id: a, text: "Label 2222 as ssh_port_t with semanage, and keep or restore the Port 22 line when other tools still use it.", correct: true, why: "sshd may only bind ports that SELinux labels as ssh_port_t. Leaving only 2222 would cut off anyone using 22." }
+      - { id: b, text: "Run `setenforce 0` permanently.", why: "That disables a protection instead of labelling the port." }
+      - { id: c, text: "Use `chcon` on /etc/ssh/sshd_config.", why: "File labels do not decide which ports a service may bind." }
+      - { id: d, text: "Reinstall openssh-server.", why: "The package is fine; the policy lacks the port label." }
+    explanation: "`semanage port -a -t ssh_port_t -p tcp 2222`, then restart sshd. Add `Port 22` as well if the old port must still work."
+
+  - id: sk-11
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-09]
+    skills: [ssh-keys]
+    stem: Print the effective, merged sshd configuration (as root).
+    answers: ['sshd -T', 'sshd -T .*']
+    example: sshd -T
+    explanation: "`sshd -T` prints the configuration sshd would use, after drop-ins and defaults. `sshd -t` only checks the syntax."

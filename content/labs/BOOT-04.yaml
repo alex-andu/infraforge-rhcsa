@@ -1,0 +1,120 @@
+id: BOOT-04
+title: Pre-flight check before the maintenance reboot
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 35
+summary: A reboot is scheduled for tonight, but the server is configured in three ways that would stop it from coming back normally. Find them from the running system, fix them, and keep the reboot scheduled.
+story: |
+  **servera** will reboot during tonight's maintenance window, and the reboot is already scheduled with `shutdown`. A
+  colleague who "tested a few things" last week has left the server in a state nobody is sure about. You must make sure
+  it will come back as a normal server. **Do not reboot it yourself and do not cancel the scheduled reboot.** The backup
+  disk in `/mnt/backup` is optional and is attached only some nights.
+objectives: [RUN-01, RUN-02, DEPLOY-03, DEPLOY-06, STOR-05]
+skills: [boot, fstab, systemd]
+commands: [systemctl, grubby, findmnt, shutdown]
+prerequisites: [BOOT-02]
+learning:
+  - Inspect the default target, the boot entries and /etc/fstab for settings that only bite at the next boot
+  - Remove a leftover kernel argument from every entry
+  - Mark an optional mount so that its absence cannot stop the boot
+  - Distinguish what a pending reboot changes from what you may touch
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server with a pending reboot }
+setup:
+  - { component: default-target, with: { target: emergency.target } }
+faults:
+  - { component: exam-boot-arg-added, with: { arg: "systemd.unit=rescue.target" } }
+  - { component: fstab-line, with: { mountpoint: /mnt/backup, line: "UUID=0c9d4e1a-1111-4b2b-9c3d-5e6f7a8b9c0d /mnt/backup xfs defaults 0 0" } }
+  - { component: exam-scheduled-reboot, with: { minutes: 600 } }
+tasks:
+  - id: target
+    title: The default target is a normal one
+    description: The server must boot into the multi-user target by default. Do not switch the running system.
+    skills: [boot, systemd]
+    hints:
+      - The next boot uses the *default* target, not the one that is active now.
+      - "`systemctl get-default` against `systemctl list-units --type=target --state=active`."
+      - "`systemctl set-default multi-user.target`."
+    checks:
+      - { type: default_target, target: multi-user.target }
+
+  - id: kernel-line
+    title: No boot entry forces a target
+    description: |
+      No installed boot entry may carry a `systemd.unit=` argument. All other arguments of every entry must stay.
+    skills: [boot]
+    hints:
+      - "A `systemd.unit=` argument on the kernel line overrides the default target for every boot with that entry."
+      - "`grubby --info=ALL | grep '^args='` shows the argument of every entry."
+      - "`grubby --update-kernel=ALL --remove-args=\"systemd.unit=rescue.target\"`; the argument is removed by its full text."
+    checks:
+      - { type: command, run: "! grubby --info=ALL | grep '^args=' | grep -q 'systemd.unit='", label: "No boot entry has systemd.unit=" }
+      - { type: command, run: "grubby --info=DEFAULT | grep -q '^args=.*\\bro\\b'", label: "Existing arguments (such as ro) were kept" }
+
+  - id: backup-mount
+    title: The optional backup disk cannot stop the boot
+    description: |
+      The line for `/mnt/backup` in `/etc/fstab` must stay (the disk comes back some nights) but its absence must
+      never stop or delay the boot into an emergency shell. Do not delete or comment the line, and do not edit its UUID.
+    skills: [fstab]
+    hints:
+      - Look at what the boot does with a mount whose device is missing, and whether the mount is allowed to fail.
+      - "`findmnt --verify --verbose` and `man fstab` (options) tell you what a *non-essential* mount needs."
+      - "Add `nofail` to the options of that one line. `x-systemd.device-timeout=` can shorten the wait."
+    checks:
+      - { type: command, run: "awk '$1 !~ /^#/ && $2==\"/mnt/backup\" {print $4}' /etc/fstab | grep -qw nofail", label: "The /mnt/backup entry has nofail" }
+      - { type: command, run: "awk '$1 !~ /^#/ && $2==\"/mnt/backup\" {print $1}' /etc/fstab | grep -q '^UUID=0c9d4e1a-1111-4b2b-9c3d-5e6f7a8b9c0d$'", label: "The entry and its UUID were kept" }
+
+  - id: still-scheduled
+    title: The maintenance reboot is still scheduled
+    description: The scheduled reboot must still be pending when you finish. Do not run `shutdown -c`.
+    skills: [boot]
+    checks:
+      - { type: command, run: "test -e /run/systemd/shutdown/scheduled", persistent: false, label: "A shutdown is still scheduled" }
+diagnosis:
+  symptom: "Nobody is sure the server will come back normally from tonight's reboot."
+  causes:
+    - The default target is not the normal one
+    - A kernel argument on a boot entry forces another target
+    - An fstab entry for a missing device is mandatory
+    - The scheduled job itself is wrong
+  inspect:
+    - { run: "systemctl get-default", look_for: "emergency.target instead of multi-user.target" }
+    - { run: "grubby --info=ALL | grep '^args='", look_for: "systemd.unit=rescue.target" }
+    - { run: "findmnt --verify --verbose; grep backup /etc/fstab", look_for: "an unreachable UUID on a line without nofail" }
+    - { run: "cat /run/systemd/shutdown/scheduled", look_for: "the planned time and mode" }
+  evidence: |
+    The default target link points to the emergency target. Every boot entry carries `systemd.unit=rescue.target`.
+    The backup line has a UUID that no attached disk has, and no `nofail`: a failed mount from fstab is fatal to
+    `local-fs.target`.
+  root_cause: |
+    Leftovers of debugging sessions: a default target changed with `set-default`, a kernel argument added with
+    `grubby`, and an optional mount configured like a mandatory one. Each alone would have prevented a normal boot.
+  fix: |
+    ```bash
+    systemctl set-default multi-user.target
+    grubby --update-kernel=ALL --remove-args="systemd.unit=rescue.target"
+    sed -i '\|/mnt/backup|s/defaults/defaults,nofail/' /etc/fstab
+    findmnt --verify --verbose
+    ```
+  verify: "`systemctl get-default`, `grubby --info=ALL | grep '^args='`, the fstab line, `cat /run/systemd/shutdown/scheduled`, and **Check with reboot**."
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  systemctl get-default
+  systemctl set-default multi-user.target
+  grubby --info=ALL | grep '^args='
+  grubby --update-kernel=ALL --remove-args="systemd.unit=rescue.target"
+  grep backup /etc/fstab
+  sed -i '\|/mnt/backup|s/defaults/defaults,nofail/' /etc/fstab
+  systemctl daemon-reload
+  cat /run/systemd/shutdown/scheduled
+  ```
+  - The default target, the kernel line and fstab are all read at the **next boot**; nothing here changes the running
+    system, which is why the problem stays invisible until the reboot.
+  - `nofail` keeps a missing optional device from failing `local-fs.target`.
+  - Needs verification on a real RHEL 10 VM: that `grubby --remove-args` accepts the full `name=value` text, and
+    the `/run/systemd/shutdown/scheduled` path.
+tags: [boot, grubby, fstab, targets, preflight]

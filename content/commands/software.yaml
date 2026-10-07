@@ -14,6 +14,7 @@ commands:
       - { flag: "config-manager --add-repo URL", meaning: "Write a .repo file for a repository URL (dnf-plugins-core)." }
       - { flag: "-y", meaning: "Answer yes." }
       - { flag: "history / history undo N", meaning: "Transactions and rollback." }
+      - { flag: "group list / group info NAME / group install NAME", meaning: "Package groups (quote names with spaces)." }
     examples:
       - run: |
           cat > /etc/yum.repos.d/lab.repo <<'REPO'
@@ -71,6 +72,7 @@ commands:
       - { flag: "-qi / -ql / -qc / -qd", meaning: "Info / files / config files / documentation of a package." }
       - { flag: "-qf FILE", meaning: "Which installed package owns FILE." }
       - { flag: "-qp FILE.rpm", meaning: "Query a package file that is not installed." }
+      - { flag: "-V NAME", meaning: "Verify installed files against the database; prints only differences." }
     examples:
       - run: rpm -qc openssh-server
         explain: The configuration files of a package - a quick way to find where to edit.
@@ -87,3 +89,60 @@ commands:
         answers: ['rpm -qf /etc/chrony\.conf', 'dnf provides /etc/chrony\.conf']
         example: rpm -qf /etc/chrony.conf
         explain: "`-qf` = query file."
+
+  - id: createrepo-c
+    name: createrepo_c
+    group: Software
+    skills: [dnf]
+    objectives: [SW-01, SW-02]
+    purpose: Create the repodata index that turns a directory of RPM files into a repository dnf can read.
+    syntax: createrepo_c DIRECTORY
+    options:
+      - { flag: "--update", meaning: "Refresh existing metadata faster after adding or removing RPMs." }
+    examples:
+      - run: createrepo_c /srv/localrepo
+        explain: Writes /srv/localrepo/repodata; then point a repo section at baseurl=file:///srv/localrepo.
+    verify: "`ls /srv/localrepo/repodata`, `dnf repolist`."
+    mistakes:
+      - "Adding RPMs later and forgetting to run it again: dnf keeps seeing the old list. Re-run it and `dnf clean metadata`."
+      - "Writing `file://srv/localrepo` (two slashes): the path must start with a slash after `file://`."
+    related: [dnf, rpm]
+    exam: "Needed when a task says to use a directory or a mounted DVD as a repository; a DVD already has its metadata."
+    drills:
+      - id: build
+        prompt: Create repository metadata for the directory /srv/localrepo.
+        answers: ['createrepo_c /srv/localrepo', 'createrepo_c /srv/localrepo/', 'createrepo /srv/localrepo']
+        example: createrepo_c /srv/localrepo
+        explain: Run it on the directory that holds the RPM files.
+
+  - id: podman
+    name: podman
+    group: Software
+    skills: [containers]
+    objectives: [DEPLOY-02]
+    beyond: true
+    purpose: Pull images and run, inspect and remove containers without a daemon. Rootless by default; commands match Docker's.
+    syntax: podman run|ps|logs|exec|stop|rm|pull|images [options]
+    options:
+      - { flag: "run -d --name NAME -p HOST:CONTAINER IMAGE", meaning: "Start a detached container and publish a port." }
+      - { flag: "-v /host/dir:/ctr/dir:Z", meaning: "Bind-mount a directory; `:Z` relabels it for this container (SELinux)." }
+      - { flag: "ps -a / logs NAME / exec -it NAME sh", meaning: "List, read output, open a shell." }
+      - { flag: "stop NAME / rm NAME", meaning: "Stop and remove." }
+    examples:
+      - run: podman run -d --name web -p 8081:8080 -v /srv/web:/var/www/html:Z registry.access.redhat.com/ubi10/httpd-24
+        explain: Publishes host port 8081 and serves /srv/web. Image availability depends on the registry the lab can reach.
+      - run: podman ps
+        explain: Running containers.
+    verify: "`podman ps`, `curl http://localhost:8081/`, `podman logs NAME`."
+    mistakes:
+      - "Forgetting `:Z` on a bind mount: SELinux denies the container access to the directory."
+      - "Expecting a rootless container to bind a port below 1024 without changing net.ipv4.ip_unprivileged_port_start."
+    related: [firewall-cmd, semanage]
+    exam: "Containers are not on the RHEL 10 EX200 objective list."
+    drills:
+      - id: run
+        prompt: Run a detached container named web from the image registry.access.redhat.com/ubi10/httpd-24, publishing host port 8081 to container port 808080.
+        answers: ['podman run -d --name web -p 8081:8080 registry\.access\.redhat\.com/ubi10/httpd-24', 'podman run --name web -d -p 8081:8080 registry\.access\.redhat\.com/ubi10/httpd-24', 'podman run -d -p 8081:8080 --name web registry\.access\.redhat\.com/ubi10/httpd-24']
+        example: podman run -d --name web -p 8081:8080 registry.access.redhat.com/ubi10/httpd-24
+        explain: "`-d` detaches, `-p host:container` publishes the port."
+

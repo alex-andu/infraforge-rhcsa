@@ -1,0 +1,191 @@
+id: INT-09
+title: Onboard a studio team (accounts, shared folder, ACL, sudo), step by step
+version: 1
+mode: guided
+level: intermediate
+minutes: 55
+summary: A guided onboarding of two users - accounts with a fixed UID and password policy, a shared directory whose group sticks, read-only access for an outside contractor through an ACL, and a narrowly scoped sudo rule.
+story: |
+  A design studio is moving its render service to **servera**. Two designers, `mara` and `nico`, need accounts and a shared
+  folder. The contractor `owen` (an account already exists) must be able to review the finished files without being able to
+  change them or join the team. The designers may restart the render service themselves, and nothing else with root
+  rights.
+objectives: [USERS-01, USERS-02, USERS-03, USERS-04, TOOLS-10, FS-05, SEC-02]
+skills: [users, groups, passwords, sudo, permissions]
+commands: [groupadd, useradd, usermod, chage, passwd, chmod, setfacl, getfacl, visudo, su, id]
+prerequisites: [USR-01, PERM-03]
+learning:
+  - Create accounts with fixed identifiers and password policy
+  - Combine setgid, group access and an ACL on one directory
+  - Cover files created later with a default ACL
+  - Write a sudo rule limited to one command in a drop-in file and validate it
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Render server }
+setup:
+  - component: local-users
+    with: { users: owen }
+  - component: xtb-simple-service
+    with: { name: studio-render, title: Studio render service, enabled: true, started: true }
+tasks:
+  - id: accounts
+    title: The team and its accounts
+    description: |
+      Create the group **`studio`** with GID **3300**, and the users **`mara`** (UID **3301**, comment `Mara Voss`) and **`nico`**
+      (UID **3302**, comment `Nico Bauer`). Both use `/bin/bash` and have `studio` as a supplementary group. Set the password of
+      both to `Studio-Start-2026`.
+    skills: [users, groups]
+    steps:
+      - title: Create the group with a fixed GID
+        command: groupadd -g 3300 studio
+        expected: (no output)
+      - title: Create the users
+        explain: '`-u` fixes the UID, `-c` sets the comment, `-G` adds supplementary groups and `-m` creates the home directory.'
+        command: |
+          useradd -m -u 3301 -c "Mara Voss" -G studio mara
+          useradd -m -u 3302 -c "Nico Bauer" -G studio nico
+        expected: (no output)
+      - title: Set the passwords
+        command: |
+          echo 'mara:Studio-Start-2026' | chpasswd
+          echo 'nico:Studio-Start-2026' | chpasswd
+        expected: (no output)
+        why: '`chpasswd` reads `user:password` lines; it is the way to set passwords from a script. Never put real passwords in lab scripts.'
+      - title: Verify
+        command: id mara; id nico
+        expected: |
+          uid=3301(mara) gid=3301(mara) groups=3301(mara),3300(studio)
+          uid=3302(nico) gid=3302(nico) groups=3302(nico),3300(studio)
+    checks:
+      - { type: group_exists, group: studio, gid: 3300 }
+      - { type: user_exists, user: mara, uid: 3301, comment: Mara Voss, shell: /bin/bash }
+      - { type: user_exists, user: nico, uid: 3302, comment: Nico Bauer, shell: /bin/bash }
+      - { type: group_member, user: mara, group: studio }
+      - { type: group_member, user: nico, group: studio }
+      - { type: password_matches, user: mara, password: Studio-Start-2026 }
+      - { type: password_matches, user: nico, password: Studio-Start-2026 }
+
+  - id: aging
+    title: Password policy
+    description: |
+      `mara`'s password must expire after **60** days, with a warning **7** days before. `nico` must be forced to choose a new
+      password at his first login.
+    skills: [passwords]
+    steps:
+      - title: Maximum age and warning for mara
+        command: chage -M 60 -W 7 mara
+        expected: (no output)
+      - title: Force a change for nico
+        explain: '`chage -d 0` sets the date of the last change to the epoch, which makes the password expired at the next login.'
+        command: chage -d 0 nico
+        expected: (no output)
+      - title: Verify
+        command: chage -l mara; chage -l nico
+        expected: |
+          Maximum number of days between password change         : 60
+          Number of days of warning before password expires      : 7
+          Last password change                                   : password must be changed
+    checks:
+      - { type: password_aging, user: mara, max_days: 60, warn_days: 7 }
+      - { type: password_aging, user: nico, must_change: true }
+
+  - id: share
+    title: A shared folder whose group sticks
+    description: |
+      `/srv/studio` belongs to `root` and the group `studio`. Members of the group can create, change and delete files in it,
+      files they create there belong to `studio`, and everyone else has no access at first.
+    skills: [permissions]
+    steps:
+      - title: Create the directory with owner, group and mode
+        explain: '`2770` is setgid (inherit the group) plus rwx for owner and group, nothing for others.'
+        command: |
+          mkdir -p /srv/studio
+          chgrp studio /srv/studio
+          chmod 2770 /srv/studio
+        expected: (no output)
+      - title: Test as a team member
+        command: su - mara -c 'touch /srv/studio/brief.txt; ls -l /srv/studio/brief.txt'
+        expected: -rw-r--r--. 1 mara studio 0 Oct  7 10:00 /srv/studio/brief.txt
+        why: 'The group of the file is `studio`, thanks to setgid. Its mode `644` comes from the umask: nico could not edit it. Teams usually set `umask 0007` for their members.'
+    checks:
+      - { type: owner, path: /srv/studio, user: root, group: studio }
+      - { type: mode, path: /srv/studio, mode: "2770" }
+      - { type: command, as_user: mara, run: "f=/srv/studio/.chk-$$; touch \"$f\" && g=$(stat -c %G \"$f\"); rm -f \"$f\"; [ \"$g\" = studio ]", label: "A file mara creates there belongs to studio" }
+
+  - id: review
+    title: Read-only review access for the contractor
+    description: |
+      `owen` must be able to read everything in `/srv/studio` that exists or is created later, but not change anything. He
+      must not become a member of `studio`, and the directory's owner, group and mode for others stay as they are.
+    skills: [permissions]
+    steps:
+      - title: Give owen read and enter access, now and later
+        explain: |
+          Two ACL entries: one for what exists (`-m`) and one default entry (`-d`) that new files and subdirectories
+          inherit. `X` gives execute only where it is needed to enter directories.
+        command: |
+          setfacl -R -m u:owen:rX /srv/studio
+          setfacl -d -m u:owen:rX /srv/studio
+        expected: (no output)
+      - title: Check the ACL and test as the team and as owen
+        command: |
+          getfacl /srv/studio
+          su - mara -c 'umask 007; echo draft > /srv/studio/new.txt'
+          su - owen -c 'cat /srv/studio/new.txt'
+        expected: |
+          user:owen:r-x
+          default:user:owen:r-x
+          draft
+        why: Without the default ACL, a file mara creates later would not be readable by owen.
+    checks:
+      - { type: command, as_user: owen, run: "ls /srv/studio >/dev/null", label: "owen can list the directory" }
+      - { type: command, as_user: owen, run: "! test -w /srv/studio", label: "owen cannot write to the directory" }
+      - { type: command, run: "f=/srv/studio/.chk-owen-$$; runuser -u mara -- sh -c 'umask 007; touch \"$0\"' \"$f\"; runuser -u owen -- cat \"$f\" >/dev/null 2>&1; rc=$?; rm -f \"$f\"; exit $rc", label: "A new file made under a strict umask is readable by owen" }
+      - { type: command, run: "! id -nG owen | tr ' ' '\\n' | grep -qx studio", label: "owen is not in studio" }
+      - { type: mode, path: /srv/studio, mode: "2770" }
+
+  - id: sudo
+    title: Restart the render service with sudo, nothing else
+    description: |
+      Members of `studio` may run exactly `systemctl restart studio-render.service` with root rights, **without** a password. They
+      may not run any other command as root. Use a file below `/etc/sudoers.d/` and leave `/etc/sudoers` unchanged.
+    skills: [sudo]
+    steps:
+      - title: Write the rule with visudo and validate it
+        explain: 'A `%` before the name means a group. `visudo -f` edits a drop-in with a syntax check before saving. Always use full paths to commands in sudoers.'
+        command: |
+          echo '%studio ALL=(root) NOPASSWD: /usr/bin/systemctl restart studio-render.service' > /etc/sudoers.d/studio
+          chmod 440 /etc/sudoers.d/studio
+          visudo -cf /etc/sudoers.d/studio
+        expected: "/etc/sudoers.d/studio: parsed OK"
+      - title: Test as a team member
+        command: su - mara -c 'sudo -n /usr/bin/systemctl restart studio-render.service; echo rc=$?; sudo -n /usr/bin/cat /etc/shadow; echo rc=$?'
+        expected: |
+          rc=0
+          sudo: a password is required
+          rc=1
+    checks:
+      - { type: sudo_privilege, user: mara, command: "/usr/bin/systemctl restart studio-render.service", allowed: true, nopasswd: true }
+      - { type: sudo_privilege, user: nico, command: "/usr/bin/systemctl restart studio-render.service", allowed: true, nopasswd: true }
+      - { type: sudo_privilege, user: mara, command: "/usr/bin/cat /etc/shadow", allowed: false }
+      - { type: command, run: "visudo -c >/dev/null", label: "The sudoers configuration is valid" }
+      - { type: command, run: "! grep -q studio /etc/sudoers", label: "/etc/sudoers itself was not edited" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  groupadd -g 3300 studio
+  useradd -m -u 3301 -c "Mara Voss" -G studio mara
+  useradd -m -u 3302 -c "Nico Bauer" -G studio nico
+  echo 'mara:Studio-Start-2026' | chpasswd; echo 'nico:Studio-Start-2026' | chpasswd
+  chage -M 60 -W 7 mara
+  chage -d 0 nico
+  mkdir -p /srv/studio && chgrp studio /srv/studio && chmod 2770 /srv/studio
+  setfacl -R -m u:owen:rX /srv/studio
+  setfacl -d -m u:owen:rX /srv/studio
+  echo '%studio ALL=(root) NOPASSWD: /usr/bin/systemctl restart studio-render.service' > /etc/sudoers.d/studio
+  chmod 440 /etc/sudoers.d/studio && visudo -cf /etc/sudoers.d/studio
+  ```
+  - The default ACL replaces the umask for new entries, which is why owen can read a file created under `umask 007`.
+  - A sudo rule with a command and its arguments matches only that exact command line. Needs verification on a real
+    RHEL 10 VM: that `sudo -l -U mara <command>` reports the rule as allowed without a password.
+tags: [integration, users, groups, acl, sudo, chage]

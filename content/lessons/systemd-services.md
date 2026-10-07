@@ -7,8 +7,8 @@ level: foundation
 summary: Control services now and at boot, read unit state precisely, find why a service fails from its status and journal, and choose the target the system boots into.
 objectives: [DEPLOY-02, RUN-09, NET-03, DEPLOY-03, RUN-01, RUN-02, RUN-07]
 skills: [systemd, boot, logs]
-commands: [systemctl, journalctl, ss, ps, chmod]
-labs: [SYS-01, SYS-02, SYS-03]
+commands: [systemctl, journalctl, ss, ps, chmod, shutdown]
+labs: [SYS-01, SYS-02, SYS-03, SYS-04]
 terms: [systemd, unit, target, default-target, enabled-unit, masked-unit, journal, persistent-journal, exit-203, rescue-target, emergency-target]
 related: [boot-troubleshooting, selinux-troubleshooting]
 sources:
@@ -129,6 +129,14 @@ choose a target for **one** boot, add `systemd.unit=rescue.target` to the kernel
 `systemctl reboot` and `systemctl poweroff` stop all units in order and restart or power off the machine. `shutdown -r
 now`, `shutdown -h +10` (in ten minutes) and `reboot` are compatible front-ends to the same mechanism. Avoid hard
 resets: services may lose data, and on the exam a clean reboot is the honest test that your configuration persists.
+
+[[cmd:shutdown]] is the one to use when users are logged in or when the time matters: `shutdown -r +15 "Kernel
+update"` warns everyone and reboots in fifteen minutes, and `shutdown -c` cancels a pending job. A scheduled job
+leaves a marker under `/run/systemd/shutdown/`, so after a plan changes, look for a pending shutdown before assuming
+the machine will stay up. Without `-r`, `shutdown` powers the machine off, which on a remote server means you cannot
+start it again. The key combination Ctrl+Alt+Del on a console starts `ctrl-alt-del.target`; masking that target
+(`systemctl mask ctrl-alt-del.target`) stops accidental reboots from a KVM keyboard and leaves `systemctl reboot`
+working.
 
 ### Network services and ports
 

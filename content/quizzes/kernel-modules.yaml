@@ -1,0 +1,68 @@
+lesson: kernel-modules
+questions:
+  - id: km-01
+    type: command
+    kind: command
+    level: advanced
+    objectives: [DEPLOY-06]
+    skills: [kernel-modules]
+    stem: Load the kernel module `loop`, including its dependencies.
+    answers: ['modprobe loop']
+    example: modprobe loop
+    explanation: "modprobe resolves dependencies; insmod does not."
+
+  - id: km-02
+    type: single
+    kind: concept
+    level: advanced
+    objectives: [DEPLOY-06]
+    skills: [kernel-modules]
+    stem: Where do you write the line `options dummy numdummies=2` so it applies every time the module loads?
+    options:
+      - { id: a, text: "A .conf file in /etc/modprobe.d/", correct: true, why: "modprobe reads options from there on every load." }
+      - { id: b, text: "/etc/modules-load.d/dummy.conf", why: "That file only lists modules to load at boot." }
+      - { id: c, text: "/etc/modprobe.conf", why: "This file is not read by current systems." }
+      - { id: d, text: "/proc/modules", why: "A read-only view of loaded modules." }
+    explanation: modules-load.d decides *whether* to load at boot, modprobe.d decides *how*.
+
+  - id: km-03
+    type: single
+    kind: concept
+    level: advanced
+    objectives: [DEPLOY-06]
+    skills: [kernel-modules]
+    stem: A module is loaded with `modprobe` and works. What happens at the next reboot?
+    options:
+      - { id: a, text: "It is loaded again automatically.", why: "Only if something requests it." }
+      - { id: b, text: "It is not loaded unless hardware or a config file requests it.", correct: true, why: "Manual loads do not persist." }
+      - { id: c, text: "It is loaded but without its parameters.", why: "It is not loaded at all." }
+      - { id: d, text: "The system refuses to boot.", why: "No such effect." }
+    explanation: Use /etc/modules-load.d/ for persistent loading.
+
+  - id: km-04
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [DEPLOY-06]
+    skills: [kernel-modules]
+    stem: "`blacklist floppy` is in /etc/modprobe.d/x.conf, yet `modprobe floppy` still loads the module. Why?"
+    options:
+      - { id: a, text: "A blacklist only stops automatic (alias-based) loading; an explicit modprobe still works.", correct: true, why: "Use `install floppy /bin/false` to block it fully." }
+      - { id: b, text: "The file must be in /etc/modules-load.d/.", why: "That directory loads modules." }
+      - { id: c, text: "blacklist needs a reboot first.", why: "The rule is read at each modprobe." }
+      - { id: d, text: "Blacklists only work for network modules.", why: "No such restriction." }
+    explanation: "`modprobe -c` shows what is in effect."
+
+  - id: km-05
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [DEPLOY-06]
+    skills: [kernel-modules, boot]
+    stem: You ran `dnf install -y kernel` and `uname -r` still shows the old version. What is the next step?
+    options:
+      - { id: a, text: "Reboot; the new kernel becomes the default entry.", correct: true, why: "A kernel update takes effect only after a reboot." }
+      - { id: b, text: "modprobe -r kernel", why: "The kernel is not a module." }
+      - { id: c, text: "systemctl restart kernel", why: "There is no such service." }
+      - { id: d, text: "grubby --remove-kernel=ALL", why: "That would remove boot entries." }
+    explanation: "`grubby --default-kernel` shows which kernel will boot."
