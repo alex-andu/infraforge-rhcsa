@@ -16,7 +16,7 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 3 | Users, groups, privileged access | users-groups 2531/8, passwords-sudo 2544/8 | USR-01 ✅ verified, USR-02, USR-03 |
 | 4 | Permissions | permissions 2431/9 | PERM-01…04 |
 | 5 | Running systems | processes 2100/7, systemd-services 2301/8, tuning 1707/5, scheduling 1925/7, time-sync 1776/5 | PROC-01, SYS-01…03, TUNE-01, SCHED-01, TIME-01 |
-| 6 | Software management | dnf-repositories 1796/6, flatpak 1763/5 | SW-01…05 |
+| 6 | Software management | dnf-repositories 1796/6, flatpak 1763/5 | SW-01…05 (SW-03 ✅ verified) |
 | 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01 |
 | 8 | firewalld | firewalld 1759/7 | FW-01…03 |
 | 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4 | SEL-01…03, SEL-TRB-01 |
@@ -24,7 +24,7 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 11 | LVM | lvm 2048/8, lvm-snapshots (Beyond) 1683/4 | LVM-01…04 |
 | 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01 |
 | 13 | Shell scripting | scripting-basics 2271/7, scripting-automation 1928/6 | SCRIPT-01…04 |
-| 14 | Logs, boot, troubleshooting | troubleshooting-method 1807/5, logs-journal 1923/6, boot-troubleshooting 2869/8, bootloader 1697/5 | TRB-01…04, LOG-01, BOOT-02 |
+| 14 | Logs, boot, troubleshooting | troubleshooting-method 1807/5, logs-journal 1923/6, boot-troubleshooting 2869/8, bootloader 1697/5 | TRB-01…04 (TRB-04 ✅ verified), LOG-01, BOOT-02 |
 | 15 | Exam preparation | exam-strategy 1828/5 | EXAM-01, EXAM-02, INT-01…05 |
 
 Known content defects:
@@ -58,8 +58,8 @@ chapter pair, each gap with a priority and the target file. They found:
 The labs are built from 66 scenario components (setup and fault scripts) and graded with 67 check types
 ([CHECKS](CHECKS.md), [FAULTS](FAULTS.md)).
 
-- **Verified on a real VM:** USR-01 only.
-- **Next to verify:** TRB-04 (needs the console) and SW-03 (needs the local repo).
+- **Verified on a real VM:** USR-01, TRB-04 (console, root password recovery) and SW-03 (local repo).
+- **Next to verify:** one guided and one troubleshooting lab per chapter.
 - **Never run anywhere real:** every mock exam.
 - **Not in the catalog yet:**
   - exam tasks for boot, recovery and targets (adding a `boot` category means extending the `ExamTaskCategory` enum)
