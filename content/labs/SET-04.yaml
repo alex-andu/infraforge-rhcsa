@@ -1,0 +1,241 @@
+id: SET-04
+title: "Task set 4: ownership, modes and special permission bits"
+version: 1
+mode: independent
+level: foundation
+minutes: 50
+summary: Twenty independent tasks on chmod, chown, chgrp, recursive changes, setuid, setgid and sticky bits, and finding files by permission or owner.
+story: |
+  A migration left permissions in a mess under `/srv/p` on **servera**. Every ticket names one path and the result you
+  must reach. Tickets never share paths, so you can work in any order. Users `pat`, `ann` and `bob` and the groups
+  `staff4`, `ops10` and `team7` exist.
+objectives: [TOOLS-10, FS-05]
+skills: [permissions]
+commands: [chmod, chown, chgrp, ls, stat, find]
+prerequisites: [PERM-01]
+learning:
+  - Set modes with octal and symbolic notation
+  - Change owner and group, recursively when needed
+  - Apply setuid, setgid and the sticky bit and read them in a listing
+  - Find files by permission and by owner
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: local-users, with: { users: pat, group: staff4 } }
+  - { component: local-users, with: { users: ann bob } }
+  - { component: local-users, with: { users: opsuser, group: ops10 } }
+  - { component: local-users, with: { users: teamuser, group: team7 } }
+  - { component: directory, with: { path: /srv/p, mode: "0755" } }
+  - { component: file-content, with: { path: /srv/p/report1.txt, content: Quarterly report, mode: "0644" } }
+  - { component: file-content, with: { path: /srv/p/run1.sh, content: "#!/bin/bash\necho run1", mode: "0644" } }
+  - { component: file-content, with: { path: /srv/p/secret3.txt, content: secret, mode: "0664" } }
+  - { component: file-content, with: { path: /srv/p/file4, content: data4 } }
+  - { component: file-content, with: { path: /srv/p/tree5/a.txt, content: a } }
+  - { component: file-content, with: { path: /srv/p/tree5/sub/b.txt, content: b } }
+  - { component: directory, with: { path: /srv/p/drop } }
+  - { component: directory, with: { path: /srv/p/team7 } }
+  - { component: file-content, with: { path: /usr/local/bin/tool8, content: "#!/bin/bash\necho tool8", mode: "0755" } }
+  - { component: directory, with: { path: /srv/p/tree9, mode: "0700" } }
+  - { component: directory, with: { path: /srv/p/tree9/sub, mode: "0700" } }
+  - { component: file-content, with: { path: /srv/p/tree9/a.txt, content: a9, mode: "0600" } }
+  - { component: file-content, with: { path: /srv/p/tree9/sub/b.txt, content: b9, mode: "0600" } }
+  - { component: file-content, with: { path: /srv/p/file10, content: data10 } }
+  - { component: file-content, with: { path: /srv/p/file11, content: data11, mode: "0777" } }
+  - { component: directory, with: { path: /srv/p/box12 } }
+  - { component: directory, with: { path: /srv/p/shared14 } }
+  - { component: file-content, with: { path: /srv/p/ww/w1.txt, content: w1, mode: "0666" } }
+  - { component: file-content, with: { path: /srv/p/ww/w2.txt, content: w2, mode: "0666" } }
+  - { component: file-content, with: { path: /srv/p/ww/w3.txt, content: w3, mode: "0644" } }
+  - { component: file-content, with: { path: /srv/p/own16/mine1.txt, content: m1, owner: pat, group: pat } }
+  - { component: file-content, with: { path: /srv/p/own16/mine2.txt, content: m2, owner: pat, group: pat } }
+  - { component: file-content, with: { path: /srv/p/own16/other.txt, content: o } }
+  - { component: directory, with: { path: /srv/p/tmp17 } }
+  - { component: file-content, with: { path: /srv/p/hello.sh, content: "#!/bin/bash\necho hello", mode: "0755" } }
+  - { component: directory, with: { path: /srv/p/web19, mode: "0700" } }
+  - { component: file-content, with: { path: /srv/p/web19/index.html, content: web, mode: "0600", dir_mode: "0700" } }
+  - { component: file-content, with: { path: /srv/p/web19/run.sh, content: "#!/bin/bash\necho web", mode: "0700", dir_mode: "0700" } }
+  - { component: file-content, with: { path: /srv/p/lock20, content: locked } }
+tasks:
+  - id: octal
+    title: An octal mode
+    description: '`/srv/p/report1.txt` must be readable and writable by its owner, readable by its group, and inaccessible to others.'
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/report1.txt, mode: "0640" }
+
+  - id: owner-exec
+    title: Execute for the owner only
+    description: Add execute permission to `/srv/p/run1.sh` for its owner only. Do not change any other bit.
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/run1.sh, mode: "0744" }
+
+  - id: no-others
+    title: Remove access for others
+    description: Remove every permission of the "others" class from `/srv/p/secret3.txt` and change nothing else.
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/secret3.txt, mode: "0660" }
+
+  - id: chown-both
+    title: Owner and group in one command
+    description: '`/srv/p/file4` must belong to the user **`pat`** and the group **`staff4`**.'
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/p/file4, user: pat, group: staff4 }
+
+  - id: chown-tree
+    title: Recursive ownership
+    description: The directory `/srv/p/tree5` and everything below it must belong to the user `pat`. The group is not to be changed.
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/p/tree5, user: pat }
+      - { type: owner, path: /srv/p/tree5/a.txt, user: pat }
+      - { type: owner, path: /srv/p/tree5/sub/b.txt, user: pat }
+      - { type: owner, path: /srv/p/tree5/sub/b.txt, group: root }
+
+  - id: sticky
+    title: A drop box with the sticky bit
+    description: '`/srv/p/drop` must let everyone create files, but users may delete only their own files. Mode **1777**.'
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/drop, mode: "1777" }
+
+  - id: setgid-dir
+    title: A team directory
+    description: '`/srv/p/team7` belongs to the group `team7`, group members have full access, others none, and new files inherit the group.'
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/p/team7, group: team7 }
+      - { type: mode, path: /srv/p/team7, mode: "2770" }
+
+  - id: setuid
+    title: The set-user-ID bit
+    description: Give `/usr/local/bin/tool8` the setuid bit while keeping its other permissions (`rwxr-xr-x`).
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /usr/local/bin/tool8, mode: "4755" }
+
+  - id: tree-modes
+    title: Directories 755, files 644
+    description: Under `/srv/p/tree9` (including the directory itself) every directory must have mode 755 and every regular file mode 644.
+    skills: [permissions]
+    checks:
+      - { type: command, run: "[ -z \"$(find /srv/p/tree9 -type d ! -perm 755)\" ]", label: "All directories are 755" }
+      - { type: command, run: "[ -z \"$(find /srv/p/tree9 -type f ! -perm 644)\" ]", label: "All files are 644" }
+
+  - id: chgrp-only
+    title: Change only the group
+    description: Change the group of `/srv/p/file10` to `ops10`. The owner stays `root`.
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/p/file10, user: root, group: ops10 }
+
+  - id: symbolic
+    title: Symbolic mode with exact classes
+    description: 'Set `/srv/p/file11` to exactly: owner read and write, group read, others nothing - in one symbolic command if you can.'
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/file11, mode: "0640" }
+
+  - id: traverse
+    title: Traverse but not list
+    description: Others may enter `/srv/p/box12` (reach files whose names they know) but must not list it. The owner keeps full access, the group may enter as well.
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/box12, mode: "0711" }
+
+  - id: passwd-mode
+    title: Record a mode
+    description: Write the octal permission mode of `/etc/passwd` (only the number, as `stat` prints it) to **`/root/passwd-mode.txt`**.
+    skills: [permissions]
+    checks:
+      - { type: output_file, path: /root/passwd-mode.txt, reference: "stat -c %a /etc/passwd", sort: false }
+
+  - id: shared-dir
+    title: Shared directory, group writes
+    description: '`/srv/p/shared14` belongs to `root:team7`; members of the group can write, others can only read and enter; new files keep the group.'
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/p/shared14, user: root, group: team7 }
+      - { type: mode, path: /srv/p/shared14, mode: "2775" }
+
+  - id: world-writable
+    title: Remove world-writable files
+    description: Under `/srv/p/ww` no file may be writable by others anymore. Do not touch other bits.
+    skills: [permissions]
+    checks:
+      - { type: command, run: "[ -z \"$(find /srv/p/ww -type f -perm -o+w)\" ]", label: "No world-writable file remains" }
+      - { type: mode, path: /srv/p/ww/w1.txt, mode: "0664" }
+      - { type: mode, path: /srv/p/ww/w3.txt, mode: "0644" }
+
+  - id: find-owned
+    title: List a user's files
+    description: Save the full paths of all files below `/srv/p/own16` that belong to the user `pat` in **`/root/pat-files.txt`**, one per line.
+    skills: [permissions]
+    checks:
+      - { type: output_file, path: /root/pat-files.txt, reference: "find /srv/p/own16 -type f -user pat" }
+
+  - id: tmp-sticky
+    title: Sticky bit and ownership
+    description: '`/srv/p/tmp17` is a shared scratch space: mode **1777**, owned by `root`. Prove it by creating the file `/srv/p/tmp17/as-ann` as the user `ann`.'
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/tmp17, mode: "1777" }
+      - { type: owner, path: /srv/p/tmp17/as-ann, user: ann }
+
+  - id: group-exec
+    title: Execute for owner and group
+    description: '`/srv/p/hello.sh` belongs to `root:ops10`. The owner and the group may read and run it, the owner may also change it; others have no access.'
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/p/hello.sh, user: root, group: ops10 }
+      - { type: mode, path: /srv/p/hello.sh, mode: "0750" }
+
+  - id: capital-x
+    title: Publish a tree
+    description: |
+      `/srv/p/web19` and its content must become readable by everyone: directories open for entering, files readable.
+      The script `run.sh` was executable for its owner and should stay executable, but must now also be runnable by everyone.
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/web19, mode: "0755" }
+      - { type: mode, path: /srv/p/web19/index.html, mode: "0644" }
+      - { type: mode, path: /srv/p/web19/run.sh, mode: "0755" }
+
+  - id: lock
+    title: Take all access away
+    description: '`/srv/p/lock20` must have no permission bits at all for anybody.'
+    skills: [permissions]
+    checks:
+      - { type: mode, path: /srv/p/lock20, mode: "0000" }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  ```bash
+  chmod 640 /srv/p/report1.txt
+  chmod u+x /srv/p/run1.sh
+  chmod o-rwx /srv/p/secret3.txt
+  chown pat:staff4 /srv/p/file4
+  chown -R pat /srv/p/tree5
+  chmod 1777 /srv/p/drop
+  chgrp team7 /srv/p/team7; chmod 2770 /srv/p/team7
+  chmod u+s /usr/local/bin/tool8
+  find /srv/p/tree9 -type d -exec chmod 755 {} +; find /srv/p/tree9 -type f -exec chmod 644 {} +
+  chgrp ops10 /srv/p/file10
+  chmod u=rw,g=r,o= /srv/p/file11
+  chmod 711 /srv/p/box12
+  stat -c %a /etc/passwd > /root/passwd-mode.txt
+  chgrp team7 /srv/p/shared14; chmod 2775 /srv/p/shared14
+  find /srv/p/ww -type f -perm -o+w -exec chmod o-w {} +
+  find /srv/p/own16 -type f -user pat > /root/pat-files.txt
+  chmod 1777 /srv/p/tmp17; su - ann -c 'touch /srv/p/tmp17/as-ann'
+  chown root:ops10 /srv/p/hello.sh; chmod 750 /srv/p/hello.sh
+  chmod -R u=rwX,go=rX /srv/p/web19; chmod go+x /srv/p/web19/run.sh
+  chmod 000 /srv/p/lock20
+  ```
+  - In octal the leading digit holds the special bits: 4 setuid, 2 setgid, 1 sticky.
+  - `X` adds execute only to directories and to files that already have an execute bit, which is what a "publish" needs.
+  - Recursive `chmod 755` on a tree would make every file executable; use `find` with `-type` for files and directories.
+  - A mode of `000` does not stop root, which ignores read and write bits, but it stops every ordinary user.
+tags: [permissions, chmod, chown, setuid, setgid, sticky]

@@ -1,0 +1,252 @@
+id: SET-05
+title: "Task set 5: umask, ACLs and file attributes"
+version: 1
+mode: independent
+level: intermediate
+minutes: 55
+summary: Twenty independent tasks on default permissions, user and group ACLs, default ACLs, the mask, removing ACLs, and the immutable and append-only attributes.
+story: |
+  The shared areas under `/srv/a` on **servera** need finer access control than owner, group and others. Each ticket has
+  its own path and its own users, so there is no required order. The accounts `ann`, `bob`, `cat`, `dan`, `eve`, `gina` and
+  `hal` exist (`gina` and `hal` belong to the group `grp4`).
+objectives: [SEC-02, FS-05, TOOLS-10]
+skills: [umask, permissions]
+commands: [umask, setfacl, getfacl, chattr, lsattr, chmod]
+prerequisites: [PERM-05]
+learning:
+  - Fix a user's default mode for new files with umask
+  - Grant named users and groups access with ACLs, and read the mask
+  - Use default ACLs so future files inherit access
+  - Remove ACL entries selectively or completely
+  - Apply the immutable and append-only attributes
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: local-users, with: { users: ann bob cat dan eve } }
+  - { component: local-users, with: { users: gina hal, group: grp4 } }
+  - { component: directory, with: { path: /srv/a } }
+  - { component: file-content, with: { path: /srv/a/f3, content: f3, mode: "0640" } }
+  - { component: directory, with: { path: /srv/a/d4 } }
+  - { component: directory, with: { path: /srv/a/d5 } }
+  - { component: file-content, with: { path: /srv/a/f6, content: f6, mode: "0660" } }
+  - { component: file-content, with: { path: /srv/a/f7, content: f7, mode: "0644" } }
+  - { component: file-content, with: { path: /srv/a/f18, content: f18, mode: "0644" } }
+  - { component: file-content, with: { path: /srv/a/tree9/one.txt, content: one, mode: "0600" } }
+  - { component: file-content, with: { path: /srv/a/tree9/sub/two.txt, content: two, mode: "0600" } }
+  - { component: file-content, with: { path: /srv/a/f10, content: f10, mode: "0664" } }
+  - { component: file-content, with: { path: /srv/a/imm11, content: imm11 } }
+  - { component: file-content, with: { path: /srv/a/app12, content: app12 } }
+  - { component: file-content, with: { path: /srv/a/tree13/x.txt, content: x } }
+  - { component: file-content, with: { path: /srv/a/f14, content: f14, mode: "0600" } }
+  - { component: file-content, with: { path: /srv/a/f15, content: f15, mode: "0660" } }
+  - { component: directory, with: { path: /srv/a/d16 } }
+  - { component: file-content, with: { path: /srv/a/f17, content: f17, mode: "0640" } }
+  - { component: directory, with: { path: /srv/a/d19, group: grp4, mode: "2770" } }
+faults:
+  - { component: acl-mask-narrowed, with: { path: /srv/a/f6, user: bob, perms: rw, mode: "0640" } }
+  - { component: acl-mask-narrowed, with: { path: /srv/a/f7, user: cat, perms: r, mode: "0644" } }
+  - { component: acl-mask-narrowed, with: { path: /srv/a/f18, user: bob, perms: r, mode: "0640" } }
+tasks:
+  - id: umask-ann
+    title: A stricter default for ann
+    description: New files and directories created by `ann` in any login shell must not be accessible to others, and group members may only read (`umask 027`). It must hold after a reboot.
+    skills: [umask]
+    checks:
+      - { type: umask, user: ann, value: "0027" }
+
+  - id: umask-bob
+    title: A private default for bob
+    description: Everything `bob` creates must be accessible to him alone (`umask 077`), in every login shell.
+    skills: [umask]
+    checks:
+      - { type: umask, user: bob, value: "0077" }
+
+  - id: umask-cat
+    title: A group-friendly default
+    description: Files and directories created by `cat` must be writable by her group (`umask 002`).
+    skills: [umask]
+    checks:
+      - { type: umask, user: cat, value: "0002" }
+
+  - id: umask-dan
+    title: Another default
+    description: '`dan` needs `umask 037` in his login shells.'
+    skills: [umask]
+    checks:
+      - { type: umask, user: dan, value: "0037" }
+
+  - id: user-acl
+    title: A named user on a file
+    description: '`dan` must be able to read and write `/srv/a/f3` through an ACL. Its owner, group and mode for others stay unchanged.'
+    skills: [permissions]
+    checks:
+      - { type: command, run: "getfacl -p /srv/a/f3 | grep -q '^user:dan:rw-'", label: "dan has an rw- ACL entry" }
+      - { type: command, as_user: dan, run: "test -w /srv/a/f3", label: "dan can write f3" }
+      - { type: owner, path: /srv/a/f3, user: root, group: root }
+
+  - id: group-acl-dir
+    title: A named group on a directory
+    description: The group `grp4` must be able to enter and list `/srv/a/d4` but not change it. Do not change its owner or group.
+    skills: [permissions]
+    checks:
+      - { type: command, run: "getfacl -p /srv/a/d4 | grep -q '^group:grp4:r-x'", label: "grp4 has an r-x ACL entry" }
+      - { type: command, as_user: gina, run: "ls /srv/a/d4 >/dev/null && ! test -w /srv/a/d4", label: "gina can list but not write" }
+
+  - id: default-acl
+    title: Inherited access
+    description: Every file or directory created in `/srv/a/d5` from now on must be fully accessible (rwx) to `ann`, whoever creates it and whatever umask is in use.
+    skills: [permissions]
+    checks:
+      - { type: command, run: "getfacl -p /srv/a/d5 | grep -q '^default:user:ann:rwx'", label: "The directory has a default ACL for ann" }
+      - { type: command, run: "f=/srv/a/d5/.chk-$$; (umask 077; touch \"$f\"); getfacl -p \"$f\" | grep -q '^user:ann:rwx'; rc=$?; rm -f \"$f\"; exit $rc", label: "A new file carries ann's entry" }
+
+  - id: mask
+    title: A user who cannot write
+    description: '`bob` has an ACL entry with write access to `/srv/a/f6`, but he cannot write to the file. Make the entry effective without changing the ACL entries themselves.'
+    skills: [permissions]
+    checks:
+      - { type: command, as_user: bob, run: "test -w /srv/a/f6", label: "bob can write f6" }
+      - { type: command, run: "getfacl -p /srv/a/f6 | grep -q '^user:bob:rw-'", label: "bob's entry is still there" }
+
+  - id: remove-all
+    title: Remove every ACL entry
+    description: '`/srv/a/f7` carries an ACL entry for `cat`. Remove all extended ACL entries from the file and keep its owner and group.'
+    skills: [permissions]
+    checks:
+      - { type: command, run: "! getfacl -p /srv/a/f7 | grep -q '^user:cat'", label: "cat's entry is gone" }
+      - { type: owner, path: /srv/a/f7, user: root, group: root }
+
+  - id: recursive-acl
+    title: Read access to a whole tree
+    description: '`bob` must be able to read every file and enter every directory below `/srv/a/tree9` (it exists already). He must not be able to write anything there.'
+    skills: [permissions]
+    checks:
+      - { type: command, as_user: bob, run: "cat /srv/a/tree9/one.txt /srv/a/tree9/sub/two.txt >/dev/null", label: "bob reads both files" }
+      - { type: command, as_user: bob, run: "! test -w /srv/a/tree9/one.txt", label: "bob cannot write" }
+
+  - id: deny-acl
+    title: Block one user
+    description: '`/srv/a/f10` is readable and writable by everyone through its mode (`rw-rw-r--`, group `root`). `dan` must not be able to read or write it, while everyone else keeps the access they have.'
+    skills: [permissions]
+    checks:
+      - { type: command, as_user: dan, run: "! test -r /srv/a/f10 && ! test -w /srv/a/f10", label: "dan has no access" }
+      - { type: command, as_user: ann, run: "test -r /srv/a/f10", label: "ann can still read" }
+
+  - id: immutable
+    title: Freeze a file
+    description: Nobody, root included, may change, rename or delete `/srv/a/imm11` until the restriction is removed. Then save the output of `lsattr` for that file in **`/root/imm11-attrs.txt`**.
+    skills: [permissions]
+    checks:
+      - { type: command, run: "lsattr /srv/a/imm11 | cut -d' ' -f1 | grep -q i", label: "imm11 is immutable" }
+      - { type: output_file, path: /root/imm11-attrs.txt, reference: "lsattr /srv/a/imm11", sort: false }
+
+  - id: append-only
+    title: A log that can only grow
+    description: '`/srv/a/app12` is a log. Lines may be added, but the file must not be overwritten, truncated or deleted.'
+    skills: [permissions]
+    checks:
+      - { type: command, run: "lsattr /srv/a/app12 | cut -d' ' -f1 | grep -q a", label: "app12 is append-only" }
+      - { type: command, run: "echo ok >> /srv/a/app12", label: "Appending still works" }
+      - { type: command, run: "! ( : > /srv/a/app12 ) 2>/dev/null", label: "Truncating is refused" }
+
+  - id: acl-backup
+    title: Save a tree's ACLs
+    description: Save the ACLs of everything in `/srv/a/tree13` (recursively, with absolute names as `getfacl -p` prints them) into **`/root/tree13.acl`**.
+    skills: [permissions]
+    checks:
+      - { type: output_file, path: /root/tree13.acl, reference: "getfacl -R -p /srv/a/tree13", sort: false }
+
+  - id: two-users
+    title: Two users, two levels
+    description: On `/srv/a/f14` give `bob` read and write access and `cat` read-only access. The file stays private to its owner for everyone else.
+    skills: [permissions]
+    checks:
+      - { type: command, as_user: bob, run: "test -r /srv/a/f14 && test -w /srv/a/f14", label: "bob reads and writes" }
+      - { type: command, as_user: cat, run: "test -r /srv/a/f14 && ! test -w /srv/a/f14", label: "cat only reads" }
+      - { type: command, as_user: dan, run: "! test -r /srv/a/f14", label: "dan has no access" }
+
+  - id: others-closed
+    title: Named user, closed to others
+    description: '`bob` must be able to write `/srv/a/f15`, while `dan` (an ordinary other user) has no access at all.'
+    skills: [permissions]
+    checks:
+      - { type: command, as_user: bob, run: "test -w /srv/a/f15", label: "bob can write" }
+      - { type: command, as_user: dan, run: "! test -r /srv/a/f15", label: "dan has no access" }
+
+  - id: default-group
+    title: Default ACL for a group
+    description: New files created in `/srv/a/d16` must be readable and enterable (`r-x`) for the group `grp4`. Set it so that it applies to future items.
+    skills: [permissions]
+    checks:
+      - { type: command, run: "getfacl -p /srv/a/d16 | grep -q '^default:group:grp4:r-x'", label: "Default ACL for grp4" }
+
+  - id: group-effective
+    title: Group access to one file
+    description: Members of `grp4` must be able to read and write `/srv/a/f17`. Check it as `gina`.
+    skills: [permissions]
+    checks:
+      - { type: command, as_user: gina, run: "test -r /srv/a/f17 && test -w /srv/a/f17", label: "gina reads and writes" }
+      - { type: command, as_user: dan, run: "! test -r /srv/a/f17", label: "dan has no access" }
+
+  - id: remove-one
+    title: Remove one entry
+    description: '`bob` has a read entry on `/srv/a/f18`. Remove only his entry. Nothing else about the file changes.'
+    skills: [permissions]
+    checks:
+      - { type: command, run: "! getfacl -p /srv/a/f18 | grep -q '^user:bob'", label: "bob's entry is gone" }
+      - { type: owner, path: /srv/a/f18, user: root, group: root }
+
+  - id: team-folder
+    title: A folder where the group shares files
+    description: |
+      `/srv/a/d19` belongs to `root:grp4` with mode `2770`. Whatever the umask, a file that `gina` creates there must be writable by `hal`
+      (and the other way round). Do not make the folder open to others.
+    skills: [permissions, umask]
+    checks:
+      - { type: command, run: "f=/srv/a/d19/.chk-$$; runuser -u gina -- sh -c 'umask 077; touch \"$0\"' \"$f\"; runuser -u hal -- test -w \"$f\"; rc=$?; rm -f \"$f\"; exit $rc", label: "A file made by gina under umask 077 is writable by hal" }
+      - { type: mode, path: /srv/a/d19, mode: "2770" }
+
+  - id: ann-umask-report
+    title: Prove the umask
+    description: Save the umask that a login shell of `ann` reports into **`/root/ann-umask.txt`**.
+    skills: [umask]
+    checks:
+      - { type: output_file, path: /root/ann-umask.txt, reference: "su - ann -c umask", sort: false }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  ```bash
+  # umask per user, in the user's shell startup file
+  echo 'umask 027' >> /home/ann/.bashrc
+  echo 'umask 077' >> /home/bob/.bashrc
+  echo 'umask 002' >> /home/cat/.bashrc
+  echo 'umask 037' >> /home/dan/.bashrc
+  setfacl -m u:dan:rw /srv/a/f3
+  setfacl -m g:grp4:rX /srv/a/d4
+  setfacl -d -m u:ann:rwx /srv/a/d5
+  setfacl -m m::rw /srv/a/f6            # the mask was lowered by chmod 640
+  setfacl -b /srv/a/f7
+  setfacl -R -m u:bob:rX /srv/a/tree9
+  setfacl -m u:dan:--- /srv/a/f10
+  chattr +i /srv/a/imm11; lsattr /srv/a/imm11 > /root/imm11-attrs.txt   # write the report before or after, the attribute only blocks the file itself
+  chattr +a /srv/a/app12
+  getfacl -R -p /srv/a/tree13 > /root/tree13.acl
+  setfacl -m u:bob:rw,u:cat:r /srv/a/f14
+  setfacl -m u:bob:rw /srv/a/f15
+  setfacl -d -m g:grp4:rx /srv/a/d16
+  chgrp grp4 /srv/a/f17; chmod 660 /srv/a/f17     # or: setfacl -m g:grp4:rw /srv/a/f17
+  setfacl -x u:bob /srv/a/f18
+  setfacl -d -m g::rwx /srv/a/d19                  # new files get rw for the group whatever the umask
+  su - ann -c umask > /root/ann-umask.txt
+  ```
+  - `umask` is a shell setting: put it in `~/.bashrc` (or `~/.bash_profile`) of the user, or in a file under
+    `/etc/profile.d` for everybody. The check looks at what the user's login shell reports.
+  - `chmod` on a file with an ACL changes the **mask**, which silently caps every named entry. `setfacl -m m::rw` repairs
+    it; `getfacl` shows the effect as `#effective:`.
+  - A default ACL on a directory replaces the umask for new entries there, which is why a strict umask does not hide
+    new files from `ann` or `hal`.
+  - `setfacl -x` removes one entry, `-b` removes all extended entries.
+  - `chattr +a` allows appends only; `+i` blocks any change including `chmod` and `setfacl`, so set ACLs first.
+  - Needs verification on a real RHEL 10 VM: that the `umask` check sees a value set in `~/.bashrc` for a login shell
+    (the default `~/.bash_profile` sources `~/.bashrc`).
+tags: [umask, acl, chattr, permissions]

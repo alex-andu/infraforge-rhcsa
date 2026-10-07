@@ -1,0 +1,234 @@
+id: SET-01
+title: "Task set 1: accounts and groups workshop"
+version: 1
+mode: independent
+level: foundation
+minutes: 60
+summary: Twenty-one independent account and group tasks - creation options, system accounts, memberships, renaming, locking, deleting and a few reports.
+story: |
+  You are the new administrator of **servera** and a ticket queue is waiting. Every ticket is independent: solve them in any
+  order, and a mistake in one does not affect the others. Names are exact. Some accounts already exist; the tickets say which.
+objectives: [USERS-01, USERS-03, TOOLS-02]
+skills: [users, groups]
+commands: [useradd, usermod, userdel, groupadd, gpasswd, passwd, id, getent]
+prerequisites: [USR-01]
+learning:
+  - Choose the useradd options that fix UID, comment, shell, home and expiry
+  - Create system and no-login accounts
+  - Manage primary and supplementary groups, rename accounts and groups
+  - Delete accounts with or without their home directory
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: local-users, with: { users: dina eli fay } }
+  - { component: local-users, with: { users: gus hal, group: staging } }
+  - { component: local-users, with: { users: jon kim mel ned sam yara } }
+  - { component: local-users, with: { users: zed, group: oldteam } }
+  - { component: local-users, with: { users: opal pete, group: labs } }
+  - { component: local-users, with: { users: quinn } }
+  - { component: file-content, with: { path: /root/newusers.txt, content: "uma\nvic\nwalt" } }
+tasks:
+  - id: ana
+    title: A user with fixed values
+    description: Create the user **`ana`** with UID **2101**, the comment `Ana Pop` and the login shell `/bin/bash`.
+    skills: [users]
+    checks:
+      - { type: user_exists, user: ana, uid: 2101, comment: Ana Pop, shell: /bin/bash }
+
+  - id: bob-home
+    title: A home directory somewhere else
+    description: Create the user **`bob`** with the home directory **`/srv/homes/bob`**. The directory must exist and belong to bob.
+    skills: [users]
+    checks:
+      - { type: user_exists, user: bob, home: /srv/homes/bob }
+      - { type: path_exists, path: /srv/homes/bob, kind: dir }
+      - { type: owner, path: /srv/homes/bob, user: bob }
+
+  - id: svc-backup
+    title: A system account that cannot log in
+    description: Create the system account **`svc-backup`** (UID below 1000, no home directory, no interactive login shell).
+    skills: [users]
+    checks:
+      - { type: user_exists, user: svc-backup }
+      - { type: command, run: "[ \"$(id -u svc-backup)\" -lt 1000 ]", label: "svc-backup has a system UID" }
+      - { type: command, run: "getent passwd svc-backup | cut -d: -f7 | grep -Eq '/nologin$'", label: "svc-backup has a nologin shell" }
+      - { type: path_absent, path: /home/svc-backup }
+
+  - id: groups-dev-ops
+    title: Two groups
+    description: Create the group **`dev`** with GID **2200** and the group **`ops`** (any free GID).
+    skills: [groups]
+    checks:
+      - { type: group_exists, group: dev, gid: 2200 }
+      - { type: group_exists, group: ops }
+
+  - id: carl-primary
+    title: A user whose primary group is chosen
+    description: Create the group **`engineers`** with GID **2210** and the user **`carl`** whose primary group is `engineers`.
+    skills: [users, groups]
+    checks:
+      - { type: group_exists, group: engineers, gid: 2210 }
+      - { type: user_exists, user: carl, primary_group: engineers }
+
+  - id: reviewers
+    title: Add existing users to a new group
+    description: Create the group **`reviewers`** and make `dina` and `eli` members of it. `fay` must not be a member. Do not change their other groups.
+    skills: [groups]
+    checks:
+      - { type: group_member, user: dina, group: reviewers }
+      - { type: group_member, user: eli, group: reviewers }
+      - { type: group_member, user: fay, group: reviewers, member: false }
+      - { type: group_member, user: dina, group: dina }
+
+  - id: staging-leave
+    title: Remove one member from a group
+    description: The group `staging` has two members. Remove **`gus`** from it. `hal` stays a member and the group stays.
+    skills: [groups]
+    checks:
+      - { type: group_member, user: gus, group: staging, member: false }
+      - { type: group_member, user: hal, group: staging }
+
+  - id: ivy-expiry
+    title: An account with an end date
+    description: Create the user **`ivy`** and make the account expire on **2027-12-31**.
+    skills: [users]
+    checks:
+      - { type: user_exists, user: ivy }
+      - { type: password_aging, user: ivy, expire_date: "2027-12-31" }
+
+  - id: jon-shell
+    title: Change a login shell
+    description: Change the login shell of the existing user `jon` to `/usr/sbin/nologin`.
+    skills: [users]
+    checks:
+      - { type: command, run: "getent passwd jon | cut -d: -f7 | grep -Eq '/nologin$'", label: "jon's shell is nologin" }
+
+  - id: kim-rename
+    title: Rename a login together with its home
+    description: Rename the user `kim` to **`kimberly`**. The home directory becomes `/home/kimberly` with its content, the UID is unchanged, and `kim` no longer exists.
+    skills: [users]
+    checks:
+      - { type: user_absent, user: kim }
+      - { type: user_exists, user: kimberly, home: /home/kimberly }
+      - { type: path_exists, path: /home/kimberly/.bashrc }
+      - { type: path_absent, path: /home/kim }
+
+  - id: mel-delete
+    title: Delete an account and its home
+    description: Remove the user `mel` completely, including the home directory and mail spool.
+    skills: [users]
+    checks:
+      - { type: user_absent, user: mel, home_removed: true }
+
+  - id: ned-keep-home
+    title: Delete an account but keep the files
+    description: Remove the user `ned` but leave `/home/ned` and its content in place.
+    skills: [users]
+    checks:
+      - { type: user_absent, user: ned }
+      - { type: path_exists, path: /home/ned, kind: dir }
+
+  - id: oldteam-rename
+    title: Rename a group
+    description: Rename the group `oldteam` to **`newteam`**. Its GID and its member `zed` stay as they are.
+    skills: [groups]
+    checks:
+      - { type: group_absent, group: oldteam }
+      - { type: group_exists, group: newteam }
+      - { type: group_member, user: zed, group: newteam }
+
+  - id: opal-primary
+    title: Change a primary group
+    description: Make `labs` the primary group of the existing user `opal`. `pete` is not touched.
+    skills: [users, groups]
+    checks:
+      - { type: user_exists, user: opal, primary_group: labs }
+      - { type: user_exists, user: pete, primary_group: pete }
+
+  - id: quinn-lock
+    title: Lock an account
+    description: Lock the password of `quinn` so that password logins fail, without deleting the account or changing the password hash beyond what locking does.
+    skills: [users, passwords]
+    checks:
+      - { type: command, run: "[ \"$(passwd -S quinn | awk '{print $2}')\" = LK ] || [ \"$(passwd -S quinn | awk '{print $2}')\" = L ]", label: "quinn's password is locked" }
+      - { type: user_exists, user: quinn }
+
+  - id: sam-password
+    title: Set a password
+    description: Set the password of `sam` to **`Sam-Pass-2026`**.
+    skills: [passwords]
+    checks:
+      - { type: password_matches, user: sam, password: Sam-Pass-2026 }
+
+  - id: tina-nohome
+    title: A user without a home directory
+    description: Create the user **`tina`** without creating a home directory for her.
+    skills: [users]
+    checks:
+      - { type: user_exists, user: tina }
+      - { type: path_absent, path: /home/tina }
+
+  - id: batch-users
+    title: Create accounts from a list
+    description: The file `/root/newusers.txt` holds one login name per line. Create all of those users with the shell `/bin/bash`.
+    skills: [users]
+    checks:
+      - { type: user_exists, user: uma, shell: /bin/bash }
+      - { type: user_exists, user: vic, shell: /bin/bash }
+      - { type: user_exists, user: walt, shell: /bin/bash }
+
+  - id: xena-groups
+    title: Two supplementary groups at creation
+    description: Create the groups **`grpx`** and **`grpy`**, then the user **`xena`** with both as supplementary groups. Her primary group stays the default one.
+    skills: [users, groups]
+    checks:
+      - { type: user_exists, user: xena, primary_group: xena }
+      - { type: group_member, user: xena, group: grpx }
+      - { type: group_member, user: xena, group: grpy }
+
+  - id: humans-report
+    title: List the human accounts
+    description: Write the login names of all accounts with a UID of 1000 or more (but not the `nobody` account at 65534) into **`/root/humans.txt`**, one per line, sorted alphabetically.
+    skills: [users]
+    checks:
+      - { type: output_file, path: /root/humans.txt, reference: "awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd | sort", sort: false }
+
+  - id: yara-id
+    title: Save an identity report
+    description: Save the output of the `id` command for the user `yara` into **`/root/yara-id.txt`**.
+    skills: [users, groups]
+    checks:
+      - { type: output_file, path: /root/yara-id.txt, reference: "id yara", sort: false }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  ```bash
+  useradd -u 2101 -c "Ana Pop" -s /bin/bash ana
+  useradd -m -d /srv/homes/bob bob          # -m creates the directory (and its parents)
+  useradd -r -M -s /usr/sbin/nologin svc-backup
+  groupadd -g 2200 dev; groupadd ops
+  groupadd -g 2210 engineers; useradd -g engineers carl
+  groupadd reviewers; usermod -aG reviewers dina; usermod -aG reviewers eli
+  gpasswd -d gus staging
+  useradd -e 2027-12-31 ivy
+  usermod -s /usr/sbin/nologin jon
+  usermod -l kimberly -d /home/kimberly -m kim
+  userdel -r mel
+  userdel ned                               # without -r the home stays
+  groupmod -n newteam oldteam
+  usermod -g labs opal
+  usermod -L quinn
+  echo 'sam:Sam-Pass-2026' | chpasswd
+  useradd -M tina
+  while read -r u; do useradd -s /bin/bash "$u"; done < /root/newusers.txt
+  groupadd grpx; groupadd grpy; useradd -G grpx,grpy xena
+  awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd | sort > /root/humans.txt
+  id yara > /root/yara-id.txt
+  ```
+  - `-aG` appends; `-G` alone replaces every supplementary group.
+  - `-r` makes a system account; its UID comes from the system range and no home is created by default.
+  - `usermod -l` changes only the login; `-d ... -m` is needed to move the home as well.
+  - `userdel -r` removes the home and the mail spool; plain `userdel` keeps them.
+  - The reports are compared with the live command output, so they stay correct whatever you created above.
+  - Needs verification on a real RHEL 10 VM: `passwd -S` status letter (`LK` or `L`) and that `useradd -e` accepts the ISO date.
+tags: [users, groups, workshop]

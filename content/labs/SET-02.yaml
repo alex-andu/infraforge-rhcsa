@@ -1,0 +1,205 @@
+id: SET-02
+title: "Task set 2: passwords and aging policy"
+version: 1
+mode: independent
+level: foundation
+minutes: 45
+summary: Twenty independent password tasks - chage limits, forced changes, expiry dates, system-wide defaults, locking and reports.
+story: |
+  The security team handed **servera** a list of password policy tickets. Each ticket names its own account, so the order does
+  not matter. All accounts already exist unless a ticket says to create one. Their current password is the lab default.
+objectives: [USERS-02]
+skills: [passwords, users]
+commands: [chage, passwd, usermod, getent]
+prerequisites: [USR-02]
+learning:
+  - Read and change every field that chage manages
+  - Distinguish password expiry, inactivity and account expiry
+  - Change the defaults that apply to new accounts
+  - Lock an account and restore an expired one
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: local-users, with: { users: alice bruno carla dan eva finn gina hugo jack kara lara omar pia ruth sven xavi zoe adam bea } }
+  - { component: local-users, with: { users: mike } }
+faults:
+  - { component: account-expired, with: { user: mike, date: "2020-01-01" } }
+tasks:
+  - id: alice-max
+    title: Maximum password age
+    description: The password of `alice` must expire after **90** days.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: alice, max_days: 90 }
+
+  - id: bruno-three
+    title: Minimum, maximum and warning
+    description: For `bruno` set a minimum age of **7** days, a maximum age of **60** days and a warning **14** days before expiry.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: bruno, min_days: 7, max_days: 60, warn_days: 14 }
+
+  - id: carla-inactive
+    title: Inactivity period
+    description: The account of `carla` must be locked automatically **10** days after her password has expired.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: carla, inactive_days: 10 }
+
+  - id: dan-change
+    title: Force a new password
+    description: '`dan` must be required to choose a new password the next time he logs in.'
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: dan, must_change: true }
+
+  - id: eva-expiry
+    title: Account end date
+    description: The account of `eva` must expire on **2028-06-30**.
+    skills: [passwords, users]
+    checks:
+      - { type: password_aging, user: eva, expire_date: "2028-06-30" }
+
+  - id: finn-password
+    title: Set a known password
+    description: Set the password of `finn` to **`Finn-Pass-2026`**.
+    skills: [passwords]
+    checks:
+      - { type: password_matches, user: finn, password: Finn-Pass-2026 }
+
+  - id: gina-lock
+    title: Lock a password
+    description: Lock the password of `gina`. The account itself stays.
+    skills: [passwords]
+    checks:
+      - { type: command, run: "s=$(passwd -S gina | awk '{print $2}'); [ \"$s\" = LK ] || [ \"$s\" = L ]", label: "gina's password is locked" }
+      - { type: user_exists, user: gina }
+
+  - id: hugo-never
+    title: Half a year
+    description: The password of `hugo` must expire after **180** days, with a warning **21** days before.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: hugo, max_days: 180, warn_days: 21 }
+
+  - id: jack-password
+    title: A password with symbols
+    description: Set the password of `jack` to **`Jack#Start1`**.
+    skills: [passwords]
+    checks:
+      - { type: password_matches, user: jack, password: "Jack#Start1" }
+
+  - id: kara-expired
+    title: Expire a password now
+    description: The password of `kara` must be treated as expired immediately.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: kara, must_change: true }
+
+  - id: lara-report
+    title: Max age and a report
+    description: Set the maximum password age of `lara` to **45** days, then save the output of `chage -l lara` in **`/root/lara-aging.txt`**.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: lara, max_days: 45 }
+      - { type: output_file, path: /root/lara-aging.txt, reference: "chage -l lara", sort: false }
+
+  - id: mike-restore
+    title: Restore an expired account
+    description: The account `mike` expired in the past and he cannot log in. Make the account valid again with no end date. Do not change his password.
+    skills: [passwords, users]
+    checks:
+      - { type: command, run: "chage -l mike | grep -i 'Account expires' | grep -qi never", label: "mike's account never expires" }
+
+  - id: omar-min
+    title: Minimum age
+    description: '`omar` may not change his password more often than once every **2** days.'
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: omar, min_days: 2 }
+
+  - id: pia-two
+    title: Warning and inactivity together
+    description: Warn `pia` **5** days before her password expires, and lock her account **30** days after expiry.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: pia, warn_days: 5, inactive_days: 30 }
+
+  - id: ruth-stdin
+    title: Set a password without a prompt
+    description: Set the password of `ruth` to **`Ruth-Pass-2026`** without typing it at an interactive prompt (a script would do it this way).
+    skills: [passwords]
+    checks:
+      - { type: password_matches, user: ruth, password: Ruth-Pass-2026 }
+
+  - id: sven-expiry
+    title: Another end date
+    description: The account of `sven` must expire on **2029-01-01**.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: sven, expire_date: "2029-01-01" }
+
+  - id: xavi-combo
+    title: Three limits at once
+    description: For `xavi` set the maximum age to **30**, the minimum age to **3** and the warning period to **5** days, with one command.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: xavi, max_days: 30, min_days: 3, warn_days: 5 }
+
+  - id: zoe-four
+    title: Four limits
+    description: For `zoe` set min **1**, max **120**, warning **10** and inactivity **15** days.
+    skills: [passwords]
+    checks:
+      - { type: password_aging, user: zoe, min_days: 1, max_days: 120, warn_days: 10, inactive_days: 15 }
+
+  - id: new-default
+    title: Defaults for future accounts
+    description: |
+      Accounts created from now on must get a maximum password age of **120** days and a warning of **10** days without
+      anyone running `chage` on them. Then create the user **`iris`** and confirm that she picked the values up.
+    skills: [passwords]
+    checks:
+      - { type: login_defs, key: PASS_MAX_DAYS, value: "120" }
+      - { type: login_defs, key: PASS_WARN_AGE, value: "10" }
+      - { type: password_aging, user: iris, max_days: 120, warn_days: 10 }
+
+  - id: vera-new
+    title: New account that must change its password
+    description: Create the user **`vera`** with the password **`Vera-Start-1`** and require her to change it at the first login.
+    skills: [passwords, users]
+    checks:
+      - { type: user_exists, user: vera }
+      - { type: password_matches, user: vera, password: Vera-Start-1 }
+      - { type: password_aging, user: vera, must_change: true }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  ```bash
+  chage -M 90 alice
+  chage -m 7 -M 60 -W 14 bruno
+  chage -I 10 carla
+  chage -d 0 dan                       # last change = epoch, so the password is expired
+  chage -E 2028-06-30 eva
+  echo 'finn:Finn-Pass-2026' | chpasswd
+  passwd -l gina
+  chage -M 180 -W 21 hugo
+  echo 'jack:Jack#Start1' | chpasswd
+  chage -d 0 kara
+  chage -M 45 lara; chage -l lara > /root/lara-aging.txt
+  chage -E -1 mike                     # -1 removes the account expiry date
+  chage -m 2 omar
+  chage -W 5 -I 30 pia
+  echo 'Ruth-Pass-2026' | passwd --stdin ruth
+  chage -E 2029-01-01 sven
+  chage -M 30 -m 3 -W 5 xavi
+  chage -m 1 -M 120 -W 10 -I 15 zoe
+  sed -i 's/^PASS_MAX_DAYS.*/PASS_MAX_DAYS   120/; s/^PASS_WARN_AGE.*/PASS_WARN_AGE   10/' /etc/login.defs
+  useradd iris
+  useradd vera; echo 'vera:Vera-Start-1' | chpasswd; chage -d 0 vera
+  ```
+  - `chage -d 0` expires the password; `-E -1` clears the account expiry date.
+  - `login.defs` is read when an account is created: existing users keep their values, which is why the task creates `iris` afterwards.
+  - Set the password before `chage -d 0`: `chpasswd` resets the last-change date to today.
+  - Needs verification on a real RHEL 10 VM: whether `passwd --stdin` is still shipped, and the `passwd -S` status letters.
+tags: [passwords, chage, login.defs]

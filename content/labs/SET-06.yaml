@@ -1,0 +1,245 @@
+id: SET-06
+title: "Task set 6: files, links and find"
+version: 1
+mode: independent
+level: foundation
+minutes: 45
+summary: Twenty independent file management tasks - symbolic and hard links, copying and moving, creating trees, timestamps, find with actions, and small reports.
+story: |
+  A shared work area `/srv/f` on **servera** needs tidying. Each ticket uses its own files, so you can do them in any order.
+  Where a ticket says "keep", an extra deletion or a copy that loses data fails the check.
+objectives: [TOOLS-08, TOOLS-09, TOOLS-01]
+skills: [files, shell-basics]
+commands: [ln, cp, mv, rm, mkdir, touch, find, ls, stat, rmdir]
+prerequisites: [FUND-01]
+learning:
+  - Create symbolic and hard links and tell them apart
+  - Copy, move and rename files and trees without losing attributes
+  - Create nested directories and many files at once
+  - Find files by name, type and emptiness and act on the result
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: file-content, with: { path: /srv/f/data1.txt, content: data1 } }
+  - { component: file-content, with: { path: /srv/f/data2.txt, content: data2 } }
+  - { component: file-content, with: { path: /srv/f/data3.txt, content: data3 } }
+  - { component: file-content, with: { path: /srv/f/data4.txt, content: data4, mode: "0640" } }
+  - { component: file-content, with: { path: /srv/f/tree5/one.txt, content: one } }
+  - { component: file-content, with: { path: /srv/f/tree5/sub/two.txt, content: two } }
+  - { component: file-content, with: { path: /srv/f/old6.txt, content: old6 } }
+  - { component: directory, with: { path: /srv/f/archive6 } }
+  - { component: directory, with: { path: /srv/f/empty7/a } }
+  - { component: directory, with: { path: /srv/f/empty7/b } }
+  - { component: file-content, with: { path: /srv/f/empty7/keep/file.txt, content: keep } }
+  - { component: file-content, with: { path: /srv/f/stamp9, content: stamp } }
+  - { component: file-content, with: { path: /srv/f/etc11/a.conf, content: a } }
+  - { component: file-content, with: { path: /srv/f/etc11/sub/b.conf, content: b } }
+  - { component: file-content, with: { path: /srv/f/etc11/other.txt, content: o } }
+  - { component: directory, with: { path: /srv/f/confs11 } }
+  - { component: file-content, with: { path: /srv/f/find12/full.txt, content: full } }
+  - { component: file-content, with: { path: /srv/f/find12/sub/tiny1.txt, content: "" } }
+  - { component: file-content, with: { path: /srv/f/tmp13/a.tmp, content: t } }
+  - { component: file-content, with: { path: /srv/f/tmp13/sub/b.tmp, content: t } }
+  - { component: file-content, with: { path: /srv/f/tmp13/keep.txt, content: keep } }
+  - { component: file-content, with: { path: /srv/f/real14.txt, content: real14 } }
+  - { component: symlink, with: { path: /srv/f/link14, target: /srv/f/missing14.txt } }
+  - { component: file-content, with: { path: /srv/f/data15.txt, content: data15 } }
+  - { component: file-content, with: { path: /srv/f/data16.txt, content: data16 } }
+  - { component: file-content, with: { path: /srv/f/odd17/-oldfile17, content: odd } }
+  - { component: file-content, with: { path: /srv/f/odd17/sibling.txt, content: sib } }
+  - { component: file-content, with: { path: /srv/f/releases/v1/app.txt, content: v1 } }
+  - { component: file-content, with: { path: /srv/f/releases/v2/app.txt, content: v2 } }
+  - { component: symlink, with: { path: /srv/f/current18, target: /srv/f/releases/v1 } }
+  - { component: file-content, with: { path: /srv/f/tree19/x/one.txt, content: 1 } }
+  - { component: file-content, with: { path: /srv/f/tree19/y.txt, content: 2 } }
+  - { component: file-content, with: { path: /srv/f/script20.sh, content: "#!/bin/bash\necho hi" } }
+tasks:
+  - id: symlink-abs
+    title: A symbolic link
+    description: Create the symbolic link **`/srv/f/link1`** that points to `/srv/f/data1.txt`.
+    skills: [files]
+    checks:
+      - { type: symlink, path: /srv/f/link1, target: /srv/f/data1.txt }
+
+  - id: symlink-rel
+    title: A relative symbolic link
+    description: Create **`/srv/f/rel2`** as a symbolic link whose target is the *relative* name `data2.txt`.
+    skills: [files]
+    checks:
+      - { type: command, run: "[ \"$(readlink /srv/f/rel2)\" = data2.txt ]", label: "rel2 points to the relative name data2.txt" }
+      - { type: command, run: "[ \"$(cat /srv/f/rel2)\" = data2 ]", label: "rel2 resolves to the content" }
+
+  - id: hardlink
+    title: A hard link
+    description: Create **`/srv/f/hard3`** as a hard link to `/srv/f/data3.txt`.
+    skills: [files]
+    checks:
+      - { type: hardlink, path: /srv/f/hard3, other: /srv/f/data3.txt }
+
+  - id: cp-preserve
+    title: Copy and keep the attributes
+    description: Copy `/srv/f/data4.txt` to **`/srv/f/copy4.txt`** keeping its mode and modification time.
+    skills: [files]
+    checks:
+      - { type: mode, path: /srv/f/copy4.txt, mode: "0640" }
+      - { type: command, run: "[ \"$(stat -c %Y /srv/f/copy4.txt)\" = \"$(stat -c %Y /srv/f/data4.txt)\" ]", label: "copy4.txt has the same modification time" }
+
+  - id: cp-tree
+    title: Copy a directory tree
+    description: Copy the whole directory `/srv/f/tree5` (with its subdirectory) to **`/srv/f/tree5-copy`**. The original stays.
+    skills: [files]
+    checks:
+      - { type: command, run: "diff -r /srv/f/tree5 /srv/f/tree5-copy", label: "The copy has the same content" }
+
+  - id: mv-rename
+    title: Move and rename in one step
+    description: Move `/srv/f/old6.txt` into `/srv/f/archive6/` under the new name **`new6.txt`**.
+    skills: [files]
+    checks:
+      - { type: path_exists, path: /srv/f/archive6/new6.txt, kind: file }
+      - { type: path_absent, path: /srv/f/old6.txt }
+      - { type: file_contains, path: /srv/f/archive6/new6.txt, pattern: old6, fixed: true }
+
+  - id: rmdir-empty
+    title: Remove only the empty directories
+    description: Under `/srv/f/empty7` remove the two empty directories `a` and `b`. The directory `keep` with its file stays.
+    skills: [files]
+    checks:
+      - { type: path_absent, path: /srv/f/empty7/a }
+      - { type: path_absent, path: /srv/f/empty7/b }
+      - { type: path_exists, path: /srv/f/empty7/keep/file.txt, kind: file }
+
+  - id: mkdir-parents
+    title: A nested directory
+    description: Create the directory **`/srv/f/a8/b8/c8`**, including the parents that do not exist.
+    skills: [files]
+    checks:
+      - { type: path_exists, path: /srv/f/a8/b8/c8, kind: dir }
+
+  - id: touch-date
+    title: Set a modification time
+    description: Set the modification time of `/srv/f/stamp9` to **2025-01-01 12:00**. Its content stays.
+    skills: [files]
+    checks:
+      - { type: command, run: "[ \"$(date -d @$(stat -c %Y /srv/f/stamp9) '+%F %H:%M')\" = '2025-01-01 12:00' ]", label: "stamp9 has the requested time" }
+      - { type: file_contains, path: /srv/f/stamp9, pattern: stamp, fixed: true }
+
+  - id: brace
+    title: Many files, one command
+    description: Create the five empty files **`/srv/f/rep10/day1.log`** to **`day5.log`**. The directory does not exist yet.
+    skills: [files, shell-basics]
+    checks:
+      - { type: path_exists, path: /srv/f/rep10/day1.log, kind: file }
+      - { type: path_exists, path: /srv/f/rep10/day2.log, kind: file }
+      - { type: path_exists, path: /srv/f/rep10/day3.log, kind: file }
+      - { type: path_exists, path: /srv/f/rep10/day4.log, kind: file }
+      - { type: path_exists, path: /srv/f/rep10/day5.log, kind: file }
+
+  - id: find-copy
+    title: Collect the configuration files
+    description: Copy every file named `*.conf` found anywhere under `/srv/f/etc11` into the flat directory `/srv/f/confs11`. Do not copy other files, and leave the originals.
+    skills: [files]
+    checks:
+      - { type: path_exists, path: /srv/f/confs11/a.conf, kind: file }
+      - { type: path_exists, path: /srv/f/confs11/b.conf, kind: file }
+      - { type: path_absent, path: /srv/f/confs11/other.txt }
+      - { type: path_exists, path: /srv/f/etc11/sub/b.conf, kind: file }
+
+  - id: find-small
+    title: List the tiny files
+    description: Write the full paths of all regular files smaller than 3 bytes below `/srv/f/find12` into **`/root/empty-files.txt`**, one per line.
+    skills: [files]
+    checks:
+      - { type: output_file, path: /root/empty-files.txt, reference: "find /srv/f/find12 -type f -size -3c" }
+
+  - id: find-delete
+    title: Delete by pattern
+    description: Delete every file whose name ends in `.tmp` anywhere below `/srv/f/tmp13`. Other files stay.
+    skills: [files]
+    checks:
+      - { type: command, run: "[ -z \"$(find /srv/f/tmp13 -name '*.tmp')\" ]", label: "No .tmp file is left" }
+      - { type: path_exists, path: /srv/f/tmp13/keep.txt, kind: file }
+
+  - id: fix-link
+    title: Repair a dangling link
+    description: '`/srv/f/link14` points to a file that does not exist. Make it point to `/srv/f/real14.txt`, keeping the same link name.'
+    skills: [files]
+    checks:
+      - { type: symlink, path: /srv/f/link14, target: /srv/f/real14.txt }
+
+  - id: inode
+    title: Record an inode number
+    description: Write the inode number of `/srv/f/data15.txt` (only the number) to **`/root/inode15.txt`**.
+    skills: [files]
+    checks:
+      - { type: output_file, path: /root/inode15.txt, reference: "stat -c %i /srv/f/data15.txt", sort: false }
+
+  - id: link-count
+    title: Three names for one file
+    description: Make `/srv/f/data16.txt` reachable under two more names, **`/srv/f/hard16a`** and **`/srv/f/hard16b`**, so that all three share one inode and the link count is 3.
+    skills: [files]
+    checks:
+      - { type: hardlink, path: /srv/f/hard16a, other: /srv/f/data16.txt }
+      - { type: hardlink, path: /srv/f/hard16b, other: /srv/f/data16.txt }
+      - { type: command, run: "[ \"$(stat -c %h /srv/f/data16.txt)\" = 3 ]", label: "The link count is 3" }
+
+  - id: odd-name
+    title: A file whose name starts with a dash
+    description: Delete the file `-oldfile17` in `/srv/f/odd17`. The file `sibling.txt` next to it stays.
+    skills: [files, shell-basics]
+    checks:
+      - { type: path_absent, path: /srv/f/odd17/-oldfile17 }
+      - { type: path_exists, path: /srv/f/odd17/sibling.txt, kind: file }
+
+  - id: switch-release
+    title: Switch the current release
+    description: '`/srv/f/current18` is a symbolic link to the release `v1`. Make it point to `/srv/f/releases/v2`; both releases stay.'
+    skills: [files]
+    checks:
+      - { type: symlink, path: /srv/f/current18, target: /srv/f/releases/v2 }
+      - { type: path_exists, path: /srv/f/releases/v1/app.txt, kind: file }
+
+  - id: ls-tree
+    title: Save a recursive listing
+    description: Write the recursive listing of `/srv/f/tree19` (as `ls -R` prints it) into **`/root/tree19.txt`**.
+    skills: [files]
+    checks:
+      - { type: output_file, path: /root/tree19.txt, reference: "ls -R /srv/f/tree19", sort: false }
+
+  - id: file-type
+    title: What kind of file is it?
+    description: Write the description that the `file` command gives for `/srv/f/script20.sh` (without the file name, `-b`) into **`/root/script20-type.txt`**.
+    skills: [files]
+    checks:
+      - { type: output_file, path: /root/script20-type.txt, reference: "file -b /srv/f/script20.sh", sort: false }
+grading: { reboot: false, pass_score: 90 }
+solution: |
+  ```bash
+  ln -s /srv/f/data1.txt /srv/f/link1
+  ln -s data2.txt /srv/f/rel2               # relative target, resolved from the link's directory
+  ln /srv/f/data3.txt /srv/f/hard3
+  cp -p /srv/f/data4.txt /srv/f/copy4.txt
+  cp -r /srv/f/tree5 /srv/f/tree5-copy
+  mv /srv/f/old6.txt /srv/f/archive6/new6.txt
+  rmdir /srv/f/empty7/a /srv/f/empty7/b
+  mkdir -p /srv/f/a8/b8/c8
+  touch -d '2025-01-01 12:00' /srv/f/stamp9
+  mkdir /srv/f/rep10; touch /srv/f/rep10/day{1..5}.log
+  find /srv/f/etc11 -name '*.conf' -exec cp {} /srv/f/confs11/ \;
+  find /srv/f/find12 -type f -size -3c > /root/empty-files.txt
+  find /srv/f/tmp13 -name '*.tmp' -delete
+  ln -sfn /srv/f/real14.txt /srv/f/link14
+  stat -c %i /srv/f/data15.txt > /root/inode15.txt
+  ln /srv/f/data16.txt /srv/f/hard16a; ln /srv/f/data16.txt /srv/f/hard16b
+  rm -- /srv/f/odd17/-oldfile17             # or: rm ./-oldfile17
+  ln -sfn /srv/f/releases/v2 /srv/f/current18
+  ls -R /srv/f/tree19 > /root/tree19.txt
+  file -b /srv/f/script20.sh > /root/script20-type.txt
+  ```
+  - A relative symlink target is read from the link's own directory, not from where you ran `ln`.
+  - `ln -sfn` replaces an existing link; `-n` stops it from descending into a link that points at a directory.
+  - A hard link shares the inode, so the link count (`stat -c %h`) grows and the data survives as long as one name is left.
+  - `--` ends option parsing; without it, `rm -oldfile17` is read as options.
+  - `find ... -delete` implies `-depth`; put the tests before it or it deletes everything it visits.
+tags: [files, links, find, cp, mv]
