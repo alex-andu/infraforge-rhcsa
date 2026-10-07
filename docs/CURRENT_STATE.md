@@ -5,12 +5,14 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Completed
 
+- **Umask explanations** fixed (branch `claude/project-thread-qugawm`, not yet merged): the six places that
+  subtracted digits now describe the mask as clearing bits, and quiz question pm-09 (umask 0033) covers an odd digit.
 - **V1 platform** (PR #1): Fastify server, SQLite, auth, content loader with zod validation, Proxmox client, IPAM,
   lab orchestrator (clone → cloud-init → prepare → snapshot → grade → reset → destroy), grader with live and
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
   - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
-  - 230 quiz questions, 126 commands with drills and 131 glossary terms
+  - 231 quiz questions, 126 commands with drills and 131 glossary terms
   - 66 labs and 72 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
@@ -53,11 +55,6 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Known bugs and issues
 
-- **Content error (umask).** Four worked explanations compute default modes by subtracting digits
-  ("666 − 027 = 640"), which is wrong arithmetic. The lesson body is correct. The four places:
-  - `content/commands/files.yaml`, umask entry: one example and one drill
-  - `content/quizzes/permissions.yaml`, the umask question's option b
-  - `content/labs/PERM-02.yaml`, around line 198
 - **RHEL 10 claims to check on a real VM.** Nobody has checked these:
   - the password hash prefix: `passwords-sudo.md` says `$6$`; RHEL 10 may default to yescrypt `$y$`
   - which of `last`, `lastlog` and `lastlog2` ship
@@ -117,14 +114,13 @@ journalctl -u infraforge-rhcsa -f
 The package repository on the CT is `systemctl status rhel10-repo` (python3 http.server serving `/srv/rhel10` on
 port 8082).
 
-## Next 10 tasks, in priority order
+## Next tasks, in priority order
 
-1. Fix the umask arithmetic in the four places listed above, and add one quiz question with an odd mask digit.
-2. With Alex, run TRB-04 (console + root password recovery) and SW-03 (local repo) on real VMs, and fix what breaks.
-3. With Alex, smoke-test one lab per chapter on real VMs (guided, then troubleshooting), recording each result.
-4. Run MOCK-01 end to end on real VMs, including the reboot grading pass.
-5. Check the RHEL 10 claims listed under Known bugs on a lab VM, then correct the lessons.
-6. Write the high-priority book gaps, in your own words (see `book-gaps/`):
+1. With Alex, run TRB-04 (console + root password recovery) and SW-03 (local repo) on real VMs, and fix what breaks.
+2. With Alex, smoke-test one lab per chapter on real VMs (guided, then troubleshooting), recording each result.
+3. Run MOCK-01 end to end on real VMs, including the reboot grading pass.
+4. Check the RHEL 10 claims listed under Known bugs on a lab VM, then correct the lessons.
+5. Write the high-priority book gaps, in your own words (see `book-gaps/`):
    - netmask, prefix and broadcast basics
    - IPv6 notation rules
    - a local repository from the ISO, plus a new lab SW-06
@@ -132,11 +128,11 @@ port 8082).
    - the chmod `=` operator
    - restrictive mount options
    - `fdisk`/`gdisk`
-7. Add an exam-task category for boot and recovery, put root password recovery first in MOCK-03 and MOCK-04, and
+6. Add an exam-task category for boot and recovery, put root password recovery first in MOCK-03 and MOCK-04, and
    let MOCK-05 draw from the new category. The category needs `boot` added to `ExamTaskCategory` in
    `shared/schema.ts`.
-8. Add an `at`-job exam task with an `at_job` check type, unit tests and an entry in `docs/CHECKS.md`.
-9. Write the medium-priority book gaps chapter by chapter, and grow the thinnest quizzes (tuning, time-sync,
+7. Add an `at`-job exam task with an `at_job` check type, unit tests and an entry in `docs/CHECKS.md`.
+8. Write the medium-priority book gaps chapter by chapter, and grow the thinnest quizzes (tuning, time-sync,
    flatpak, troubleshooting-method, bootloader, exam-strategy: 5 questions each).
-10. Ask Alex whether to add a Containers/Podman Beyond lesson. If yes, use Quadlet `.container` files and UBI 10
+9. Ask Alex whether to add a Containers/Podman Beyond lesson. If yes, use Quadlet `.container` files and UBI 10
     images, and keep it out of the mock exams.

@@ -90,7 +90,7 @@ tasks:
       - title: Create the directory and look at what it inherited
         explain: |
           A directory created inside a setgid directory gets the parent's **group** and **also the setgid bit**, so
-          the rule propagates down the tree. The rest comes from root's umask 0022 (777 - 022 = 755).
+          the rule propagates down the tree. The rest comes from root's umask 0022, which clears `w` from group and others (777 becomes 755).
         command: mkdir /srv/finance/reports && ls -ld /srv/finance/reports
         expected: drwxr-sr-x. 2 root finance 6 Oct  4 10:05 /srv/finance/reports
       - title: Remove access for others - symbolic
@@ -195,7 +195,7 @@ tasks:
           keeps the file owned by fiona.
         command: echo 'umask 027' >> /home/fiona/.bashrc
       - title: Verify with a fresh login
-        explain: 666 - 027 → 640 for files, 777 - 027 → 750 for directories.
+        explain: The mask 027 clears `w` from the group and `rwx` from others, so new files get 640 and new directories 750.
         command: su - fiona -c 'umask; touch /tmp/fiona-test; ls -l /tmp/fiona-test; rm /tmp/fiona-test'
         expected: |
           0027

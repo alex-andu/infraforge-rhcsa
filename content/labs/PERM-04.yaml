@@ -99,7 +99,7 @@ tasks:
     skills: [umask]
     hints:
       - The bits a new file gets come from the creating process's umask, not from the directory.
-      - "`su - lena -c umask` shows the current value. 666 - 022 = 644: group write is removed."
+      - "`su - lena -c umask` shows the current value. The mask 022 clears group and others write, so 666 becomes 644."
       - A umask typed at the prompt is lost when the shell ends. Login shells read `~/.bash_profile`, which sources `~/.bashrc`.
       - "`echo 'umask 0007' >> /home/lena/.bashrc` (same for omar), then `su - lena -c umask`."
     checks:
