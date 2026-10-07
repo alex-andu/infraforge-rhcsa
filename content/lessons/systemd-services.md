@@ -8,7 +8,7 @@ summary: Control services now and at boot, read unit state precisely, find why a
 objectives: [DEPLOY-02, RUN-09, NET-03, DEPLOY-03, RUN-01, RUN-02, RUN-07]
 skills: [systemd, boot, logs]
 commands: [systemctl, journalctl, ss, ps, chmod, shutdown]
-labs: [SYS-01, SYS-02, SYS-03]
+labs: [SYS-01, SYS-02, SYS-03, SYS-04]
 terms: [systemd, unit, target, default-target, enabled-unit, masked-unit, journal, persistent-journal, exit-203, rescue-target, emergency-target]
 related: [boot-troubleshooting, selinux-troubleshooting]
 sources:

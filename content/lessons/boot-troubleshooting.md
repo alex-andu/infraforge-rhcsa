@@ -8,7 +8,7 @@ summary: Reboot and shut down cleanly, choose the target a server boots into, in
 objectives: [RUN-01, RUN-02, RUN-03, DEPLOY-03, STOR-05, RUN-07]
 skills: [boot, fstab, logs]
 commands: [systemctl, journalctl, findmnt, mount, blkid, grubby]
-labs: [TRB-01, TRB-04, BOOT-03]
+labs: [TRB-01, TRB-04, BOOT-03, BOOT-04]
 terms: [target, default-target, rescue-target, emergency-target, grub, kernel-command-line, initramfs, fstab, persistent-journal]
 related: [systemd-services, persistent-mounts-swap, selinux-fundamentals]
 sources:

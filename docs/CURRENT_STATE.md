@@ -13,7 +13,7 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
   - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
   - 240 quiz questions, 131 commands with drills and 134 glossary terms
-  - 68 labs and 78 exam tasks
+  - 70 labs and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -42,6 +42,10 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   console lab BOOT-03 (targets, rescue and emergency mode), command `shutdown`, three quiz questions and a "which
   stop point for which failure" table in `boot-troubleshooting`. Components `exam-boot-arg-added`,
   `exam-scheduled-reboot` and `root-password-lab`. Never run on a real VM.
+
+- **Content expansion, batch 3**: troubleshooting labs BOOT-04 (pre-flight check before a scheduled reboot: default
+  target, leftover kernel argument, mandatory mount of an optional disk) and SYS-04 (masked dependency, double
+  `ExecStart=` in a drop-in, ordering vs requirement), with the component `shop-stack`. Never run on a real VM.
 
 ## Partially completed
 
