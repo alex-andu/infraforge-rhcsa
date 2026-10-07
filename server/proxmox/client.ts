@@ -111,6 +111,8 @@ export class PveClient {
   /** Asynchronous config update (returns a task UPID when Proxmox has to allocate storage, else null). */
   updateConfig(node: string, vmid: number, params: Params) { return this.request<string | null>('POST', `/nodes/${node}/qemu/${vmid}/config`, params); }
   start(node: string, vmid: number) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/status/start`); }
+  /** Hard reset; Proxmox accepts no timeout here (unlike reboot and shutdown). */
+  reset(node: string, vmid: number) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/status/reset`); }
   stop(node: string, vmid: number) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/status/stop`); }
   shutdown(node: string, vmid: number, timeout = 60) { return this.request<string>('POST', `/nodes/${node}/qemu/${vmid}/status/shutdown`, { timeout, forceStop: true }); }
   /** vmstate: include RAM, so a rollback resumes the running system instead of booting from disk. */
