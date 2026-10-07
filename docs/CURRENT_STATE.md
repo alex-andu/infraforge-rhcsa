@@ -1,11 +1,11 @@
 # Current state
 
-Snapshot for a fresh working session. Last updated 2026-10-07 (main at `82131be`, PR #8 merged).
+Snapshot for a fresh working session. Last updated 2026-10-07 (main at `198f380`, PR #10 merged).
 Content numbers come from `npm run content:check`; test numbers from `npx vitest run`.
 
 ## Completed
 
-- **Umask explanations** fixed (branch `claude/project-thread-qugawm`, not yet merged): the six places that
+- **Umask explanations** fixed (PR #10, merged): the six places that
   subtracted digits now describe the mask as clearing bits, and quiz question pm-09 (umask 0033) covers an odd digit.
 - **V1 platform** (PR #1): Fastify server, SQLite, auth, content loader with zod validation, Proxmox client, IPAM,
   lab orchestrator (clone → cloud-init → prepare → snapshot → grade → reset → destroy), grader with live and
@@ -18,6 +18,9 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
   See [CONTENT_STATUS](CONTENT_STATUS.md).
+- **TRB-04 and SW-03 verified on real RHEL 10 VMs** (2026-10-07, run by Alex). Both work as expected; no lab
+  content changed. TRB-04 covers console-only root password recovery, SW-03 the local repository served from CT 106.
+  Alex reported the result; no raw output is stored in the repo.
 - **Real Proxmox integration** (2026-10-07), verified end to end with Alex. The platform runs in CT 106 on
   prox-host-00 and clones RHEL 10.2 template 8000 on prox-host-01. Lab USR-01 ran the full cycle: clone, terminal,
   check with reboot, destroy. Every row in Settings → Infrastructura de laborator is green.
@@ -32,13 +35,13 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Partially completed
 
-- **Real-VM verification of content.** Only USR-01 has run on real RHEL 10. The other 65 labs, the 72 exam tasks and
+- **Real-VM verification of content.** Only USR-01, TRB-04 and SW-03 have run on real RHEL 10. The other 63 labs, the 72 exam tasks and
   the mock exams have been tested only with these:
   - unit tests
   - `bash -n` rendering of every lab script and check
   - a Proxmox test double (`server/testing/fake-pve.ts`)
 
-  Next to try: TRB-04 (root password, needs the console) and SW-03 (uses the local repo).
+  Next to try: one guided and one troubleshooting lab per chapter (see Next tasks, item 2).
 - **Content expansion from the RHEL 9 study guide Alex uploaded** (2026-10-07). The gap analysis is done; nothing
   is written yet.
   - Reports: `/mnt/project-files/infraforge-rhcsa-content/book-gaps/gaps-ch*.md` (a shared project folder, not in
@@ -116,7 +119,7 @@ port 8082).
 
 ## Next tasks, in priority order
 
-1. With Alex, run TRB-04 (console + root password recovery) and SW-03 (local repo) on real VMs, and fix what breaks.
+1. ~~With Alex, run TRB-04 and SW-03 on real VMs.~~ Done 2026-10-07, both pass.
 2. With Alex, smoke-test one lab per chapter on real VMs (guided, then troubleshooting), recording each result.
 3. Run MOCK-01 end to end on real VMs, including the reboot grading pass.
 4. Check the RHEL 10 claims listed under Known bugs on a lab VM, then correct the lessons.
