@@ -11,9 +11,9 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   lab orchestrator (clone → cloud-init → prepare → snapshot → grade → reset → destroy), grader with live and
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
-  - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
-  - 256 quiz questions, 138 commands with drills and 140 glossary terms
-  - 84 labs and 78 exam tasks
+  - 39 lessons, 6 of them Beyond RHCSA (about 58k words)
+  - 276 quiz questions, 141 commands with drills and 150 glossary terms
+  - 88 labs and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -77,7 +77,6 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Not started
 
-- Containers / Podman as Beyond RHCSA material. Not an RHEL 10 EX200 objective; Alex has not decided.
 - An exam-task category for boot and recovery (RUN-01/02/03, DEPLOY-06). Nothing yet: no task, no `at`-job task, and
   no `at_job` check type.
 - Command drills graded on a real sandbox VM. Drills are graded by regex today (see Decisions).
@@ -163,8 +162,6 @@ port 8082).
 7. Add an `at`-job exam task with an `at_job` check type, unit tests and an entry in `docs/CHECKS.md`.
 8. Write the medium-priority book gaps chapter by chapter, and grow the thinnest quizzes (tuning, time-sync,
    flatpak, troubleshooting-method, bootloader, exam-strategy: 5 questions each).
-9. Ask Alex whether to add a Containers/Podman Beyond lesson. If yes, use Quadlet `.container` files and UBI 10
-    images, and keep it out of the mock exams.
 
 ### Content expansion, batch 6 (software)
 
@@ -185,3 +182,11 @@ see the lab solutions.
 STG-07 (grow a mounted ext4 partition with parted resizepart + resize2fs, relabel, `noexec,nosuid` in fstab); command
 `resize2fs` (with tune2fs/xfs_admin); lesson sections on growing partitions, mount options, /etc/skel and who/last;
 quiz pf-08/09, ug-09. Needs real-VM verification: see the STG-07 solution.
+
+### Content expansion, batch 9 (Beyond RHCSA)
+
+Four lessons flagged `beyond: true` (outside the COMPLETE rule): `apache-vhosts` (lab WEB-01), `kernel-modules` (KMOD-01),
+`cockpit` (COCKPIT-01) and `containers-podman` (POD-01, Quadlet, UBI 10 httpd image, `requires: [internet]`). Each has a
+quiz of five questions, glossary terms in `beyond-extra.yaml`, and a skill in the new BEYOND skill group. Commands
+`apachectl`, `modprobe` (with lsmod/modinfo) and `podman` carry `beyond: true`. None of it is in a mock exam or exam-task
+catalog. Never run on a real VM; each lab solution lists what to verify.

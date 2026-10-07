@@ -9,7 +9,7 @@ reasoning, is in [IMPLEMENTATION_PLAN](IMPLEMENTATION_PLAN.md) §2.
 |---|---|
 | Standalone product | Built from scratch. Take **nothing** from `alex-andu/infraforge-vcf`: no code, patterns, content or design. Alex said: "nu lua nimic din infraforge-vcf". |
 | Exam target | RHEL 10 EX200. The objective list in `content/objectives.yaml` is copied verbatim from redhat.com. Ids are stable; never reuse a retired id. |
-| Containers | Not on the RHEL 10 objective list, so not taught as exam material. At most Beyond RHCSA content, and only if Alex asks. |
+| Containers | Not on the RHEL 10 objective list, so not taught as exam material. Alex asked for them (2026-10-07), so they exist only as Beyond RHCSA content: lesson `containers-podman`, lab POD-01 (`requires: [internet]`), never in a mock exam. |
 | Beyond material | Marked `beyond: true`. It is left out of the COMPLETE rule and of exam readiness. |
 | Language | Romanian UI: menus, buttons, server status and error messages, with diacritics. Lessons, quizzes, commands, labs, exams, check labels, objectives, glossary and `docs/` stay in English, so terminology matches man pages and EX200. |
 | COMPLETE chapter | Needs theory, commands, visuals, verification, common failures, a guided lab, an independent lab, a troubleshooting lab, a quiz, a cheat sheet and EX200 mapping. Computed in `server/content/completeness.ts`; a test fails if any chapter is incomplete. |

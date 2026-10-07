@@ -27,3 +27,15 @@ terms:
     term: Socket activation
     definition: A systemd mechanism in which a .socket unit listens on a port and starts the matching service only when the first connection arrives.
     see: [cockpit]
+  - id: container
+    term: Container
+    definition: An isolated group of Linux processes started from an image, with its own view of files, network and processes. Not a virtual machine; it shares the host kernel.
+    see: [image, quadlet]
+  - id: image
+    term: Container image
+    definition: A read-only template made of layers, identified by a registry name and tag, from which containers are started.
+    see: [container]
+  - id: quadlet
+    term: Quadlet
+    definition: The Podman mechanism that turns a .container file in /etc/containers/systemd into a systemd service at daemon-reload. It replaces podman generate systemd.
+    see: [container]

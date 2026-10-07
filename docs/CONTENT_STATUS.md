@@ -4,7 +4,7 @@ State on 2026-10-07 (main `82131be`). The counts come from the content loader (`
 0 warnings). "Verified" means the item ran on a real RHEL 10 VM. Everything else has passed only the schema and
 cross-reference checks, `bash -n` rendering and the Proxmox test double.
 
-## RHCSA theory modules (15 chapters, 35 lessons)
+## RHCSA theory modules (15 chapters, 39 lessons)
 
 All 15 chapters meet the COMPLETE rule. Each lesson has the full section structure (Introduction → Cheat Sheet).
 The words/questions column gives each lesson's word count and its number of quiz questions.
@@ -19,7 +19,7 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 6 | Software management | dnf-repositories 1796/6, flatpak 1763/5 | SW-01…05 (SW-03 ✅ verified) |
 | 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01 |
 | 8 | firewalld | firewalld 1759/7 | FW-01…03 |
-| 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4 | SEL-01…03, SEL-TRB-01 |
+| 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4, apache-vhosts (Beyond) | SEL-01…03, SEL-TRB-01 |
 | 10 | Partitions, file systems, swap | partitions-filesystems 2241/7, persistent-mounts-swap 1994/7 | STG-01, STG-05, STG-06, TRB-01 |
 | 11 | LVM | lvm 2048/8, lvm-snapshots (Beyond) 1683/4 | LVM-01…04 |
 | 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01 |
@@ -68,7 +68,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Quizzes
 
-- 256 questions over 35 quiz files, one per lesson.
+- 276 questions over 39 quiz files, one per lesson.
 - Types: single, multi, command (regex answers with a literal `example`) and order. Kinds: concept, command,
   output, scenario, order.
 - Thinnest quizzes, with 4-5 questions each: tuning, time-sync, flatpak, troubleshooting-method, bootloader,
@@ -77,7 +77,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Glossary
 
-- 140 terms: `content/glossary/terms.yaml` plus `permissions-extra.yaml`, `network-extra.yaml` and `software-extra.yaml` (software, logrotate, atd). The loader reads every `*.yaml` file in that folder.
+- 150 terms: `content/glossary/terms.yaml` plus `permissions-extra.yaml`, `network-extra.yaml` and `software-extra.yaml` (software, logrotate, atd) and `beyond-extra.yaml` (web, kernel modules, Cockpit, containers). The loader reads every `*.yaml` file in that folder.
 - Lessons link to terms with `[[term]]`, which shows a hover definition. Unresolved links fail `content:check`.
 - **Missing terms:**
   - software terms: package, repository, dependency, gpg key, package group, nvra
@@ -86,7 +86,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Commands
 
-- 138 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
+- 141 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
   verification, mistakes, related commands, an exam note and drills.
 - **Missing entries** (from the gap reports):
   - shutdown, fdisk, gdisk

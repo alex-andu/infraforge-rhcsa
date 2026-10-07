@@ -55,6 +55,7 @@ modules:
     lessons:
       - dnf-repositories
       - flatpak
+      - containers-podman
     track: [SW-03, SW-01, SW-02, SW-04, SW-05]
 
   - id: networking

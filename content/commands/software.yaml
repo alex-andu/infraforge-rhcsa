@@ -129,11 +129,11 @@ commands:
       - { flag: "ps -a / logs NAME / exec -it NAME sh", meaning: "List, read output, open a shell." }
       - { flag: "stop NAME / rm NAME", meaning: "Stop and remove." }
     examples:
-      - run: podman run -d --name web -p 8080:80 -v /srv/web:/usr/share/nginx/html:Z docker.io/library/nginx
-        explain: Publishes host port 8080 and serves /srv/web. Image availability depends on the registry the lab can reach.
+      - run: podman run -d --name web -p 8081:8080 -v /srv/web:/var/www/html:Z registry.access.redhat.com/ubi10/httpd-24
+        explain: Publishes host port 8081 and serves /srv/web. Image availability depends on the registry the lab can reach.
       - run: podman ps
         explain: Running containers.
-    verify: "`podman ps`, `curl http://localhost:8080/`, `podman logs NAME`."
+    verify: "`podman ps`, `curl http://localhost:8081/`, `podman logs NAME`."
     mistakes:
       - "Forgetting `:Z` on a bind mount: SELinux denies the container access to the directory."
       - "Expecting a rootless container to bind a port below 1024 without changing net.ipv4.ip_unprivileged_port_start."
@@ -141,8 +141,8 @@ commands:
     exam: "Containers are not on the RHEL 10 EX200 objective list."
     drills:
       - id: run
-        prompt: Run a detached container named web from the image docker.io/library/nginx, publishing host port 8080 to container port 80.
-        answers: ['podman run -d --name web -p 8080:80 docker\.io/library/nginx', 'podman run --name web -d -p 8080:80 docker\.io/library/nginx', 'podman run -d -p 8080:80 --name web docker\.io/library/nginx']
-        example: podman run -d --name web -p 8080:80 docker.io/library/nginx
+        prompt: Run a detached container named web from the image registry.access.redhat.com/ubi10/httpd-24, publishing host port 8081 to container port 808080.
+        answers: ['podman run -d --name web -p 8081:8080 registry\.access\.redhat\.com/ubi10/httpd-24', 'podman run --name web -d -p 8081:8080 registry\.access\.redhat\.com/ubi10/httpd-24', 'podman run -d -p 8081:8080 --name web registry\.access\.redhat\.com/ubi10/httpd-24']
+        example: podman run -d --name web -p 8081:8080 registry.access.redhat.com/ubi10/httpd-24
         explain: "`-d` detaches, `-p host:container` publishes the port."
 
