@@ -36,7 +36,28 @@ Read first: [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md) (status, run/deploy c
   - Check types: [docs/CHECKS.md](docs/CHECKS.md).
   - Components and faults: [docs/FAULTS.md](docs/FAULTS.md).
   - Content is data; adding a lab must not need source changes unless a new check type is required.
+# Context Management
 
+- Do not scan the entire repository by default.
+- Start with files directly relevant to the current task.
+- Use targeted search before opening large files.
+- Treat completed modules as stable unless tests indicate otherwise.
+- Do not regenerate existing educational content.
+- Do not modify unrelated modules.
+- Keep implementation scope narrow.
+- Update docs/CURRENT_STATE.md after completing meaningful work.
+  # Project State
+
+The authoritative project status is in:
+docs/CURRENT_STATE.md
+
+Architecture decisions:
+docs/DECISIONS.md
+
+Curriculum/content completion:
+docs/CONTENT_STATUS.md
+
+Do not store transient project history in CLAUDE.md.
 ## Commands
 
 ```bash
