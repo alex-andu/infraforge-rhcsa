@@ -1,0 +1,209 @@
+id: SET-20
+title: "Task set 20: cron, systemd timers and at"
+version: 1
+mode: independent
+level: intermediate
+minutes: 55
+summary: "Twenty independent scheduling tasks - user crontabs, /etc/cron.d, the cron.daily directory, systemd timer units and one-off at jobs."
+story: |
+  Housekeeping jobs for **servera** have to be scheduled. Each ticket is independent and names its own user or file. Schedules use the machine's local time. Nothing may actually run during the lab except where a ticket says so; use the commands exactly as written.
+objectives: ["DEPLOY-01"]
+skills: ["scheduling"]
+commands: ["crontab", "at", "systemctl"]
+prerequisites: ["SCHED-01"]
+learning:
+  - "Write crontab lines for users, /etc/cron.d and the cron.* directories"
+  - "Create service and timer unit pairs"
+  - "Queue and remove at jobs"
+  - "Read a user's scheduled jobs"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "local-users", "with": {"users": "ann bob cat dan eve fay gus hal maria tom"}}
+  - {"component": "crontab-entry", "with": {"user": "fay", "content": "15 3 * * * /usr/local/bin/old-job\n45 4 * * 1 /usr/local/bin/weekly-report\n"}}
+  - {"component": "crontab-entry", "with": {"user": "hal", "content": "30 6 * * * /usr/bin/id\n"}}
+  - {"component": "queued-at-job", "with": {"user": "tom", "command": "rm -rf /var/tmp/tom-old"}}
+  - {"component": "directory", "with": {"path": "/root/c"}}
+tasks:
+  - id: root-nightly
+    title: "A nightly job"
+    description: "The user root must run `/usr/local/bin/lab-backup.sh` every day at **02:00**."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "cron", "user": "root", "pattern": "^0\\s+2\\s+\\*\\s+\\*\\s+\\*\\s+/usr/local/bin/lab-backup\\.sh\\s*$"}
+
+  - id: ann-15
+    title: "Every fifteen minutes"
+    description: "The user `ann` must run `/usr/bin/date` every 15 minutes, appending its output to `/tmp/ann.log`."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "cron", "user": "ann", "pattern": "^(\\*/15|0,15,30,45)\\s+\\*\\s+\\*\\s+\\*\\s+\\*\\s+/usr/bin/date\\s*>>\\s*/tmp/ann\\.log"}
+
+  - id: bob-weekdays
+    title: "Weekdays at 08:30"
+    description: "The user `bob` must run `/usr/bin/id` on weekdays (Monday to Friday) at **08:30**."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "cron", "user": "bob", "pattern": "^30\\s+8\\s+\\*\\s+\\*\\s+(1-5|1,2,3,4,5|[Mm]on-[Ff]ri)\\s+/usr/bin/id\\s*$"}
+
+  - id: cat-reboot
+    title: "At every boot"
+    description: "The user `cat` must run `/usr/bin/touch /tmp/cat-booted` each time the system starts, using the cron time shortcut for that."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "cron", "user": "cat", "pattern": "^@reboot\\s+/usr/bin/touch\\s+/tmp/cat-booted\\s*$"}
+
+  - id: crond-dir
+    title: "A system cron file"
+    description: "Create `/etc/cron.d/lab` so that `dan` runs `/usr/bin/id` at **05:10** every day. Remember that files in this directory name the user."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "file_contains", "path": "/etc/cron.d/lab", "pattern": "^10\\s+5\\s+\\*\\s+\\*\\s+\\*\\s+dan\\s+/usr/bin/id\\s*$"}
+
+  - id: cron-daily
+    title: "A daily script"
+    description: "Create the executable script `/etc/cron.daily/lab-clean` (owner root, mode 0755) that removes files older than 7 days from `/var/tmp/lab` (for example with `find ... -delete`)."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "mode", "path": "/etc/cron.daily/lab-clean", "mode": "0755"}
+      - {"type": "owner", "path": "/etc/cron.daily/lab-clean", "user": "root"}
+      - {"type": "file_contains", "path": "/etc/cron.daily/lab-clean", "pattern": "/var/tmp/lab"}
+      - {"type": "file_contains", "path": "/etc/cron.daily/lab-clean", "pattern": "^#!"}
+
+  - id: monthly
+    title: "First of the month"
+    description: "The user `eve` must run `/usr/bin/id` at **03:00** on the first day of every month."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "cron", "user": "eve", "pattern": "^0\\s+3\\s+1\\s+\\*\\s+\\*\\s+/usr/bin/id\\s*$"}
+
+  - id: remove-line
+    title: "Remove one line from a crontab"
+    description: "The user `fay` has two jobs. Remove the one that runs `/usr/local/bin/old-job` and keep the other."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "command", "run": "! crontab -l -u fay | grep -q old-job", "label": "old-job is gone"}
+      - {"type": "cron", "user": "fay", "pattern": "weekly-report"}
+
+  - id: list-crontab
+    title: "Record a crontab"
+    description: "Write the crontab of the user `hal` (as `crontab -l -u hal` prints it) into **`/root/c/10.txt`**."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "output_file", "path": "/root/c/10.txt", "reference": "crontab -l -u hal", "sort": false}
+
+  - id: timer-daily
+    title: "A daily timer"
+    description: "Create `lab-daily.service` (runs `/usr/bin/true`, type oneshot) and `lab-daily.timer` (daily). Enable and start the timer."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "timer", "unit": "lab-daily.timer", "active": true, "enabled": true}
+      - {"type": "path_exists", "path": "/etc/systemd/system/lab-daily.service", "kind": "file"}
+      - {"type": "file_contains", "path": "/etc/systemd/system/lab-daily.timer", "pattern": "^OnCalendar=(daily|\\*-\\*-\\* 00:00:00)\\s*$"}
+
+  - id: timer-weekday
+    title: "A weekday timer"
+    description: "Create `lab-weekday.service` (runs `/usr/bin/true`) and `lab-weekday.timer` that fires Monday to Friday at **07:00**. Enable and start the timer."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "timer", "unit": "lab-weekday.timer", "active": true, "enabled": true}
+      - {"type": "file_contains", "path": "/etc/systemd/system/lab-weekday.timer", "pattern": "^OnCalendar=.*Mon\\.\\.Fri.*07:00"}
+
+  - id: timer-boot
+    title: "A timer relative to boot"
+    description: "Create `lab-boot.service` (runs `/usr/bin/true`) and `lab-boot.timer` that fires **5 minutes after boot** and then every **hour** after the service last ran. Enable and start the timer."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "timer", "unit": "lab-boot.timer", "active": true, "enabled": true}
+      - {"type": "file_contains", "path": "/etc/systemd/system/lab-boot.timer", "pattern": "^OnBootSec=5min\\s*$"}
+      - {"type": "file_contains", "path": "/etc/systemd/system/lab-boot.timer", "pattern": "^OnUnitActiveSec=(1h|60min)\\s*$"}
+
+  - id: list-timers
+    title: "Record the timers"
+    description: "Write the unit names of all timers that are loaded (the `UNIT` column of `systemctl list-timers --all`, no header, sorted) into **`/root/c/14.txt`**."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "output_file", "path": "/root/c/14.txt", "reference": "systemctl list-timers --all --no-legend | awk '{for(i=1;i<=NF;i++) if ($i ~ /\\.timer$/) {print $i; break}}' | sort", "sort": false, "persistent": false}
+
+  - id: atd-on
+    title: "The at daemon"
+    description: "`atd` must run now and start at boot."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "service", "unit": "atd.service", "active": true, "enabled": true}
+
+  - id: at-queue
+    title: "Queue a job for maria"
+    description: "As the user `maria`, queue a job that runs `/usr/bin/touch /var/tmp/maria-done` at 23:00 tomorrow. It must stay queued."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "command", "run": "atq | awk '{print $NF}' | grep -qx maria", "label": "maria has a queued job"}
+      - {"type": "command", "run": "for j in $(atq | awk '$NF==\"maria\"{print $1}'); do at -c $j | grep -q 'touch /var/tmp/maria-done' && exit 0; done; exit 1", "label": "The job runs the requested command"}
+
+  - id: at-remove
+    title: "Remove tom's queued job"
+    description: "`tom` has a job waiting in the at queue. Remove it."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "command", "run": "! atq | awk '{print $NF}' | grep -qx tom", "label": "tom has no queued job"}
+
+  - id: at-record
+    title: "Count the queue"
+    description: "Write the number of jobs currently in the at queue (only the number, `atq | wc -l`) into **`/root/c/18.txt`**."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "output_file", "path": "/root/c/18.txt", "reference": "atq | wc -l", "sort": false}
+
+  - id: gus-cron
+    title: "A job as another user's task"
+    description: "The user `gus` must run `/usr/bin/id` every Sunday at **23:45**, written into his own crontab by root (`crontab -u`)."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "cron", "user": "gus", "pattern": "^45\\s+23\\s+\\*\\s+\\*\\s+(0|7|[Ss]un)\\s+/usr/bin/id\\s*$"}
+
+  - id: cron-service
+    title: "The cron daemon"
+    description: "`crond` must run now and start at boot."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "service", "unit": "crond.service", "active": true, "enabled": true}
+
+  - id: mailto
+    title: "No mail from cron"
+    description: "The user `maria` must run `/usr/bin/id` every day at **01:00**, and cron must not send her any mail about it (`MAILTO` set to an empty string in her crontab)."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "cron", "user": "maria", "pattern": "^0\\s+1\\s+\\*\\s+\\*\\s+\\*\\s+/usr/bin/id\\s*$"}
+      - {"type": "command", "run": "crontab -l -u maria | grep -Eq '^MAILTO=(\"\"|)\\s*$'", "label": "MAILTO is empty in maria's crontab"}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  echo '0 2 * * * /usr/local/bin/lab-backup.sh' | crontab -u root -        # appends nothing else: use "crontab -e" to keep existing lines
+  (crontab -l -u ann 2>/dev/null; echo '*/15 * * * * /usr/bin/date >> /tmp/ann.log') | crontab -u ann -
+  (crontab -l -u bob 2>/dev/null; echo '30 8 * * 1-5 /usr/bin/id') | crontab -u bob -
+  (crontab -l -u cat 2>/dev/null; echo '@reboot /usr/bin/touch /tmp/cat-booted') | crontab -u cat -
+  echo '10 5 * * * dan /usr/bin/id' > /etc/cron.d/lab
+  printf '#!/bin/bash\nfind /var/tmp/lab -type f -mtime +7 -delete\n' > /etc/cron.daily/lab-clean; chmod 755 /etc/cron.daily/lab-clean
+  (crontab -l -u eve 2>/dev/null; echo '0 3 1 * * /usr/bin/id') | crontab -u eve -
+  crontab -l -u fay | grep -v old-job | crontab -u fay -
+  crontab -l -u hal > /root/c/10.txt
+  for t in daily weekday boot; do printf '[Unit]\nDescription=Lab %s\n[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' $t > /etc/systemd/system/lab-$t.service; done
+  printf '[Unit]\nDescription=Daily\n[Timer]\nOnCalendar=daily\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/lab-daily.timer
+  printf '[Unit]\nDescription=Weekdays\n[Timer]\nOnCalendar=Mon..Fri 07:00\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/lab-weekday.timer
+  printf '[Unit]\nDescription=After boot\n[Timer]\nOnBootSec=5min\nOnUnitActiveSec=1h\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/lab-boot.timer
+  systemctl daemon-reload; systemctl enable --now lab-daily.timer lab-weekday.timer lab-boot.timer
+  systemctl list-timers --all --no-legend | awk '{for(i=1;i<=NF;i++) if ($i ~ /\.timer$/) {print $i; break}}' | sort > /root/c/14.txt
+  systemctl enable --now atd
+  echo '/usr/bin/touch /var/tmp/maria-done' | su - maria -c 'at 23:00 tomorrow'
+  atrm $(atq | awk '$NF=="tom"{print $1}')
+  atq | wc -l > /root/c/18.txt
+  (crontab -l -u gus 2>/dev/null; echo '45 23 * * 0 /usr/bin/id') | crontab -u gus -
+  (echo 'MAILTO=""'; echo '0 1 * * * /usr/bin/id') | crontab -u maria -
+  systemctl enable --now crond
+  - A crontab line has five time fields then the command; files in `/etc/cron.d` add a sixth field with the user name; scripts dropped in `/etc/cron.daily` need the execute bit and no file-name dots.
+  - `crontab -u USER -` replaces the whole crontab with standard input, so list the old one first when you only want to add a line.
+  - A timer unit activates the service of the same name; `Persistent=true` catches up on missed runs. `OnBootSec` and `OnUnitActiveSec` are monotonic times, `OnCalendar` is wall-clock.
+  - `at` takes the job from standard input, belongs to the user who queued it, and is listed by `atq` and removed with `atrm`.
+  - Needs verification on a real RHEL 10 VM: that `at` and `cronie` are installed on the template, and the exact timer unit column layout of `systemctl list-timers`.
+tags: [cron, timers, at]

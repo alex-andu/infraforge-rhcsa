@@ -1,0 +1,212 @@
+id: SET-19
+title: "Task set 19: journal, logger and logrotate"
+version: 1
+mode: independent
+level: intermediate
+minutes: 50
+summary: "Twenty independent logging tasks - persistent journal and its limits, journalctl filters, writing messages, and logrotate rules."
+story: |
+  **servera** needs better logging. Each ticket is separate. Log messages are tagged `lab-app` (priorities `info`, `warning` and `err`) and a small application log lives in `/var/log/lab`. Results that read the journal are checked before the reboot only, because a volatile journal does not survive it.
+objectives: ["RUN-07", "RUN-08"]
+skills: ["logs"]
+commands: ["journalctl", "logger", "logrotate"]
+prerequisites: ["LOG-01"]
+learning:
+  - "Make the journal persistent and bound its size"
+  - "Filter the journal by tag, priority and order"
+  - "Write your own messages to the journal"
+  - "Write and test logrotate rules"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "log-messages", "with": {"tag": "lab-app", "lines": "info service started\nwarning cache almost full\nerr database connection lost\nerr disk write failed\ninfo request served"}}
+  - {"component": "file-content", "with": {"path": "/var/log/lab/app.log", "content": "2026-10-01 INFO start\n2026-10-01 ERROR db down\n2026-10-02 INFO retry\n2026-10-02 ERROR db down again\n2026-10-03 INFO ok"}}
+  - {"component": "file-content", "with": {"path": "/var/log/lab2/app.log", "content": "first line to rotate"}}
+  - {"component": "file-content", "with": {"path": "/etc/logrotate.d/lab2", "content": "/var/log/lab2/app.log {\n    daily\n    rotate 3\n    missingok\n    notifempty\n}"}}
+  - {"component": "directory", "with": {"path": "/root/l"}}
+tasks:
+  - id: persistent
+    title: "A journal that survives reboots"
+    description: "The system journal must be kept on disk across reboots."
+    skills: ["logs"]
+    checks:
+      - {"type": "journal_persistent"}
+
+  - id: max-use
+    title: "Cap the journal size"
+    description: "The journal may use at most **200M** of disk space (`SystemMaxUse`). Use a drop-in file under `/etc/systemd/journald.conf.d`."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^SystemMaxUse=200M\\s*$'", "label": "SystemMaxUse=200M is configured"}
+      - {"type": "command", "run": "ls /etc/systemd/journald.conf.d/*.conf >/dev/null", "label": "A drop-in file exists"}
+
+  - id: file-size
+    title: "Cap one journal file"
+    description: "Each individual journal file may be at most **20M** (`SystemMaxFileSize`)."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^SystemMaxFileSize=20M\\s*$'", "label": "SystemMaxFileSize=20M is configured"}
+
+  - id: compress-off
+    title: "Do not compress"
+    description: "Turn compression of journal entries off (`Compress=no`)."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^Compress=no\\s*$'", "label": "Compress=no is configured"}
+
+  - id: syslog-off
+    title: "No forwarding to syslog"
+    description: "Journal messages must not be forwarded to a syslog daemon (`ForwardToSyslog=no`)."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^ForwardToSyslog=no\\s*$'", "label": "ForwardToSyslog=no is configured"}
+
+  - id: burst
+    title: "Rate limit"
+    description: "Allow up to **2000** messages per service in each rate-limit interval (`RateLimitBurst=2000`)."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^RateLimitBurst=2000\\s*$'", "label": "RateLimitBurst=2000 is configured"}
+
+  - id: logger-warn
+    title: "Write a warning"
+    description: "Write the message `disk quota nearly used` to the journal with the tag `labtag` and the priority `warning`."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "journalctl -t labtag -p warning -o cat --no-pager | grep -qx 'disk quota nearly used'", "label": "The warning is in the journal", "persistent": false}
+
+  - id: logger-err
+    title: "Write an error"
+    description: "Write the message `backup job failed` to the journal with the tag `labtag2` and the priority `err`."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "journalctl -t labtag2 -p err -o cat --no-pager | grep -qx 'backup job failed'", "label": "The error is in the journal", "persistent": false}
+
+  - id: systemd-cat
+    title: "Pipe output into the journal"
+    description: "Run `echo hello from the pipe` through `systemd-cat` with the identifier `labcat`, so that the journal holds it."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "journalctl -t labcat -o cat --no-pager | grep -qx 'hello from the pipe'", "label": "The message is in the journal", "persistent": false}
+
+  - id: by-tag
+    title: "Messages of one tag"
+    description: "Write the messages (message text only, `-o cat`) of the tag `lab-app` into **`/root/l/09.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/09.txt", "reference": "journalctl -t lab-app -o cat --no-pager", "sort": false, "persistent": false}
+
+  - id: by-prio
+    title: "Only errors"
+    description: "Write the messages (text only) of the tag `lab-app` that have the priority `err` or worse into **`/root/l/10.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/10.txt", "reference": "journalctl -t lab-app -p err -o cat --no-pager", "sort": false, "persistent": false}
+
+  - id: count
+    title: "How many messages?"
+    description: "Write the number of journal entries with the tag `lab-app` (only the number) into **`/root/l/11.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/11.txt", "reference": "journalctl -t lab-app -o cat --no-pager | wc -l", "sort": false, "persistent": false}
+
+  - id: newest-first
+    title: "Newest first"
+    description: "Write the messages (text only) of the tag `lab-app` with the newest first into **`/root/l/12.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/12.txt", "reference": "journalctl -t lab-app -r -o cat --no-pager", "sort": false, "persistent": false}
+
+  - id: verify
+    title: "Journal integrity"
+    description: "Run the journal verification and write its exit status (only the number) into **`/root/l/13.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/13.txt", "reference": "journalctl --verify >/dev/null 2>&1; echo $?", "sort": false, "persistent": false}
+
+  - id: rotate-rule
+    title: "A rotation rule"
+    description: "Create `/etc/logrotate.d/lab` for `/var/log/lab/app.log`: rotate **weekly**, keep **4** old logs, compress them, do not fail if the log is missing, and skip it when it is empty."
+    skills: ["logs"]
+    checks:
+      - {"type": "file_contains", "path": "/etc/logrotate.d/lab", "pattern": "/var/log/lab/app\\.log"}
+      - {"type": "file_contains", "path": "/etc/logrotate.d/lab", "pattern": "^\\s*weekly\\s*$"}
+      - {"type": "file_contains", "path": "/etc/logrotate.d/lab", "pattern": "^\\s*rotate\\s+4\\s*$"}
+      - {"type": "file_contains", "path": "/etc/logrotate.d/lab", "pattern": "^\\s*compress\\s*$"}
+      - {"type": "file_contains", "path": "/etc/logrotate.d/lab", "pattern": "^\\s*missingok\\s*$"}
+      - {"type": "file_contains", "path": "/etc/logrotate.d/lab", "pattern": "^\\s*notifempty\\s*$"}
+      - {"type": "command", "run": "logrotate -d /etc/logrotate.d/lab >/dev/null 2>&1", "label": "A logrotate dry run accepts the file"}
+
+  - id: rotate-now
+    title: "Rotate right now"
+    description: "The rule `/etc/logrotate.d/lab2` exists. Force a rotation of `/var/log/lab2/app.log` now, so that an old copy exists next to a fresh log file."
+    skills: ["logs"]
+    checks:
+      - {"type": "command", "run": "ls /var/log/lab2/app.log-* /var/log/lab2/app.log.1 2>/dev/null | grep -q .", "label": "A rotated copy exists"}
+      - {"type": "path_exists", "path": "/var/log/lab2/app.log", "kind": "file"}
+
+  - id: log-errors
+    title: "Count errors in a log file"
+    description: "Write the number of lines containing `ERROR` in `/var/log/lab/app.log` into **`/root/l/17.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/17.txt", "reference": "grep -c ERROR /var/log/lab/app.log", "sort": false}
+
+  - id: log-dates
+    title: "Distinct days in a log"
+    description: "Write the distinct dates (first column) of `/var/log/lab/app.log`, sorted, into **`/root/l/18.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/18.txt", "reference": "awk '{print $1}' /var/log/lab/app.log | sort -u", "sort": false}
+
+  - id: disk-usage-file
+    title: "Journal location"
+    description: "Write the name of the directory that holds the persistent journal (`/var/log/journal`) and then the name of the volatile one (`/run/log/journal`), in that order, one per line, into **`/root/l/19.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "file_contains", "path": "/root/l/19.txt", "pattern": "^/var/log/journal$"}
+      - {"type": "file_contains", "path": "/root/l/19.txt", "pattern": "^/run/log/journal$"}
+
+  - id: boots
+    title: "Boot records"
+    description: "Write the number of boots the journal knows about (`journalctl --list-boots` line count, only the number) into **`/root/l/20.txt`**."
+    skills: ["logs"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/20.txt", "reference": "journalctl --list-boots --no-pager | wc -l", "sort": false, "persistent": false}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  mkdir -p /var/log/journal && systemctl restart systemd-journald     # or Storage=persistent in a drop-in
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nSystemMaxUse=200M\nSystemMaxFileSize=20M\nCompress=no\nForwardToSyslog=no\nRateLimitBurst=2000\n' > /etc/systemd/journald.conf.d/90-lab.conf
+  systemctl restart systemd-journald
+  logger -t labtag -p user.warning 'disk quota nearly used'
+  logger -t labtag2 -p user.err 'backup job failed'
+  echo 'hello from the pipe' | systemd-cat -t labcat
+  journalctl -t lab-app -o cat --no-pager > /root/l/09.txt
+  journalctl -t lab-app -p err -o cat --no-pager > /root/l/10.txt
+  journalctl -t lab-app -o cat --no-pager | wc -l > /root/l/11.txt
+  journalctl -t lab-app -r -o cat --no-pager > /root/l/12.txt
+  journalctl --verify >/dev/null 2>&1; echo $? > /root/l/13.txt
+  cat > /etc/logrotate.d/lab <<'EOF'
+  /var/log/lab/app.log {
+      weekly
+      rotate 4
+      compress
+      missingok
+      notifempty
+  }
+  EOF
+  logrotate -d /etc/logrotate.d/lab
+  logrotate -f /etc/logrotate.d/lab2
+  grep -c ERROR /var/log/lab/app.log > /root/l/17.txt
+  awk '{print $1}' /var/log/lab/app.log | sort -u > /root/l/18.txt
+  printf '/var/log/journal\n/run/log/journal\n' > /root/l/19.txt
+  journalctl --list-boots --no-pager | wc -l > /root/l/20.txt
+  - `/var/log/journal` makes `Storage=auto` persistent; `Storage=persistent` creates it for you. `/run/log/journal` is the volatile journal and disappears at reboot.
+  - Configuration belongs in drop-ins under `/etc/systemd/journald.conf.d`; `systemd-analyze cat-config systemd/journald.conf` shows the merged result.
+  - `journalctl -t TAG` selects by identifier, `-p err` by priority (that level and worse), `-o cat` prints only the message, `-r` reverses.
+  - `logrotate -d FILE` is a dry run that changes nothing; `-f` forces a rotation even if the time condition is not met.
+  - Needs verification on a real RHEL 10 VM: the default `Storage` setting and whether `/var/log/journal` exists on the template, and the name logrotate gives rotated files (`dateext` makes it `app.log-YYYYMMDD`).
+tags: [journal, logrotate, logger]

@@ -1,0 +1,232 @@
+id: SET-15
+title: "Task set 15: services and systemd units"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty independent systemd tasks - start, stop, enable, disable, mask, unmask, drop-in overrides, new unit files and status reports."
+story: |
+  Several small services run on **servera**. Each ticket concerns its own unit, so the order is free. Unit names are exact. Whatever state a ticket asks for must hold after a reboot, unless it says 'now' only.
+objectives: ["DEPLOY-02", "RUN-09"]
+skills: ["systemd"]
+commands: ["systemctl", "journalctl"]
+prerequisites: ["SYS-01"]
+learning:
+  - "Start, stop, enable, disable, mask and unmask units"
+  - "Change a unit with a drop-in override instead of editing vendor files"
+  - "Write a minimal unit file"
+  - "Report unit state with systemctl"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s01", "title": "Lab service lab-s01", "enabled": false, "started": false}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s02", "title": "Lab service lab-s02", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s03", "title": "Lab service lab-s03", "enabled": true, "started": false}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s04", "title": "Lab service lab-s04", "enabled": false, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s05", "title": "Lab service lab-s05", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s07", "title": "Lab service lab-s07", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s08", "title": "Lab service lab-s08", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s09", "title": "Lab service lab-s09", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s10", "title": "Lab service lab-s10", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s12", "title": "Lab service lab-s12", "enabled": true, "started": false}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s13", "title": "Lab service lab-s13", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s14", "title": "Lab service lab-s14", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s16", "title": "Lab service lab-s16", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s17", "title": "Lab service lab-s17", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s19", "title": "Lab service lab-s19", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s20", "title": "Lab service lab-s20", "enabled": true, "started": true}}
+  - {"component": "xtb-simple-service", "with": {"name": "lab-s06", "title": "Lab service lab-s06", "enabled": true, "started": false}}
+  - {"component": "local-users", "with": {"users": "svcuser"}}
+  - {"component": "failing-service", "with": {"name": "inventory-agent"}}
+faults:
+  - {"component": "unit-masked", "with": {"unit": "lab-s06.service"}}
+tasks:
+  - id: start-enable
+    title: "Start and enable"
+    description: "Start `lab-s01.service` now and make it start at boot."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "lab-s01.service", "active": true, "enabled": true}
+
+  - id: stop-disable
+    title: "Stop and disable"
+    description: "Stop `lab-s02.service` now and make sure it does not start at boot."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "lab-s02.service", "active": false, "enabled": false}
+
+  - id: start-only
+    title: "Start a service that is already enabled"
+    description: "`lab-s03.service` starts at boot but is not running. Start it now; leave its boot setting alone."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "lab-s03.service", "active": true, "enabled": true}
+
+  - id: enable-only
+    title: "Enable a running service"
+    description: "`lab-s04.service` is running but will not come back after a reboot. Fix that without stopping it."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "lab-s04.service", "active": true, "enabled": true}
+
+  - id: mask
+    title: "Make a service impossible to start"
+    description: "`lab-s05.service` must be stopped and masked, so that nothing can start it, by hand or as a dependency."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "lab-s05.service", "active": false}
+      - {"type": "command", "run": "systemctl is-enabled lab-s05.service | grep -qx masked", "label": "lab-s05 is masked"}
+
+  - id: unmask
+    title: "Bring a masked service back"
+    description: "`lab-s06.service` is masked. Unmask it, start it now and enable it for boot."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "lab-s06.service", "active": true, "enabled": true}
+      - {"type": "command", "run": "! systemctl is-enabled lab-s06.service | grep -qx masked", "label": "lab-s06 is not masked"}
+
+  - id: restart-policy
+    title: "Restart on failure"
+    description: "Through a drop-in override (not by editing the vendor file), make `lab-s07.service` restart automatically when it fails (`Restart=on-failure`)."
+    skills: ["systemd"]
+    checks:
+      - {"type": "command", "run": "systemctl show -p Restart --value lab-s07.service | grep -qx on-failure", "label": "lab-s07 has Restart=on-failure"}
+      - {"type": "command", "run": "ls /etc/systemd/system/lab-s07.service.d/*.conf >/dev/null", "label": "The change is a drop-in file"}
+
+  - id: description
+    title: "Change the description"
+    description: "Through a drop-in override, change the description of `lab-s08.service` to `Ledger synchroniser`."
+    skills: ["systemd"]
+    checks:
+      - {"type": "command", "run": "systemctl show -p Description --value lab-s08.service | grep -qx 'Ledger synchroniser'", "label": "lab-s08 has the new description"}
+      - {"type": "command", "run": "ls /etc/systemd/system/lab-s08.service.d/*.conf >/dev/null", "label": "The change is a drop-in file"}
+
+  - id: run-as
+    title: "Run as another user"
+    description: "Make `lab-s09.service` run as the user `svcuser` instead of root, and keep it running."
+    skills: ["systemd"]
+    checks:
+      - {"type": "command", "run": "systemctl show -p User --value lab-s09.service | grep -qx svcuser", "label": "lab-s09 is configured for svcuser"}
+      - {"type": "service", "unit": "lab-s09.service", "active": true, "enabled": true}
+      - {"type": "command", "run": "ps -o user= -p \"$(systemctl show -p MainPID --value lab-s09.service)\" | grep -qx svcuser", "label": "The process runs as svcuser"}
+
+  - id: report-active
+    title: "Record a state"
+    description: "Write the output of `systemctl is-active lab-s10.service` into **`/root/state-s10.txt`**."
+    skills: ["systemd"]
+    checks:
+      - {"type": "output_file", "path": "/root/state-s10.txt", "reference": "systemctl is-active lab-s10.service", "sort": false}
+
+  - id: failing
+    title: "Find out why a service fails"
+    description: "`inventory-agent.service` does not start. Find the cause, fix the cause (not the symptom), start it and make it start at boot."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "inventory-agent.service", "active": true, "enabled": true}
+
+  - id: report-enabled
+    title: "Record the boot setting"
+    description: "Write the output of `systemctl is-enabled lab-s12.service` into **`/root/enabled-s12.txt`**, and start the service now."
+    skills: ["systemd"]
+    checks:
+      - {"type": "output_file", "path": "/root/enabled-s12.txt", "reference": "systemctl is-enabled lab-s12.service", "sort": false}
+      - {"type": "service", "unit": "lab-s12.service", "active": true}
+
+  - id: disable-keep-running
+    title: "Disable the autostart, keep it running"
+    description: "`lab-s13.service` must stay running now but must not start at the next boot."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "lab-s13.service", "active": true, "enabled": false}
+
+  - id: fragment
+    title: "Where is the unit file?"
+    description: "Write the line that `systemctl show -p FragmentPath lab-s14.service` prints into **`/root/path-s14.txt`**."
+    skills: ["systemd"]
+    checks:
+      - {"type": "output_file", "path": "/root/path-s14.txt", "reference": "systemctl show -p FragmentPath lab-s14.service", "sort": false}
+
+  - id: new-unit
+    title: "Write a new unit"
+    description: "Create the unit `hello.service` that runs `/usr/bin/sleep infinity` (type simple), is wanted by `multi-user.target`, is enabled and is running. Put the file in `/etc/systemd/system`."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "hello.service", "active": true, "enabled": true}
+      - {"type": "path_exists", "path": "/etc/systemd/system/hello.service", "kind": "file"}
+
+  - id: restart-sec
+    title: "A restart delay"
+    description: "Through a drop-in override make `lab-s16.service` restart `always`, waiting `3` seconds between attempts."
+    skills: ["systemd"]
+    checks:
+      - {"type": "command", "run": "systemctl show -p Restart --value lab-s16.service | grep -qx always", "label": "Restart=always"}
+      - {"type": "command", "run": "systemctl show -p RestartUSec --value lab-s16.service | grep -Eqx '3s|3000ms'", "label": "RestartSec is 3 seconds"}
+
+  - id: pid
+    title: "Record the process id"
+    description: "Write the main process ID of `lab-s17.service` (only the number) into **`/root/pid-s17.txt`**. Do not restart the service."
+    skills: ["systemd"]
+    checks:
+      - {"type": "output_file", "path": "/root/pid-s17.txt", "reference": "systemctl show -p MainPID --value lab-s17.service", "sort": false, "persistent": false}
+
+  - id: deps
+    title: "Record the dependencies"
+    description: "Write the list of units that `multi-user.target` depends on, in the plain format of `systemctl list-dependencies`, sorted, into **`/root/deps.txt`**."
+    skills: ["systemd"]
+    checks:
+      - {"type": "output_file", "path": "/root/deps.txt", "reference": "systemctl list-dependencies --plain multi-user.target | sort", "sort": false}
+
+  - id: cat
+    title: "The first lines of a unit"
+    description: "Write the first three lines printed by `systemctl cat lab-s19.service` into **`/root/cat-s19.txt`**."
+    skills: ["systemd"]
+    checks:
+      - {"type": "output_file", "path": "/root/cat-s19.txt", "reference": "systemctl cat lab-s19.service | head -n 3", "sort": false}
+
+  - id: after-network
+    title: "Start after the network is online"
+    description: "Through a drop-in override make `lab-s20.service` start after `network-online.target`, keeping it running and enabled."
+    skills: ["systemd"]
+    checks:
+      - {"type": "command", "run": "systemctl show -p After --value lab-s20.service | tr ' ' '\\n' | grep -qx network-online.target", "label": "lab-s20 is ordered after network-online.target"}
+      - {"type": "service", "unit": "lab-s20.service", "active": true, "enabled": true}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  systemctl enable --now lab-s01
+  systemctl disable --now lab-s02
+  systemctl start lab-s03
+  systemctl enable lab-s04
+  systemctl disable --now lab-s05; systemctl mask lab-s05
+  systemctl unmask lab-s06; systemctl enable --now lab-s06
+  systemctl edit lab-s07            # [Service] Restart=on-failure
+  systemctl edit lab-s08            # [Unit] Description=Ledger synchroniser
+  systemctl edit lab-s09            # [Service] User=svcuser   (then: systemctl restart lab-s09)
+  systemctl is-active lab-s10 > /root/state-s10.txt
+  systemctl status inventory-agent  # status=203/EXEC: the program file is not executable
+  chmod +x /usr/local/bin/inventory-agent; systemctl enable --now inventory-agent
+  systemctl is-enabled lab-s12 > /root/enabled-s12.txt; systemctl start lab-s12
+  systemctl disable lab-s13        # no --now: it keeps running
+  systemctl show -p FragmentPath lab-s14 > /root/path-s14.txt
+  cat > /etc/systemd/system/hello.service <<'EOF'
+  [Unit]
+  Description=Hello
+  [Service]
+  ExecStart=/usr/bin/sleep infinity
+  [Install]
+  WantedBy=multi-user.target
+  EOF
+  systemctl daemon-reload; systemctl enable --now hello
+  systemctl edit lab-s16            # [Service] Restart=always / RestartSec=3
+  systemctl show -p MainPID --value lab-s17 > /root/pid-s17.txt
+  systemctl list-dependencies --plain multi-user.target | sort > /root/deps.txt
+  systemctl cat lab-s19 | head -n 3 > /root/cat-s19.txt
+  systemctl edit lab-s20            # [Unit] After=network-online.target
+  - `systemctl edit` writes `/etc/systemd/system/NAME.service.d/override.conf` and reloads systemd for you; editing a vendor unit in `/usr/lib` would be lost on package updates.
+  - Unit file edits made by hand need `systemctl daemon-reload`.
+  - `enable` controls the next boot, `start` the running system; `--now` does both. `mask` links the unit to `/dev/null`.
+  - A unit whose program is not executable fails with `status=203/EXEC`.
+  - The restart and user changes only apply to the running process after a restart of the unit.
+  - Needs verification on a real RHEL 10 VM: the `RestartUSec` value format (`3s`) and that `systemctl show --value` is available (it is on RHEL 9).
+tags: [systemd, services, units]

@@ -1,0 +1,239 @@
+id: SET-21
+title: "Task set 21: SSH keys, client configuration and sshd options"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty independent SSH tasks across two machines - key pairs, key-based login, client config, known hosts, sshd options and remote commands."
+story: |
+  The `dev` team works on **servera** and deploys to **serverb**. Accounts `ann`, `bob`, `cat`, `dan` and `eve` exist on both machines with the lab default password; serverb accepts password logins. Each ticket is independent. Server-side settings are made on servera's own sshd unless a ticket names serverb. Never lock out the platform's access.
+objectives: ["TOOLS-04", "SEC-03", "RUN-10"]
+skills: ["ssh-keys", "remote-access"]
+commands: ["ssh", "ssh-keygen", "ssh-copy-id", "scp", "sshd"]
+prerequisites: ["SSH-01"]
+learning:
+  - "Create key pairs and install public keys"
+  - "Write a client configuration with host aliases"
+  - "Set sshd options in drop-ins and validate them"
+  - "Copy files and run commands on another machine"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Development server"}
+    - {"name": "serverb", "template": "rhel10-rhcsa-base", "role": "Deployment target"}
+setup:
+  - {"node": "servera", "component": "local-users", "with": {"users": "ann bob cat dan eve"}}
+  - {"node": "serverb", "component": "local-users", "with": {"users": "ann bob cat dan eve"}}
+  - {"node": "serverb", "component": "sshd-password-auth", "with": {}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/s/report.txt", "content": "report from servera", "owner": "ann", "group": "ann"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/s/dir/one.txt", "content": "one", "owner": "ann", "group": "ann"}}
+  - {"node": "serverb", "component": "file-content", "with": {"path": "/srv/s/remote.txt", "content": "remote text", "owner": "bob", "group": "bob"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/root/x/newkey.pub", "content": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEgQ3Dr8OAmXrgX7SRquyiTgfHCkEj/mp3RNUKfcC10E colleague@example"}}
+  - {"node": "serverb", "component": "directory", "with": {"path": "/srv/s2", "owner": "bob", "group": "bob"}}
+  - {"node": "serverb", "component": "directory", "with": {"path": "/srv/s3", "owner": "dan", "group": "dan"}}
+tasks:
+  - id: keypair
+    title: "An ed25519 key pair"
+    description: "As `ann` on servera create an **ed25519** key pair without a passphrase in the default location."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "path_exists", "path": "/home/ann/.ssh/id_ed25519", "kind": "file"}
+      - {"type": "path_exists", "path": "/home/ann/.ssh/id_ed25519.pub", "kind": "file"}
+      - {"type": "mode", "path": "/home/ann/.ssh/id_ed25519", "mode": "0600"}
+      - {"type": "command", "run": "ssh-keygen -y -P '' -f /home/ann/.ssh/id_ed25519 >/dev/null 2>&1", "label": "The private key has no passphrase"}
+
+  - id: key-login
+    title: "Passwordless login"
+    description: "`ann` on servera must be able to log in to `bob` on serverb with a key and no password prompt. Create the key if needed."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "ssh_key_login", "node": "servera", "from_user": "ann", "to_host": "serverb", "to_user": "bob"}
+
+  - id: rsa4096
+    title: "An RSA key of a given size"
+    description: "As `cat` on servera create an **RSA** key pair of **4096** bits (default location and name)."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "command", "run": "ssh-keygen -l -f /home/cat/.ssh/id_rsa.pub | grep -q '^4096 '", "label": "cat has a 4096-bit RSA public key"}
+      - {"type": "mode", "path": "/home/cat/.ssh/id_rsa", "mode": "0600"}
+
+  - id: client-alias
+    title: "A host alias"
+    description: "In `ann`'s client configuration (`~/.ssh/config`) define the host alias **`deploy`** for `serverb`, user `bob`, with the identity file `~/.ssh/id_ed25519`."
+    skills: ["ssh-keys", "remote-access"]
+    checks:
+      - {"type": "file_contains", "path": "/home/ann/.ssh/config", "pattern": "^Host\\s+deploy\\s*$"}
+      - {"type": "file_contains", "path": "/home/ann/.ssh/config", "pattern": "^\\s*HostName\\s+serverb\\s*$"}
+      - {"type": "file_contains", "path": "/home/ann/.ssh/config", "pattern": "^\\s*User\\s+bob\\s*$"}
+      - {"type": "file_contains", "path": "/home/ann/.ssh/config", "pattern": "^\\s*IdentityFile\\s+(~|/home/ann)/\\.ssh/id_ed25519\\s*$"}
+      - {"type": "mode", "path": "/home/ann/.ssh/config", "mode": "0600"}
+
+  - id: permit-root
+    title: "No root login"
+    description: "sshd on servera must not allow root to log in over SSH (`PermitRootLogin no`). The platform keeps its own access, so use a drop-in and reload sshd."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "sshd_option", "node": "servera", "option": "PermitRootLogin", "value": "no"}
+      - {"type": "service", "node": "servera", "unit": "sshd.service", "active": true}
+
+  - id: max-tries
+    title: "Fewer authentication attempts"
+    description: "sshd on servera must allow at most **3** authentication attempts per connection (`MaxAuthTries`)."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "sshd_option", "node": "servera", "option": "MaxAuthTries", "value": "3"}
+
+  - id: x11
+    title: "No X11 forwarding"
+    description: "sshd on servera must refuse X11 forwarding (`X11Forwarding no`)."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "sshd_option", "node": "servera", "option": "X11Forwarding", "value": "no"}
+
+  - id: alive
+    title: "Drop dead connections"
+    description: "sshd on servera must send a keep-alive every **120** seconds (`ClientAliveInterval`) and give up after **2** missed answers (`ClientAliveCountMax`)."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "sshd_option", "node": "servera", "option": "ClientAliveInterval", "value": "120"}
+      - {"type": "sshd_option", "node": "servera", "option": "ClientAliveCountMax", "value": "2"}
+
+  - id: banner
+    title: "A login banner"
+    description: "sshd on servera must show the text file `/etc/issue.net` before authentication (`Banner`), and that file must contain `Authorized use only`."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "sshd_option", "node": "servera", "option": "Banner", "value": "/etc/issue.net"}
+      - {"type": "file_contains", "node": "servera", "path": "/etc/issue.net", "pattern": "Authorized use only", "fixed": true}
+
+  - id: grace
+    title: "Shorter login window"
+    description: "sshd on servera must give clients **30** seconds to authenticate (`LoginGraceTime`)."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "sshd_option", "node": "servera", "option": "LoginGraceTime", "value": "30"}
+
+  - id: empty-pw
+    title: "Explicit: no empty passwords"
+    description: "sshd on servera must refuse accounts with empty passwords (`PermitEmptyPasswords no`) as an explicit setting in a configuration file."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "sshd_option", "node": "servera", "option": "PermitEmptyPasswords", "value": "no"}
+      - {"type": "command", "node": "servera", "run": "grep -rEqi '^\\s*PermitEmptyPasswords\\s+no' /etc/ssh/sshd_config /etc/ssh/sshd_config.d", "label": "The setting is written in a file"}
+
+  - id: sshd-valid
+    title: "A valid configuration"
+    description: "The sshd configuration on servera must pass the syntax test (`sshd -t`), and sshd must be running."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "command", "node": "servera", "run": "sshd -t", "label": "sshd -t succeeds"}
+      - {"type": "service", "node": "servera", "unit": "sshd.service", "active": true, "enabled": true}
+
+  - id: known-hosts
+    title: "Trust a host key"
+    description: "Add the host keys of `serverb` to `ann`'s `~/.ssh/known_hosts` on servera (for example with `ssh-keyscan`), so that the first connection does not ask."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "file_contains", "path": "/home/ann/.ssh/known_hosts", "pattern": "^(serverb|\\|1\\|)"}
+      - {"type": "command", "run": "su - ann -c 'ssh-keygen -F serverb' | grep -q serverb", "label": "serverb is a known host for ann"}
+
+  - id: scp-up
+    title: "Copy a file to serverb"
+    description: "As `ann`, copy `/srv/s/report.txt` from servera to `bob`'s home directory on serverb, keeping the name `report.txt`."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "path_exists", "node": "serverb", "path": "/home/bob/report.txt", "kind": "file"}
+      - {"type": "file_contains", "node": "serverb", "path": "/home/bob/report.txt", "pattern": "report from servera", "fixed": true}
+
+  - id: scp-down
+    title: "Fetch a file from serverb"
+    description: "As `ann`, copy `/srv/s/remote.txt` from serverb (use the user `bob`) to `/home/ann/remote.txt` on servera."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "file_contains", "path": "/home/ann/remote.txt", "pattern": "remote text", "fixed": true}
+      - {"type": "owner", "path": "/home/ann/remote.txt", "user": "ann"}
+
+  - id: scp-dir
+    title: "Copy a directory"
+    description: "As `ann`, copy the whole directory `/srv/s/dir` from servera to `/srv/s2` on serverb (user `bob`), recursively."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "path_exists", "node": "serverb", "path": "/srv/s2/dir/one.txt", "kind": "file"}
+
+  - id: copy-id
+    title: "Install a key with ssh-copy-id"
+    description: "`dan` on servera must be able to log in to `dan` on serverb with a key and no password. Use the tool meant for installing the public key."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "ssh_key_login", "node": "servera", "from_user": "dan", "to_host": "serverb", "to_user": "dan"}
+
+  - id: ecdsa-comment
+    title: "A key with a comment"
+    description: "As `eve` on servera create an **ECDSA** key pair without a passphrase in the default location, with the comment `eve@lab`."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "command", "run": "awk '{print $1, $3}' /home/eve/.ssh/id_ecdsa.pub | grep -qx 'ecdsa-sha2-nistp256 eve@lab'", "label": "eve has an ECDSA public key with the comment eve@lab"}
+      - {"type": "mode", "path": "/home/eve/.ssh/id_ecdsa", "mode": "0600"}
+
+  - id: authorized-keys
+    title: "Authorize a given public key"
+    description: "The public key in `/root/x/newkey.pub` belongs to a colleague. Allow it to log in as `cat` on servera: install it in the right file with the permissions sshd insists on."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "file_contains", "path": "/home/cat/.ssh/authorized_keys", "pattern": "AAAAC3NzaC1lZDI1NTE5AAAAIEgQ3Dr8OAmXrgX7SRquyiTgfHCkEj/mp3RNUKfcC10E", "fixed": true}
+      - {"type": "mode", "path": "/home/cat/.ssh/authorized_keys", "mode": "0600"}
+      - {"type": "mode", "path": "/home/cat/.ssh", "mode": "0700"}
+      - {"type": "owner", "path": "/home/cat/.ssh/authorized_keys", "user": "cat", "group": "cat"}
+
+  - id: loglevel
+    title: "More detailed logs"
+    description: "sshd on servera must log with the level `VERBOSE` (`LogLevel`)."
+    skills: ["ssh-keys"]
+    checks:
+      - {"type": "sshd_option", "node": "servera", "option": "LogLevel", "value": "VERBOSE"}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  # as ann on servera
+  ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+  ssh-copy-id bob@serverb                     # password: Lab-Password-2026
+  # as cat
+  ssh-keygen -t rsa -b 4096 -N '' -f ~/.ssh/id_rsa
+  # as ann: ~/.ssh/config
+  cat > ~/.ssh/config <<'EOF'
+  Host deploy
+      HostName serverb
+      User bob
+      IdentityFile ~/.ssh/id_ed25519
+  EOF
+  chmod 600 ~/.ssh/config
+  # as root on servera: sshd options (first value wins, so name the file so that it sorts before 50-redhat.conf)
+  cat > /etc/ssh/sshd_config.d/40-lab.conf <<'EOF'
+  PermitRootLogin no
+  MaxAuthTries 3
+  X11Forwarding no
+  ClientAliveInterval 120
+  ClientAliveCountMax 2
+  Banner /etc/issue.net
+  LoginGraceTime 30
+  PermitEmptyPasswords no
+  LogLevel VERBOSE
+  EOF
+  echo 'Authorized use only' >> /etc/issue.net
+  sshd -t && systemctl reload sshd
+  # as ann
+  ssh-keyscan serverb >> ~/.ssh/known_hosts
+  scp /srv/s/report.txt bob@serverb:~/report.txt
+  scp bob@serverb:/srv/s/remote.txt ~/remote.txt
+  scp -r /srv/s/dir bob@serverb:/srv/s2/
+  # as eve: ssh-keygen -t ecdsa -N '' -C eve@lab
+  # as root: install /root/x/newkey.pub
+  install -d -m 700 -o cat -g cat /home/cat/.ssh; cat /root/x/newkey.pub >> /home/cat/.ssh/authorized_keys; chown cat:cat /home/cat/.ssh/authorized_keys; chmod 600 /home/cat/.ssh/authorized_keys
+  # as dan
+  ssh-keygen -t ed25519 -N '' && ssh-copy-id dan@serverb
+  - `sshd` uses the **first** value it reads for an option, and reads `/etc/ssh/sshd_config.d/*.conf` in alphabetical order before the main file's later lines, so a drop-in named `60-...` loses against `50-redhat.conf`; a name that sorts earlier wins.
+  - `sshd -t` tests the configuration; `systemctl reload sshd` applies it without dropping existing sessions.
+  - Private keys must be mode 0600 and `~/.ssh` 0700, or ssh ignores them. `ssh-copy-id` appends the public key to the remote `authorized_keys` with the right modes.
+  - `scp -r` copies directories; the colon form `host:path` names the remote side.
+  - `~/.ssh` must be 0700 and `authorized_keys` 0600 and owned by the user, or sshd ignores the key.
+  - Needs verification on a real RHEL 10 VM: the content of `50-redhat.conf` (which options it sets first), that `ClientAliveCountMax` and `Banner` are reported by `sshd -T`.
+tags: [ssh, keys, sshd, scp]

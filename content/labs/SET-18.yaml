@@ -1,0 +1,200 @@
+id: SET-18
+title: "Task set 18: tuning profiles, time zone and time synchronisation"
+version: 1
+mode: independent
+level: intermediate
+minutes: 50
+summary: "Twenty independent tasks on tuned profiles, chronyd configuration, time zone and clock settings, kernel parameters and small reports."
+story: |
+  **servera** came from a template with default tuning turned off and a wrong time zone. Each ticket is independent. Settings must survive a reboot, except where a ticket says 'now'. The machine has no required internet access; time servers are given by name only.
+objectives: ["RUN-06", "DEPLOY-04"]
+skills: ["tuning", "time"]
+commands: ["tuned-adm", "chronyc", "timedatectl"]
+prerequisites: ["TUNE-01", "TIME-01"]
+learning:
+  - "Run the tuned service and choose a profile"
+  - "Write a custom tuned profile"
+  - "Edit chrony.conf and manage chronyd"
+  - "Set time zone and clock options with timedatectl"
+  - "Persist a kernel parameter"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "timezone", "with": {"zone": "UTC"}}
+  - {"component": "tuned-stopped", "with": {"profile": "powersave"}}
+  - {"component": "directory", "with": {"path": "/root/t"}}
+tasks:
+  - id: tuned-run
+    title: "The tuning daemon"
+    description: "The `tuned` service must run now and start at boot."
+    skills: ["tuning"]
+    checks:
+      - {"type": "service", "unit": "tuned.service", "active": true, "enabled": true}
+
+  - id: tuned-profile
+    title: "Select a profile"
+    description: "Make `throughput-performance` the active tuning profile (it must still be active after a reboot)."
+    skills: ["tuning"]
+    checks:
+      - {"type": "tuned_profile", "profile": "throughput-performance"}
+
+  - id: recommend
+    title: "The recommended profile"
+    description: "Write the profile that `tuned-adm recommend` suggests into **`/root/t/03.txt`**."
+    skills: ["tuning"]
+    checks:
+      - {"type": "output_file", "path": "/root/t/03.txt", "reference": "tuned-adm recommend", "sort": false}
+
+  - id: profiles
+    title: "Available profiles"
+    description: "Write the names of all available tuned profiles, one per line and sorted, into **`/root/t/04.txt`**. Names only: no leading dash, no description."
+    skills: ["tuning"]
+    checks:
+      - {"type": "output_file", "path": "/root/t/04.txt", "reference": "tuned-adm list | sed -n 's/^- \\([^ ]*\\).*/\\1/p' | sort", "sort": false}
+
+  - id: active
+    title: "The active profile"
+    description: "Write the name of the currently active profile (only the name) into **`/root/t/05.txt`**."
+    skills: ["tuning"]
+    checks:
+      - {"type": "output_file", "path": "/root/t/05.txt", "reference": "tuned-adm active | sed 's/^Current active profile: //'", "sort": false}
+
+  - id: timezone
+    title: "Time zone"
+    description: "The system time zone must be **Europe/Bucharest**."
+    skills: ["tuning"]
+    checks:
+      - {"type": "command", "run": "[ \"$(timedatectl show -p Timezone --value)\" = Europe/Bucharest ]", "label": "The time zone is Europe/Bucharest"}
+
+  - id: chrony-server
+    title: "A time server"
+    description: "Configure `chronyd` to use the server `time1.example.com` with the `iburst` option."
+    skills: ["tuning"]
+    checks:
+      - {"type": "chrony_source", "server": "time1.example.com"}
+      - {"type": "file_contains", "path": "/etc/chrony.conf", "pattern": "^(server|pool)\\s+time1\\.example\\.com\\s+.*iburst"}
+
+  - id: chrony-second
+    title: "A second time server"
+    description: "Configure `chronyd` to use a second server, `time2.example.com`, also with `iburst`."
+    skills: ["tuning"]
+    checks:
+      - {"type": "chrony_source", "server": "time2.example.com"}
+
+  - id: chrony-running
+    title: "Run chronyd"
+    description: "`chronyd` must run now and start at boot."
+    skills: ["tuning"]
+    checks:
+      - {"type": "service", "unit": "chronyd.service", "active": true, "enabled": true}
+
+  - id: ntp-on
+    title: "NTP synchronisation on"
+    description: "The system clock must be set to synchronise with NTP."
+    skills: ["tuning"]
+    checks:
+      - {"type": "command", "run": "[ \"$(timedatectl show -p NTP --value)\" = yes ]", "label": "NTP synchronisation is enabled"}
+
+  - id: report-tz
+    title: "Record the time zone"
+    description: "Write the name of the configured time zone (only the name) into **`/root/t/11.txt`**."
+    skills: ["tuning"]
+    checks:
+      - {"type": "output_file", "path": "/root/t/11.txt", "reference": "timedatectl show -p Timezone --value", "sort": false}
+
+  - id: report-abbr
+    title: "Record the zone abbreviation"
+    description: "Write the time zone abbreviation that `date +%Z` prints into **`/root/t/12.txt`**."
+    skills: ["tuning"]
+    checks:
+      - {"type": "output_file", "path": "/root/t/12.txt", "reference": "date +%Z", "sort": false, "persistent": false}
+
+  - id: list-zones
+    title: "Find a zone name"
+    description: "Write all time zone names that contain `Bucharest` (as `timedatectl list-timezones` prints them) into **`/root/t/13.txt`**."
+    skills: ["tuning"]
+    checks:
+      - {"type": "output_file", "path": "/root/t/13.txt", "reference": "timedatectl list-timezones | grep Bucharest", "sort": false}
+
+  - id: makestep
+    title: "Allow a clock jump at start"
+    description: "In `/etc/chrony.conf` the `makestep` directive must read `makestep 0.5 5` (allow stepping the clock when the offset is above 0.5 seconds, in the first 5 updates)."
+    skills: ["tuning"]
+    checks:
+      - {"type": "file_contains", "path": "/etc/chrony.conf", "pattern": "^makestep\\s+0\\.5\\s+5\\s*$"}
+
+  - id: no-pool
+    title: "Only our servers"
+    description: "The default `pool` line in `/etc/chrony.conf` must go; the servers from the other tickets stay."
+    skills: ["tuning"]
+    checks:
+      - {"type": "file_contains", "path": "/etc/chrony.conf", "pattern": "^\\s*pool\\s", "negate": true}
+
+  - id: rtc
+    title: "Hardware clock in UTC"
+    description: "The hardware clock must be treated as UTC, not as local time."
+    skills: ["tuning"]
+    checks:
+      - {"type": "command", "run": "[ \"$(timedatectl show -p LocalRTC --value)\" = no ]", "label": "The RTC is in UTC"}
+
+  - id: static-hostname
+    title: "Record the static host name"
+    description: "Write the static host name (as `hostnamectl --static` prints it) into **`/root/t/17.txt`**."
+    skills: ["tuning"]
+    checks:
+      - {"type": "output_file", "path": "/root/t/17.txt", "reference": "hostnamectl --static", "sort": false}
+
+  - id: custom-profile
+    title: "Write a tuned profile"
+    description: "Create the tuned profile **`lab-profile`** (directory `/etc/tuned/lab-profile`, file `tuned.conf`) that includes `throughput-performance` and sets `vm.swappiness` to `10` in a `[sysctl]` section. Do not activate it."
+    skills: ["tuning"]
+    checks:
+      - {"type": "file_contains", "path": "/etc/tuned/lab-profile/tuned.conf", "pattern": "^include\\s*=\\s*throughput-performance"}
+      - {"type": "file_contains", "path": "/etc/tuned/lab-profile/tuned.conf", "pattern": "^vm\\.swappiness\\s*=\\s*10"}
+      - {"type": "command", "run": "tuned-adm list | grep -q 'lab-profile'", "label": "tuned lists lab-profile"}
+
+  - id: swappiness
+    title: "A kernel parameter that sticks"
+    description: "`vm.swappiness` must be **20** now and after a reboot. Use a file under `/etc/sysctl.d`, and apply it now."
+    skills: ["tuning"]
+    checks:
+      - {"type": "command", "run": "[ \"$(sysctl -n vm.swappiness)\" = 20 ]", "label": "vm.swappiness is 20"}
+      - {"type": "command", "run": "grep -rEq '^\\s*vm\\.swappiness\\s*=\\s*20' /etc/sysctl.d /etc/sysctl.conf", "label": "vm.swappiness=20 is configured"}
+
+  - id: verify
+    title: "Check the profile against the system"
+    description: "With the tuning daemon running, run `tuned-adm verify` and write its output into **`/root/t/20.txt`**."
+    skills: ["tuning"]
+    checks:
+      - {"type": "file_contains", "path": "/root/t/20.txt", "pattern": "[Vv]erification (succeeded|failed)"}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  systemctl enable --now tuned
+  tuned-adm profile throughput-performance
+  tuned-adm recommend > /root/t/03.txt
+  tuned-adm list | sed -n 's/^- \([^ ]*\).*/\1/p' | sort > /root/t/04.txt
+  tuned-adm active | sed 's/^Current active profile: //' > /root/t/05.txt
+  timedatectl set-timezone Europe/Bucharest
+  sed -i 's/^pool .*//' /etc/chrony.conf
+  printf 'server time1.example.com iburst\nserver time2.example.com iburst\n' >> /etc/chrony.conf
+  sed -i 's/^makestep.*/makestep 0.5 5/' /etc/chrony.conf
+  systemctl enable --now chronyd; systemctl restart chronyd
+  timedatectl set-ntp true
+  timedatectl show -p Timezone --value > /root/t/11.txt
+  date +%Z > /root/t/12.txt
+  timedatectl list-timezones | grep Bucharest > /root/t/13.txt
+  timedatectl set-local-rtc 0
+  hostnamectl --static > /root/t/17.txt
+  mkdir /etc/tuned/lab-profile
+  printf '[main]\ninclude=throughput-performance\n[sysctl]\nvm.swappiness=10\n' > /etc/tuned/lab-profile/tuned.conf
+  echo 'vm.swappiness = 20' > /etc/sysctl.d/90-lab.conf; sysctl --system
+  tuned-adm verify | tee /root/t/20.txt
+  - `tuned-adm profile` needs the daemon running; the choice is stored in `/etc/tuned/active_profile`, which is why it survives a reboot as long as the service is enabled.
+  - `chronyd` reads `/etc/chrony.conf` only at start: restart it after editing. `server` lines name one host, `pool` lines name a DNS name that has many.
+  - `timedatectl set-ntp true` enables the NTP service the system is configured for (chronyd here).
+  - A file in `/etc/sysctl.d` makes the setting persistent; `sysctl --system` (or `sysctl -p FILE`) applies it now.
+  - `tuned-adm verify` and the reports need the daemon from the first ticket; if you skipped it, start `tuned` first.
+  - Needs verification on a real RHEL 10 VM: the `tuned-adm list` / `active` output wording, that `timedatectl set-ntp true` works with chronyd on this template, and whether `tuned-adm verify` succeeds for throughput-performance in a VM.
+tags: [tuned, chrony, timedatectl, sysctl]
