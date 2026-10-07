@@ -44,6 +44,8 @@ modules:
       - tuning
       - scheduling
       - time-sync
+      - kernel-modules
+      - cockpit
     track: [PROC-01, SYS-01, TUNE-01, SCHED-01, TIME-01, SYS-02, SYS-03]
 
   - id: software

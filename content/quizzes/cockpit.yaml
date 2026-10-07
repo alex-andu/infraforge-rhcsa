@@ -1,0 +1,71 @@
+lesson: cockpit
+questions:
+  - id: ck-01
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-09]
+    skills: [cockpit]
+    stem: Which unit do you enable so the Cockpit console is reachable after a reboot?
+    options:
+      - { id: a, text: "cockpit.socket", correct: true, why: "It listens on the port and starts the service on demand." }
+      - { id: b, text: "cockpit.service", why: "It is started by the socket; enabling it alone opens no port." }
+      - { id: c, text: "cockpit.target", why: "There is no such target." }
+      - { id: d, text: "httpd.service", why: "Cockpit has its own web server." }
+    explanation: "`systemctl enable --now cockpit.socket`."
+
+  - id: ck-02
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [NET-04]
+    skills: [cockpit, firewalld]
+    stem: Cockpit is installed and the socket is active, but a remote browser cannot connect. Which permanent firewall change is the usual fix?
+    options:
+      - { id: a, text: "firewall-cmd --permanent --add-service=cockpit, then --reload", correct: true, why: "The predefined service opens port 9090." }
+      - { id: b, text: "firewall-cmd --permanent --add-service=http", why: "That opens port 80." }
+      - { id: c, text: "systemctl stop firewalld", why: "Never remove the firewall to make a service reachable." }
+      - { id: d, text: "setenforce 0", why: "SELinux does not filter remote connections here." }
+    explanation: Check with `firewall-cmd --list-services`.
+
+  - id: ck-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-09]
+    skills: [cockpit, systemd]
+    stem: A drop-in for cockpit.socket contains only `ListenStream=9091`. What is the result?
+    options:
+      - { id: a, text: "Cockpit listens on both 9090 and 9091.", correct: true, why: "ListenStream is a list; an empty assignment first clears the old entries." }
+      - { id: b, text: "Cockpit listens only on 9091.", why: "Without the clearing line the packaged value stays." }
+      - { id: c, text: "The unit fails to load.", why: "The syntax is valid." }
+      - { id: d, text: "The drop-in is ignored.", why: "Drop-ins are merged." }
+    explanation: Same rule as `ExecStart=` in service drop-ins.
+
+  - id: ck-04
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-07]
+    skills: [cockpit, selinux]
+    stem: After moving Cockpit to port 9091, `systemctl restart cockpit.socket` fails with "Permission denied". What is missing?
+    options:
+      - { id: a, text: "semanage port -a -t websm_port_t -p tcp 9091", correct: true, why: "The new port needs the Cockpit port type." }
+      - { id: b, text: "restorecon -R /etc/cockpit", why: "That fixes file labels." }
+      - { id: c, text: "chmod 755 /etc/systemd/system", why: "Unix permissions are not the issue." }
+      - { id: d, text: "firewall-cmd --reload", why: "The firewall does not stop binding." }
+    explanation: Bind errors with Permission denied on a changed port are labels.
+
+  - id: ck-05
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-09]
+    skills: [cockpit]
+    stem: Why is a login as root refused by Cockpit on a default installation?
+    options:
+      - { id: a, text: "root is listed in /etc/cockpit/disallowed-users on purpose.", correct: true, why: "Use a wheel user and switch to administrative access." }
+      - { id: b, text: "root has no password.", why: "Unrelated to Cockpit's rule." }
+      - { id: c, text: "The certificate is self-signed.", why: "That only causes a browser warning." }
+      - { id: d, text: "Cockpit only supports LDAP accounts.", why: "Local accounts work." }
+    explanation: Everything the console does is logged under the user's name.

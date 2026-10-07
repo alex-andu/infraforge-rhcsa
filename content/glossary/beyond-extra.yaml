@@ -11,3 +11,19 @@ terms:
     term: httpd_sys_content_t
     definition: The SELinux file type that web server processes (httpd_t) may read. New directories outside /var/www do not have it by default.
     see: [document-root]
+  - id: kernel-module
+    term: Kernel module
+    definition: A loadable piece of the Linux kernel, such as a driver or file system, loaded and unloaded at run time with modprobe. Modules belong to one kernel version and live in /lib/modules/VERSION.
+    see: [modprobe-d]
+  - id: modprobe-d
+    term: /etc/modprobe.d
+    definition: The directory of .conf files that set module options, aliases, blacklists and install rules, read each time a module is loaded. Distinct from /etc/modules-load.d, which lists modules to load at boot.
+    see: [kernel-module]
+  - id: cockpit
+    term: Cockpit
+    definition: A web console for Linux servers that shows and changes services, logs, storage, networking and accounts by calling the normal system tools. Listens on TCP port 9090 through cockpit.socket.
+    see: [socket-activation]
+  - id: socket-activation
+    term: Socket activation
+    definition: A systemd mechanism in which a .socket unit listens on a port and starts the matching service only when the first connection arrives.
+    see: [cockpit]

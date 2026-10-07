@@ -1,0 +1,81 @@
+id: KMOD-01
+title: A kernel module at every boot, and one kept out
+version: 1
+mode: assisted
+level: advanced
+minutes: 35
+summary: Load the dummy network module with two interfaces at every boot, block another module from loading automatically, and record the installed and default kernels. Beyond RHCSA.
+story: |
+  The network team wants two dummy interfaces on **servera** for testing a monitoring agent, available after every reboot
+  without anyone typing a command. The PC speaker module is a nuisance on virtual machines and must not be loaded
+  automatically. For the change record, the installed kernels and the default one are needed.
+objectives: [DEPLOY-06]
+skills: [kernel-modules]
+commands: [modprobe, uname, grubby, dnf]
+prerequisites: [BOOT-03]
+learning:
+  - Pass a module parameter permanently
+  - Load a module at boot with modules-load.d
+  - Block automatic loading with modprobe.d
+  - List installed kernels and the default
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Network test host }
+tasks:
+  - id: load
+    title: Two dummy interfaces at boot
+    description: |
+      The kernel module `dummy` must be loaded **at every boot** and create **two** interfaces (`numdummies=2`). Make it work now
+      and after a reboot, using the standard configuration directories, not a script.
+    skills: [kernel-modules]
+    hints:
+      - "`modinfo -p dummy` lists the parameters. Load it once by hand to test: `modprobe dummy numdummies=2` and `ip -br link`."
+      - "Loading at boot: a file in /etc/modules-load.d/. The parameter: a file in /etc/modprobe.d/ with an `options` line."
+      - "If the module is already loaded with another value, `modprobe -r dummy` first (remove its interfaces if needed)."
+    checks:
+      - { type: file_contains, path: /etc/modules-load.d/dummy.conf, pattern: "^dummy$", label: modules-load.d lists dummy }
+      - { type: command, run: "grep -rhq '^options dummy numdummies=2' /etc/modprobe.d/", label: The option is in /etc/modprobe.d }
+      - { type: command, run: "lsmod | grep -q '^dummy '", label: The module is loaded }
+      - { type: command, run: "[ $(ip -br link | grep -c '^dummy[0-9]') -eq 2 ]", label: Exactly two dummy interfaces exist }
+
+  - id: block
+    title: Keep pcspkr out
+    description: The module `pcspkr` must not be loaded automatically. Put the rule in a file in `/etc/modprobe.d/` and make sure the module is not loaded now.
+    skills: [kernel-modules]
+    hints:
+      - "`blacklist pcspkr` in a file ending in .conf; check with `modprobe -c | grep pcspkr`."
+      - "A blacklist does not unload a module that is already loaded: `modprobe -r pcspkr`."
+    checks:
+      - { type: command, run: "modprobe -c | grep -q '^blacklist pcspkr'", label: The blacklist is effective }
+      - { type: command, run: "! lsmod | grep -q '^pcspkr '", label: pcspkr is not loaded }
+
+  - id: record
+    title: Kernel record
+    description: |
+      Write the output of `uname -r` into `/root/running-kernel.txt` and the path of the default boot kernel as printed by
+      `grubby --default-kernel` into `/root/default-kernel.txt`.
+    skills: [kernel-modules, boot]
+    checks:
+      - { type: output_file, path: /root/running-kernel.txt, reference: "uname -r", persistent: false }
+      - { type: output_file, path: /root/default-kernel.txt, reference: "grubby --default-kernel", persistent: false }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  modinfo -p dummy
+  echo dummy > /etc/modules-load.d/dummy.conf
+  echo 'options dummy numdummies=2' > /etc/modprobe.d/dummy.conf
+  modprobe -r dummy 2>/dev/null; modprobe dummy
+  ip -br link
+  echo 'blacklist pcspkr' > /etc/modprobe.d/blacklist-pcspkr.conf
+  modprobe -r pcspkr 2>/dev/null; modprobe -c | grep pcspkr
+  uname -r > /root/running-kernel.txt
+  grubby --default-kernel > /root/default-kernel.txt
+  rpm -q kernel-core
+  ```
+  Reboot to prove it: the two dummy interfaces must exist without any manual command.
+
+  **Needs verification on a real RHEL 10 VM:** the `dummy` and `pcspkr` modules exist in the template's kernel packages
+  (otherwise `kernel-modules-extra` is needed, which must then be installed in the template); `modprobe -c` prints
+  `blacklist pcspkr`; the dummy interfaces are named `dummy0` and `dummy1`; a NetworkManager unmanaged state does not
+  change that.
+tags: [kernel, modules, modprobe, grubby]
