@@ -403,3 +403,42 @@ commands:
         answers: ['hostnamectl set-hostname node1\.example\.com', 'hostnamectl hostname node1\.example\.com', 'nmcli general hostname node1\.example\.com']
         example: hostnamectl set-hostname node1.example.com
         explain: hostnamectl writes /etc/hostname.
+
+  - id: shutdown
+    name: shutdown
+    group: Services & boot
+    skills: [boot]
+    objectives: [RUN-01]
+    purpose: Power off, halt or reboot the machine now or at a scheduled time, warning logged-in users, and cancel a pending shutdown.
+    syntax: shutdown [-r|-h|-P|-H] [TIME] [MESSAGE]   |   shutdown -c
+    options:
+      - { flag: "-r", meaning: "Reboot." }
+      - { flag: "-h / -P", meaning: "Halt or power off (the default action is power off)." }
+      - { flag: "TIME", meaning: "`now`, `+15` (minutes from now) or `hh:mm`. Without a time the default is one minute." }
+      - { flag: "-c", meaning: "Cancel a pending shutdown or reboot." }
+      - { flag: "MESSAGE", meaning: "A wall message sent to logged-in users." }
+    examples:
+      - run: shutdown -r now
+        explain: Reboot at once. `systemctl reboot` has the same effect.
+      - run: shutdown -h +30 "Maintenance in 30 minutes"
+        explain: Powers off in 30 minutes and warns users who are logged in.
+      - run: shutdown -c
+        explain: Cancels the pending shutdown and tells users it is off.
+    output: "A schedule prints `Shutdown scheduled for ...` (stderr). Nothing is printed on cancel."
+    verify: "A pending job exists while `/run/systemd/shutdown/scheduled` does; `systemctl is-system-running` shows the system state. After a reboot, `uptime` or `who -b` confirms it happened."
+    mistakes:
+      - "Typing `shutdown` with no time and no `-r` on a remote machine: it powers the machine off in one minute, and you cannot start it again from SSH."
+      - "Scheduling a reboot and leaving it behind after plans change. Cancel it with `shutdown -c`."
+    related: [systemctl, grubby]
+    exam: "A task that says the machine must be rebooted or powered off at a given time uses this command; one that says to stop a reboot wants `shutdown -c`."
+    drills:
+      - id: reboot-later
+        prompt: Schedule a reboot in 20 minutes.
+        answers: ['shutdown -r \+20', 'shutdown --reboot \+20', 'shutdown -r \+20 .*']
+        example: shutdown -r +20
+        explain: "`-r` selects reboot and `+20` is minutes from now."
+      - id: cancel
+        prompt: Cancel a pending shutdown.
+        answers: ['shutdown -c']
+        example: shutdown -c
+        explain: "`-c` cancels a scheduled shutdown or reboot."

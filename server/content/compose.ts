@@ -12,6 +12,7 @@ export const CATEGORY_TITLES: Record<S.TExamTaskCategory, string> = {
   users: 'Users and groups', permissions: 'Permissions', files: 'Files and tools', packages: 'Software',
   systemd: 'Services and running systems', networking: 'Networking', selinux: 'SELinux', firewall: 'firewalld',
   storage: 'Partitions and file systems', lvm: 'LVM', nfs: 'NFS and autofs', shell: 'Shell scripting',
+  boot: 'Boot and recovery',
 };
 export const CATEGORY_ORDER = S.ExamTaskCategory.options;
 

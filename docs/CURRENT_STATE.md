@@ -12,8 +12,8 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
   - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
-  - 237 quiz questions, 130 commands with drills and 134 glossary terms
-  - 67 labs and 72 exam tasks
+  - 240 quiz questions, 131 commands with drills and 134 glossary terms
+  - 68 labs and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -37,6 +37,11 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   `getfacl`, `chattr`, `lsattr`, six quiz questions, three glossary terms, lab PERM-05 and the fault component
   `acl-mask-narrowed`. Not yet run on a real VM (see the verification list in the PR). The plan for the next
   batches is in `/mnt/project-files/infraforge-rhcsa-content/plan-extindere-workbooks.md`.
+
+- **Content expansion, batch 2** (boot and targets): new exam-task category `boot` (XT-BOOT-01…06, solvable over SSH),
+  console lab BOOT-03 (targets, rescue and emergency mode), command `shutdown`, three quiz questions and a "which
+  stop point for which failure" table in `boot-troubleshooting`. Components `exam-boot-arg-added`,
+  `exam-scheduled-reboot` and `root-password-lab`. Never run on a real VM.
 
 ## Partially completed
 

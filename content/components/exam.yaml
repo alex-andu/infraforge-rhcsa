@@ -149,3 +149,30 @@ components:
       n={{name}}
       static=$(hostnamectl hostname --static 2>/dev/null || cat /etc/hostname 2>/dev/null || true)
       [ "$(cat /proc/sys/kernel/hostname)" = "$n" ] && [ "$static" != "$n" ]
+
+  - id: exam-boot-arg-added
+    kind: fault
+    title: Unwanted kernel argument on every boot entry
+    description: >
+      Adds a kernel argument to all installed boot entries, as a previous administrator might have left a debug or
+      cosmetic option behind. Used by boot exam tasks that ask for it to be removed.
+    params:
+      arg: { type: string, description: "Argument, e.g. quiet" }
+    script: |
+      grubby --update-kernel=ALL --args={{arg}}
+    verify: |
+      grubby --info=ALL | grep '^args=' | grep -qw -- {{arg}}
+
+  - id: exam-scheduled-reboot
+    kind: fault
+    volatile: true
+    title: Reboot scheduled for later
+    description: >
+      Schedules a reboot many hours ahead with shutdown(8), as left behind by an earlier maintenance plan. The pending
+      job lives in memory only, so the lab snapshot keeps the VM running.
+    params:
+      minutes: { type: int, default: 600 }
+    script: |
+      shutdown -r +{{minutes}} "Scheduled maintenance reboot" >/dev/null 2>&1
+    verify: |
+      test -e /run/systemd/shutdown/scheduled

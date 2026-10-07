@@ -8,7 +8,7 @@ summary: Reboot and shut down cleanly, choose the target a server boots into, in
 objectives: [RUN-01, RUN-02, RUN-03, DEPLOY-03, STOR-05, RUN-07]
 skills: [boot, fstab, logs]
 commands: [systemctl, journalctl, findmnt, mount, blkid, grubby]
-labs: [TRB-01, TRB-04]
+labs: [TRB-01, TRB-04, BOOT-03]
 terms: [target, default-target, rescue-target, emergency-target, grub, kernel-command-line, initramfs, fstab, persistent-journal]
 related: [systemd-services, persistent-mounts-swap, selinux-fundamentals]
 sources:
@@ -115,6 +115,25 @@ initramfs is `init=/bin/bash`: the kernel starts a shell as process 1 on the rea
 You remount `/` read-write, run `passwd`, create `/.autorelabel` and continue the boot with `exec /sbin/init`. Check
 the RHEL 10 documentation for your minor release and rehearse both on the lab template, through the VM console, so
 that the exam is not the first time you see the GRUB editor.
+
+### Which stop point for which failure
+
+The boot has several places where you can stop, and each fits a different problem. Choosing the right one is most of
+the skill.
+
+| Symptom | Stop point | Why it fits |
+|---|---|---|
+| A service or mount misbehaves, but the system boots | `rescue.target` (or just fix it from a normal login) | Local file systems are mounted and the basics run |
+| Boot ends in emergency mode after an fstab or `local-fs` failure | `emergency.target` shell, `mount -o remount,rw /`, fix the file | Only the root file system is there; edit and reboot |
+| Root password lost, root account usable | `rd.break` | The shell runs before the real root is started, and you edit `/sysroot` |
+| The system will not even reach systemd (missing driver, damaged initramfs) | Rescue media: boot from the installer ISO's rescue mode, then chroot | Nothing on the installed disk can be trusted yet |
+| Wrong kernel arguments make the boot hang | Edit the entry in the GRUB menu (`e`) for one boot, then fix it permanently with `grubby` | The change is one-off and safe |
+
+Two repairs belong to the rescue-media case. A damaged or missing initramfs is rebuilt for a given kernel with
+`dracut --force /boot/initramfs-KVER.img KVER` (inside the chroot). A boot loader that no longer starts is
+reinstalled with `grub2-install` on BIOS systems or restored by reinstalling the `grub2-efi` and `shim` packages on UEFI
+systems. These steps need installation media attached to the machine, which the lab environment does not offer;
+exact paths and package names should be confirmed on a real RHEL 10 system before relying on them in an exam.
 
 ### Reading the journal of a failed boot
 

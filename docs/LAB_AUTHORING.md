@@ -128,7 +128,7 @@ NIC 1 is how the platform reaches the VM. Never ask learners to reconfigure it; 
 `content/exam-tasks/*.yaml` hold short exam-style tasks (`ExamTask` schema in `shared/schema.ts`): one requirement
 with exact values, no hints, no steps, state checks graded after a reboot, and a solution shown only after a graded
 attempt. Each task has a `category` (users, permissions, files, packages, systemd, networking, selinux, firewall,
-storage, lvm, nfs, shell), a `level`, `points` and `minutes`. The catalog page (`/exam-tasks`) lists them by
+storage, lvm, nfs, shell, boot), a `level`, `points` and `minutes`. The catalog page (`/exam-tasks`) lists them by
 category.
 
 Every task is used two ways, without extra authoring:

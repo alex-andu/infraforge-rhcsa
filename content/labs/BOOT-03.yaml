@@ -1,0 +1,139 @@
+id: BOOT-03
+title: Targets, rescue mode and emergency mode on the console
+version: 1
+mode: guided
+level: intermediate
+minutes: 40
+summary: Set the default target, visit rescue mode and emergency mode on the serial console, leave evidence of what was running, and bring the server back to a clean normal boot.
+story: |
+  **servera** is a headless application server that is set to start a graphical session. Before a maintenance window
+  you want to see for yourself what rescue mode and emergency mode give you, and to leave the machine in a clean
+  state afterwards. You have no SSH shell on this machine: only its **serial console**. Switching to rescue mode
+  would cut an SSH session anyway, which is why this is done on the console.
+
+  Log in on the console tab as `root` (password `Lab-Password-2026`). To reach the boot menu, use the **forced
+  restart** button next to the console tabs.
+objectives: [RUN-01, RUN-02, DEPLOY-03]
+skills: [boot, systemd]
+commands: [systemctl, findmnt, mount, shutdown]
+prerequisites: [SYS-01]
+requires: [console]
+learning:
+  - Set the default target and tell it apart from switching the running system
+  - Isolate rescue.target on a running system and read which targets are active
+  - Boot once into emergency.target by editing the kernel line in GRUB, and remount root read-write
+  - Return to a clean normal boot and prove that one-off boot changes did not persist
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server, ssh: false }
+setup:
+  - { component: root-password-lab }
+  - { component: default-target, with: { target: graphical.target } }
+tasks:
+  - id: default
+    title: Boot into text mode by default
+    description: servera must start the multi-user (text) target by default at every boot. Do not use the GRUB menu for this.
+    skills: [boot, systemd]
+    steps:
+      - title: Read the current default
+        explain: The default target is the link `/etc/systemd/system/default.target`. `get-default` prints where it points.
+        command: systemctl get-default
+        expected: graphical.target
+      - title: Change it
+        explain: '`set-default` rewrites the link for all future boots. It does not change the running system.'
+        command: systemctl set-default multi-user.target
+        expected: Created symlink '/etc/systemd/system/default.target' → '/usr/lib/systemd/system/multi-user.target'.
+    checks:
+      - { type: default_target, target: multi-user.target }
+
+  - id: rescue
+    title: Visit rescue mode and leave evidence
+    description: |
+      On the running server, switch to `rescue.target`. While you are in rescue mode, save the list of active targets
+      to `/root/targets-rescue.txt`. Then return to the normal multi-user target without rebooting.
+    skills: [boot, systemd]
+    steps:
+      - title: Switch the running system to rescue mode
+        explain: |
+          `isolate` starts the named target and stops every unit that the target does not need. Rescue mode keeps the
+          local file systems and the basics, and stops network services. It asks for the root password to give a shell.
+        command: systemctl isolate rescue.target
+        expected: |
+          Give root password for maintenance
+          (or press Control-D to continue):
+        why: The prompt is on the console. Enter `Lab-Password-2026`. Pressing Control-D would continue to the default target instead.
+      - title: Record which targets are active
+        explain: In rescue mode the list contains `rescue.target` and `sysinit.target`, but not `multi-user.target`.
+        command: systemctl list-units --type=target --state=active --no-legend > /root/targets-rescue.txt
+        expected: (no output)
+      - title: Look at what you gave up
+        explain: Networking is not started in rescue mode, which is why a remote shell would have ended.
+        command: grep -c . /root/targets-rescue.txt; systemctl is-active sshd
+        expected: |
+          (a small number of lines)
+          inactive
+      - title: Return to normal operation
+        explain: '`systemctl default` starts the default target, which `isolate` would also do if you name it.'
+        command: systemctl isolate multi-user.target
+        expected: (the console returns to the login prompt)
+    checks:
+      - { type: file_contains, path: /root/targets-rescue.txt, pattern: "rescue.target", fixed: true, persistent: false, label: "The evidence file lists rescue.target" }
+      - { type: file_contains, path: /root/targets-rescue.txt, pattern: "multi-user.target", fixed: true, negate: true, persistent: false, label: "multi-user.target was not active when it was recorded" }
+
+  - id: emergency
+    title: Visit emergency mode once
+    description: |
+      Reboot servera and, for that boot only, start it in `emergency.target` by editing the kernel line in the GRUB
+      menu. In the emergency shell, save the list of active targets to `/root/targets-emergency.txt`; you have to make
+      the root file system writable first. Then continue to a normal boot. The change to the kernel line must **not**
+      survive: after the next boot the kernel command line must not mention `systemd.unit`.
+    skills: [boot]
+    steps:
+      - title: Restart and stop at the boot menu
+        explain: |
+          Press the **forced restart** button, then any arrow key when the GRUB menu counts down. Select the default
+          entry and press `e` to edit it.
+        command: (console, GRUB menu)
+        expected: The kernel entry is shown in an editor.
+      - title: Add the target for this boot only
+        explain: Go to the line that starts with `linux`, append a space and `systemd.unit=emergency.target`, then press Ctrl+X to boot with it.
+        command: (console, GRUB editor)
+        expected: |
+          Give root password for maintenance
+          (or press Control-D to continue):
+        why: A change made in this editor lasts for one boot. A permanent change would need grubby, which is the point of the next lab.
+      - title: Make the root file system writable
+        explain: Emergency mode starts almost nothing. The root file system may still be read-only, and you need it writable to create a file.
+        command: findmnt -no OPTIONS /; mount -o remount,rw /
+        expected: (the options may start with ro before the remount)
+      - title: Record the active targets
+        command: systemctl list-units --type=target --state=active --no-legend > /root/targets-emergency.txt
+        expected: (no output)
+        why: The file lists `emergency.target` and fewer targets than rescue mode did.
+      - title: Continue to a normal boot
+        explain: Reboot so that the boot loader uses its unmodified entry.
+        command: systemctl reboot
+        expected: (the machine restarts into multi-user.target)
+    checks:
+      - { type: file_contains, path: /root/targets-emergency.txt, pattern: "emergency.target", fixed: true, label: "The evidence file lists emergency.target" }
+      - { type: file_contains, path: /root/targets-emergency.txt, pattern: "multi-user.target", fixed: true, negate: true, label: "multi-user.target was not active when it was recorded" }
+      - { type: command, run: "! grep -q 'systemd.unit' /proc/cmdline", label: "The running kernel was not started with systemd.unit" }
+      - { type: command, run: "! grubby --info=ALL | grep '^args=' | grep -q 'systemd.unit'", label: "No boot entry was changed permanently" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  systemctl set-default multi-user.target
+  systemctl isolate rescue.target                 # console; root password Lab-Password-2026
+  systemctl list-units --type=target --state=active --no-legend > /root/targets-rescue.txt
+  systemctl isolate multi-user.target
+  # forced restart, GRUB menu: e, append  systemd.unit=emergency.target  to the linux line, Ctrl+X
+  mount -o remount,rw /
+  systemctl list-units --type=target --state=active --no-legend > /root/targets-emergency.txt
+  systemctl reboot
+  ```
+  - `set-default` is persistent, `isolate` and a GRUB-menu edit are not.
+  - Rescue mode keeps the local file systems and the basics; emergency mode starts only the root file system, so the
+    root file system must be remounted read-write before any edit.
+  - `systemd.unit=` on the kernel line lasts one boot only. The grader checks the running command line after the
+    reboot it performs itself.
+tags: [boot, targets, rescue, emergency, console]

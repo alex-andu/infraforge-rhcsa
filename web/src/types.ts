@@ -25,7 +25,7 @@ export interface LabSummary {
 }
 export type ExamDifficulty = 'beginner' | 'intermediate' | 'realistic' | 'difficult' | 'generated';
 export interface ExamSummary { id: string; title: string; difficulty: ExamDifficulty; generated: boolean; minutes: number; summary: string; tasks: number; points: number | null; pass_score: number; nodes: number }
-export type ExamTaskCategory = 'users' | 'permissions' | 'files' | 'packages' | 'systemd' | 'networking' | 'selinux' | 'firewall' | 'storage' | 'lvm' | 'nfs' | 'shell';
+export type ExamTaskCategory = 'users' | 'permissions' | 'files' | 'packages' | 'systemd' | 'networking' | 'selinux' | 'firewall' | 'storage' | 'lvm' | 'nfs' | 'shell' | 'boot';
 export interface ExamTaskSummary { id: string; category: ExamTaskCategory; level: Level; title: string; summary: string; points: number; minutes: number; objectives: string[]; skills: string[]; nodes: number; disks: number; nic2: boolean; requires: string[]; runnable: boolean; status: 'new' | 'attempted' | 'passed'; uses: string[] }
 export interface CommandSummary { id: string; name: string; group: string; skills: string[]; objectives: string[]; purpose: string; syntax: string; drills: number; beyond: boolean }
 

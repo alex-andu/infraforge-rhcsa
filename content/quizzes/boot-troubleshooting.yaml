@@ -108,3 +108,42 @@ questions:
       - { id: c, text: "Boot with selinux=0.", why: "SELinux is not the reason, and disabling it is never the fix." }
       - { id: d, text: "Use rescue.target instead.", why: "Rescue mode needs the same root password." }
     explanation: Emergency and rescue mode need a usable root password; an initramfs or init shell does not.
+
+  - id: bt-09
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-02, RUN-03]
+    skills: [boot]
+    stem: A server enters emergency mode after boot because of a wrong UUID in /etc/fstab. You have the root password. What is the shortest correct repair?
+    options:
+      - { id: a, text: "At the emergency shell run `mount -o remount,rw /`, fix the fstab line, then reboot.", correct: true, why: "Emergency mode starts almost nothing, and the root file system may be read-only, so remount it read-write first." }
+      - { id: b, text: "Boot with `rd.break` and reset the root password.", why: "The password is not the problem, and `rd.break` is for access without a password." }
+      - { id: c, text: "Reinstall GRUB from rescue media.", why: "The boot loader worked. The failure came after the kernel started." }
+      - { id: d, text: "Run `systemctl isolate graphical.target` and ignore the mount.", why: "A failed mandatory mount stops the boot target; ignoring it does not repair the file." }
+    explanation: The failing mount stopped local-fs.target, so systemd started emergency.target. Fix /etc/fstab, check it with `findmnt --verify`, then reboot.
+
+  - id: bt-10
+    type: command
+    kind: command
+    level: foundation
+    objectives: [DEPLOY-03]
+    skills: [boot]
+    stem: Make the machine boot into the text (multi-user) target by default, from the next boot on.
+    answers: ['systemctl set-default multi-user\.target']
+    example: systemctl set-default multi-user.target
+    explanation: "`set-default` rewrites the default.target link. `isolate` changes only the running system."
+
+  - id: bt-11
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-01]
+    skills: [boot, systemd]
+    stem: A reboot was scheduled with `shutdown -r +600` and the maintenance has been cancelled. Which command prevents the reboot?
+    options:
+      - { id: a, text: "`shutdown -c`", correct: true, why: "`-c` cancels a pending shutdown or reboot." }
+      - { id: b, text: "`systemctl isolate multi-user.target`", why: "That changes the running target; it does not touch the pending job." }
+      - { id: c, text: "`systemctl mask reboot.target`", why: "That would break normal reboots and does not remove the pending job." }
+      - { id: d, text: "`kill -9 1`", why: "Never. Killing PID 1 can crash the machine." }
+    explanation: The scheduled job is cancelled with `shutdown -c`; `/run/systemd/shutdown/scheduled` disappears.

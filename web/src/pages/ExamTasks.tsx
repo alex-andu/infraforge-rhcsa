@@ -11,6 +11,7 @@ export const CATEGORY_RO: Record<ExamTaskCategory, string> = {
   users: 'Utilizatori și grupuri', permissions: 'Permisiuni', files: 'Fișiere și unelte', packages: 'Software',
   systemd: 'Servicii și sistemul în funcțiune', networking: 'Rețea', selinux: 'SELinux', firewall: 'firewalld',
   storage: 'Partiții și sisteme de fișiere', lvm: 'LVM', nfs: 'NFS și autofs', shell: 'Scripturi shell',
+  boot: 'Pornire și recuperare',
 };
 const ORDER = Object.keys(CATEGORY_RO) as ExamTaskCategory[];
 const REQ_RO: Record<string, string> = { repo: 'oglindă de pachete', internet: 'internet', console: 'consolă serială' };
