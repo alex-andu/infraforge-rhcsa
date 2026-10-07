@@ -1,0 +1,88 @@
+id: STG-07
+title: Grow a live partition, relabel it and mount it safely
+version: 1
+mode: assisted
+level: intermediate
+minutes: 40
+summary: Enlarge a mounted ext4 partition without unmounting it (parted resizepart, then resize2fs), change the file system label, and add restrictive mount options that survive a reboot.
+story: |
+  The archive file system on **servera** (`/srv/archive`, ext4, 1 GiB on `{{servera.disk1}}`) is nearly full, its
+  label is still the old project name, and the security team wants nothing in it to be executable. Production data
+  is on it: the file system must stay mounted and keep its data.
+objectives: [STOR-01, STOR-05, FS-01]
+skills: [partitions, filesystems, fstab]
+commands: [parted, resize2fs, blkid, findmnt, mount, df, lsblk]
+prerequisites: [STG-01, STG-05]
+learning:
+  - Grow a partition and the ext4 file system on it while mounted
+  - Change a label and see why fstab entries by UUID keep working
+  - Use mount options in /etc/fstab and apply them with remount
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Archive server }
+setup:
+  - component: data-partition
+    with: { disk: "{{servera.disk1}}", size_mib: 1024, fstype: ext4, fs_label: oldproject, mountpoint: /srv/archive, seed: "Archive 2019-2026: do not modify" }
+tasks:
+  - id: grow
+    title: Grow the partition and the file system to 3 GiB
+    description: |
+      Make partition 1 of `{{servera.disk1}}` about **3 GiB** in size and grow the ext4 file system to fill it.
+      `/srv/archive` must stay mounted and the data intact.
+    skills: [partitions, filesystems]
+    hints:
+      - "`lsblk` and `parted {{servera.disk1}} print` show the current end of partition 1."
+      - "`parted {{servera.disk1}} resizepart 1 3073MiB` (answer Yes if it warns that the partition is in use)."
+      - "Then grow the file system: `resize2fs {{servera.disk1}}1`. For XFS it would be `xfs_growfs /srv/archive`."
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 1, min_mib: 2950, max_mib: 3100 }
+      - { type: mount, mountpoint: /srv/archive, fstype: ext4, source: "{{servera.disk1}}1" }
+      - { type: command, run: "[ $(df -BM --output=size /srv/archive | tail -1 | tr -dc 0-9) -gt 2800 ]", label: The file system is larger than 2800 MiB }
+      - { type: file_contains, path: /srv/archive/IMPORTANT.txt, pattern: "Archive 2019-2026", fixed: true, label: The data is intact }
+
+  - id: label
+    title: Relabel to archive
+    description: Change the label of the file system on `{{servera.disk1}}1` to **archive**. The existing UUID entry in /etc/fstab must keep working.
+    skills: [filesystems]
+    hints:
+      - "`tune2fs -L archive {{servera.disk1}}1` (or `e2label`); XFS would use `xfs_admin -L` on an unmounted file system."
+      - "`blkid {{servera.disk1}}1` shows the result; the UUID does not change."
+    checks:
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: ext4, fs_label: archive }
+      - { type: fstab, mountpoint: /srv/archive, by: uuid, fstype: ext4 }
+
+  - id: options
+    title: No execution from the archive
+    description: |
+      Mount `/srv/archive` with the options **`noexec,nosuid`** now and at every boot, keeping the UUID in fstab.
+      Do not unmount it.
+    skills: [fstab, filesystems]
+    hints:
+      - "Edit the options field (fourth) of the /srv/archive line in /etc/fstab: `defaults,noexec,nosuid`."
+      - "`systemctl daemon-reload; mount -o remount /srv/archive`, then `findmnt /srv/archive`."
+    checks:
+      - { type: fstab, mountpoint: /srv/archive, by: uuid, fstype: ext4, options: [noexec, nosuid] }
+      - { type: mount, mountpoint: /srv/archive, fstype: ext4, options: [noexec, nosuid] }
+      - { type: fstab_valid }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  parted {{servera.disk1}} resizepart 1 3073MiB
+  resize2fs {{servera.disk1}}1
+  df -h /srv/archive
+  tune2fs -L archive {{servera.disk1}}1
+  blkid {{servera.disk1}}1
+  sed -i '\|/srv/archive|s/defaults/defaults,noexec,nosuid/' /etc/fstab
+  systemctl daemon-reload
+  mount -o remount /srv/archive
+  findmnt /srv/archive
+  findmnt --verify
+  ```
+  A partition can only grow into free space after it on the disk. The file system is a separate layer: `resize2fs`
+  (ext4) or `xfs_growfs` (XFS) after the partition. Mount options live in the fourth fstab field.
+
+  **Needs verification on a real RHEL 10 VM:** `parted resizepart` on a mounted partition works non-interactively
+  with `-s` or after answering the prompt; `resize2fs` online growth is supported by the RHEL 10 kernel for ext4; the
+  data-partition component's mount point seed file is `IMPORTANT.txt` (STG labs use that name already); `findmnt`
+  shows `noexec,nosuid` after remount.
+tags: [parted, resize2fs, tune2fs, fstab, mount-options]

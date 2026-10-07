@@ -68,7 +68,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Quizzes
 
-- 253 questions over 35 quiz files, one per lesson.
+- 256 questions over 35 quiz files, one per lesson.
 - Types: single, multi, command (regex answers with a literal `example`) and order. Kinds: concept, command,
   output, scenario, order.
 - Thinnest quizzes, with 4-5 questions each: tuning, time-sync, flatpak, troubleshooting-method, bootloader,
@@ -86,7 +86,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Commands
 
-- 137 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
+- 138 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
   verification, mistakes, related commands, an exam note and drills.
 - **Missing entries** (from the gap reports):
   - shutdown, fdisk, gdisk

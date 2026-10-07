@@ -12,8 +12,8 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
   - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
-  - 253 quiz questions, 137 commands with drills and 140 glossary terms
-  - 83 labs and 78 exam tasks
+  - 256 quiz questions, 138 commands with drills and 140 glossary terms
+  - 84 labs and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -179,3 +179,9 @@ journald `SystemMaxUse` drop-in), TOOL-06 (rsync -a, trailing slash, -n, --delet
 commands `at`, `logrotate`, `rsync`; lesson sections in scheduling, logs-journal and archives; quiz sc-09/10, lj-07/08,
 ar-07; glossary `logrotate`, `atd`. No new check type was needed (`command` checks use `atq`). Needs real-VM verification:
 see the lab solutions.
+
+### Content expansion, batch 8 (storage and users extras)
+
+STG-07 (grow a mounted ext4 partition with parted resizepart + resize2fs, relabel, `noexec,nosuid` in fstab); command
+`resize2fs` (with tune2fs/xfs_admin); lesson sections on growing partitions, mount options, /etc/skel and who/last;
+quiz pf-08/09, ug-09. Needs real-VM verification: see the STG-07 solution.
