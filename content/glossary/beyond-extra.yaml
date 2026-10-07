@@ -1,0 +1,13 @@
+terms:
+  - id: virtual-host
+    term: Virtual host
+    definition: A web server configuration block that answers for one name (or address and port). With name-based virtual hosts one server and one IP address serve several sites, chosen by the Host header.
+    see: [document-root]
+  - id: document-root
+    term: Document root
+    definition: The directory a web server maps to the URL path /. On RHEL the Apache default is /var/www/html; other locations need the SELinux type httpd_sys_content_t.
+    see: [virtual-host]
+  - id: httpd-sys-content-t
+    term: httpd_sys_content_t
+    definition: The SELinux file type that web server processes (httpd_t) may read. New directories outside /var/www do not have it by default.
+    see: [document-root]

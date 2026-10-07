@@ -114,3 +114,35 @@ commands:
         answers: ['createrepo_c /srv/localrepo', 'createrepo_c /srv/localrepo/', 'createrepo /srv/localrepo']
         example: createrepo_c /srv/localrepo
         explain: Run it on the directory that holds the RPM files.
+
+  - id: podman
+    name: podman
+    group: Software
+    skills: [containers]
+    objectives: [DEPLOY-02]
+    beyond: true
+    purpose: Pull images and run, inspect and remove containers without a daemon. Rootless by default; commands match Docker's.
+    syntax: podman run|ps|logs|exec|stop|rm|pull|images [options]
+    options:
+      - { flag: "run -d --name NAME -p HOST:CONTAINER IMAGE", meaning: "Start a detached container and publish a port." }
+      - { flag: "-v /host/dir:/ctr/dir:Z", meaning: "Bind-mount a directory; `:Z` relabels it for this container (SELinux)." }
+      - { flag: "ps -a / logs NAME / exec -it NAME sh", meaning: "List, read output, open a shell." }
+      - { flag: "stop NAME / rm NAME", meaning: "Stop and remove." }
+    examples:
+      - run: podman run -d --name web -p 8080:80 -v /srv/web:/usr/share/nginx/html:Z docker.io/library/nginx
+        explain: Publishes host port 8080 and serves /srv/web. Image availability depends on the registry the lab can reach.
+      - run: podman ps
+        explain: Running containers.
+    verify: "`podman ps`, `curl http://localhost:8080/`, `podman logs NAME`."
+    mistakes:
+      - "Forgetting `:Z` on a bind mount: SELinux denies the container access to the directory."
+      - "Expecting a rootless container to bind a port below 1024 without changing net.ipv4.ip_unprivileged_port_start."
+    related: [firewall-cmd, semanage]
+    exam: "Containers are not on the RHEL 10 EX200 objective list."
+    drills:
+      - id: run
+        prompt: Run a detached container named web from the image docker.io/library/nginx, publishing host port 8080 to container port 80.
+        answers: ['podman run -d --name web -p 8080:80 docker\.io/library/nginx', 'podman run --name web -d -p 8080:80 docker\.io/library/nginx', 'podman run -d -p 8080:80 --name web docker\.io/library/nginx']
+        example: podman run -d --name web -p 8080:80 docker.io/library/nginx
+        explain: "`-d` detaches, `-p host:container` publishes the port."
+

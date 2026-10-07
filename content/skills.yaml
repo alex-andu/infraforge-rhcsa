@@ -62,3 +62,11 @@ domains:
     title: Automation
     skills:
       - { id: shell-scripting, title: Shell scripting, summary: "Shebang, variables, arguments, tests, loops, exit codes, command substitution.", objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04] }
+  - id: BEYOND
+    title: Beyond RHCSA
+    skills:
+      - { id: web-server, title: "Apache web server", summary: "httpd, virtual hosts, document roots, SELinux and firewall for web content.", objectives: [RUN-09, SEC-05, SEC-07] }
+      - { id: kernel-modules, title: "Kernel modules", summary: "lsmod, modinfo, modprobe, persistent module configuration, installed kernels.", objectives: [DEPLOY-06] }
+      - { id: cockpit, title: Cockpit, summary: "Web console for administration, socket activation, firewall service.", objectives: [RUN-09, NET-04] }
+      - { id: containers, title: "Containers with Podman", summary: "Images, containers, ports, volumes with SELinux labels, Quadlet units.", objectives: [DEPLOY-02, SEC-05] }
+

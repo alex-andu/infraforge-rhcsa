@@ -1,0 +1,68 @@
+lesson: apache-vhosts
+questions:
+  - id: av-01
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-09]
+    skills: [web-server]
+    stem: Which request header decides which name-based virtual host answers?
+    options:
+      - { id: a, text: "Host", correct: true, why: "Apache compares it with each ServerName." }
+      - { id: b, text: "User-Agent", why: "It identifies the browser." }
+      - { id: c, text: "Accept", why: "It selects content types." }
+      - { id: d, text: "Referer", why: "It names the previous page." }
+    explanation: "`curl -H \"Host: NAME\" URL` tests a virtual host."
+
+  - id: av-02
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [RUN-09]
+    skills: [web-server]
+    stem: Check the Apache configuration for syntax errors before restarting.
+    answers: ['httpd -t', 'apachectl configtest', 'apachectl -t']
+    example: httpd -t
+    explanation: It prints Syntax OK or the file and line of the error.
+
+  - id: av-03
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-07]
+    skills: [web-server, selinux]
+    stem: After adding `Listen 8090`, httpd fails with "could not bind to address". Unix permissions and the firewall are fine. What is missing?
+    options:
+      - { id: a, text: "semanage port -a -t http_port_t -p tcp 8090", correct: true, why: "httpd_t may bind only ports labeled http_port_t." }
+      - { id: b, text: "restorecon -R /var/www", why: "That fixes file labels, not ports." }
+      - { id: c, text: "setsebool -P httpd_can_network_connect on", why: "That allows outgoing connections." }
+      - { id: d, text: "firewall-cmd --add-port=8090/tcp", why: "The firewall does not block binding." }
+    explanation: The error is SELinux denying the bind, not a network problem.
+
+  - id: av-04
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SEC-05]
+    skills: [web-server, selinux]
+    stem: The site in /srv/www/site1 answers 403 although `ls -l` shows world-readable files. `ls -Zd /srv/www/site1` shows var_t. What is the correct persistent fix?
+    options:
+      - { id: a, text: "chmod -R 777 /srv/www", why: "Permissions are not the problem." }
+      - { id: b, text: "semanage fcontext -a -t httpd_sys_content_t '/srv/www(/.*)?' ; restorecon -R /srv/www", correct: true, why: "A persistent rule, applied." }
+      - { id: c, text: "chcon -t httpd_sys_content_t /srv/www/site1", why: "Not persistent and not recursive." }
+      - { id: d, text: "setenforce 0", why: "Disabling enforcement hides the problem." }
+    explanation: Fix the label, not the security mode.
+
+  - id: av-05
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-09]
+    skills: [web-server]
+    stem: Two virtual hosts are defined for *:80. A request arrives with a Host header that matches neither. Which site answers?
+    options:
+      - { id: a, text: "The first virtual host defined for that address and port.", correct: true, why: "It is the default virtual host." }
+      - { id: b, text: "The last one.", why: "Order matters, but the first one wins." }
+      - { id: c, text: "None, Apache returns 404 for the connection.", why: "The default host answers." }
+      - { id: d, text: "A random one.", why: "The choice is deterministic." }
+    explanation: "`httpd -S` shows which host is the default."

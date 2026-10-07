@@ -535,3 +535,62 @@ commands:
         answers: ['rsync -a /srv/site/ /backup/site/', 'rsync -av /srv/site/ /backup/site/', 'rsync -a /srv/site/ /backup/site', 'rsync -av /srv/site/ /backup/site']
         explain: "`-a` is archive mode; the trailing slash on the source copies its contents."
 
+  - id: apachectl
+    name: apachectl / httpd -t
+    group: Services & boot
+    skills: [web-server]
+    objectives: [RUN-09]
+    beyond: true
+    purpose: Check the Apache configuration syntax and show how virtual hosts were parsed, before restarting the service.
+    syntax: httpd -t   |   httpd -S   |   apachectl configtest
+    options:
+      - { flag: "httpd -t", meaning: "Syntax check of all configuration files." }
+      - { flag: "httpd -S", meaning: "Show the parsed virtual hosts, their ports and the file and line that defined each." }
+      - { flag: "apachectl graceful", meaning: "Reload the configuration without dropping connections (the systemd unit offers `systemctl reload httpd`)." }
+    examples:
+      - run: httpd -t
+        explain: Prints Syntax OK, or the file and line of the first error.
+        output: Syntax OK
+      - run: httpd -S
+        explain: Lists name-based virtual hosts and the default one (the first defined for each address and port).
+    verify: "`httpd -t` before every restart; `curl -sI http://localhost/`."
+    mistakes:
+      - "Restarting before testing: a syntax error leaves the site down."
+    related: [systemctl, curl, semanage]
+    exam: "Beyond EX200. Test the configuration first, then `systemctl restart httpd`."
+    drills:
+      - id: test
+        prompt: Check the Apache configuration for syntax errors.
+        answers: ['httpd -t', 'apachectl configtest', 'apachectl -t']
+        explain: "`httpd -t` prints Syntax OK or the offending line."
+
+  - id: modprobe
+    name: lsmod / modinfo / modprobe
+    group: Services & boot
+    skills: [kernel-modules]
+    objectives: [DEPLOY-06]
+    beyond: true
+    purpose: List loaded kernel modules, show information about a module, and load or unload one with its dependencies.
+    syntax: lsmod   |   modinfo MODULE   |   modprobe [-r] MODULE [PARAMETER=VALUE]
+    options:
+      - { flag: "lsmod", meaning: "Loaded modules with size and the modules that use them." }
+      - { flag: "modinfo MODULE", meaning: "File name, description, parameters and dependencies." }
+      - { flag: "modprobe MODULE", meaning: "Load a module and its dependencies." }
+      - { flag: "modprobe -r MODULE", meaning: "Unload (fails while the module is in use)." }
+    examples:
+      - run: modinfo -p loop
+        explain: Only the parameters a module accepts.
+      - run: modprobe loop max_loop=16
+        explain: Load with a parameter; to make it permanent write it to /etc/modprobe.d/.
+    verify: "`lsmod | grep NAME`, `cat /sys/module/NAME/parameters/PARAM`."
+    mistakes:
+      - "Using insmod, which does not resolve dependencies."
+      - "Expecting modprobe to survive a reboot: list the module in /etc/modules-load.d/NAME.conf."
+    related: [systemctl]
+    exam: "Beyond EX200."
+    drills:
+      - id: load
+        prompt: Load the kernel module `loop` together with its dependencies.
+        answers: ['modprobe loop']
+        explain: "modprobe resolves dependencies; insmod does not."
+
