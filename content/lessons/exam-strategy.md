@@ -8,7 +8,7 @@ summary: How to approach a performance-based RHCSA exam - read and order the tas
 objectives: [RUN-01, RUN-02]
 skills: [boot, documentation, systemd]
 commands: [systemctl, man, findmnt, grubby, firewall-cmd]
-labs: [EXAM-01, INT-01, INT-02, INT-03, INT-04, INT-05, EXAM-02, INT-06, INT-07, INT-08, INT-09, INT-10, INT-11]
+labs: [EXAM-01, INT-01, INT-02, INT-03, INT-04, INT-05, EXAM-02, INT-06, INT-07, INT-08, INT-09, INT-10, INT-11, INT-12, INT-13, INT-14]
 terms: [default-target, fstab, runtime-config, persistent-journal]
 related: [documentation, troubleshooting-method, boot-troubleshooting, persistent-mounts-swap]
 sources:

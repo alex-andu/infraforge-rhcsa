@@ -1,0 +1,9 @@
+terms:
+  - id: netmask
+    term: Netmask
+    definition: The prefix length written in dotted form, such as 255.255.255.0 for /24. Bits set to 1 mark the network part of an IPv4 address; the rest identifies the host.
+    see: [cidr]
+  - id: broadcast-address
+    term: Broadcast address
+    definition: The last address of an IPv4 block, where all host bits are 1 (10.20.0.63 for 10.20.0.0/26). A packet sent to it is delivered to every host in the block. It cannot be assigned to a host.
+    see: [netmask, cidr]

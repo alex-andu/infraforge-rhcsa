@@ -112,3 +112,42 @@ questions:
       - "ip -br addr show ens19"
       - "reboot and check again"
     explanation: Look first, create the profile, apply it, verify the kernel state, then prove persistence.
+
+  - id: nm-09
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [NET-01]
+    skills: [ip-addressing]
+    stem: A host is configured as 10.20.0.61/26. Which gateway address is valid for it?
+    options:
+      - { id: a, text: "10.20.0.62", correct: true, why: "The block is 10.20.0.0-10.20.0.63. 10.20.0.62 is the last usable host address and lies in the same block." }
+      - { id: b, text: "10.20.0.100", why: "That address is in a different /26 block (10.20.0.64-10.20.0.127); the host cannot reach it directly." }
+      - { id: c, text: "10.20.0.63", why: "That is the broadcast address of the block." }
+      - { id: d, text: "10.20.0.0", why: "That is the network address." }
+    explanation: With a /26 the block size is 64. 61 lies in the block starting at 0, so the network is 10.20.0.0, the broadcast address 10.20.0.63 and the hosts are 1 to 62.
+
+  - id: nm-10
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [NET-01]
+    skills: [ip-addressing]
+    stem: Which is the recommended compressed form of the IPv6 address `2001:0db8:0000:0000:0001:0000:0000:0001`?
+    options:
+      - { id: a, text: "2001:db8::1:0:0:1", correct: true, why: "Leading zeros are dropped, and the first of two equal runs of zero groups is compressed with `::`." }
+      - { id: b, text: "2001:db8::1::1", why: "`::` may appear only once in an address." }
+      - { id: c, text: "2001:db8:0:0:1::1", why: "Also a valid address with the same meaning, but the recommended form compresses the first of two equal runs." }
+      - { id: d, text: "2001:db8:1:1", why: "That has only four groups and would be a different address." }
+    explanation: Drop leading zeros in each group, then replace the longest run of all-zero groups (the first one if two are equal) with a single `::`.
+
+  - id: nm-11
+    type: command
+    kind: command
+    level: intermediate
+    objectives: [NET-03]
+    skills: [networkmanager]
+    stem: Make the existing profile `portal-net` never install a default route.
+    answers: ['nmcli (con|connection) (mod|modify) portal-net ipv4\.never-default yes']
+    example: nmcli connection modify portal-net ipv4.never-default yes
+    explanation: "`ipv4.never-default yes` prevents the profile from providing the default route. Re-activate the profile to apply it."

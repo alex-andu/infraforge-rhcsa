@@ -8,8 +8,8 @@ summary: Configure persistent static IPv4 and IPv6 addressing, gateways, DNS and
 objectives: [NET-01, NET-02, NET-03]
 skills: [networkmanager, ip-addressing, name-resolution]
 commands: [nmcli, ip, ping, getent, hostnamectl]
-labs: [NET-01, NET-02, NET-03]
-terms: [networkmanager, connection-profile, keyfile, autoconnect, cidr, link-local, default-gateway, nsswitch, hosts-file, fqdn]
+labs: [NET-01, NET-02, NET-03, INT-14]
+terms: [networkmanager, connection-profile, keyfile, autoconnect, cidr, netmask, broadcast-address, link-local, default-gateway, nsswitch, hosts-file, fqdn]
 related: [ssh-keys, firewalld]
 sources:
   - { title: "EX200 exam objectives (RHEL 10)", url: "https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam" }
@@ -73,6 +73,8 @@ Properties are written `setting.property`. For an Ethernet profile with static a
 - `ipv4.routes` - extra static routes: `"192.168.100.0/24 10.20.0.254"`
 - `ipv6.method` - `auto` (router advertisements/SLAAC, plus DHCPv6 if advertised), `dhcp`, `manual`, `link-local`, `disabled`
 - `ipv6.addresses`, `ipv6.gateway`, `ipv6.dns` - as for IPv4
+- `ipv4.never-default yes` - the profile never installs a default route, even when a gateway or DHCP offers one. Use it on a second interface that must not carry general traffic.
+- `connection.zone` - the [[firewalld]] zone this connection's interface is placed in whenever it connects (`nmcli con mod NAME connection.zone internal`).
 
 With `nmcli connection modify`, a property name replaces the value, `+property` appends to a list (a second address,
 another DNS server), and `-property` removes one entry.
@@ -86,13 +88,33 @@ mistake - `nmcli connection show NAME` shows the new values while `ip addr` stil
 [[autoconnect|Autoconnect]] is what makes a profile come up at boot. New profiles default to `connection.autoconnect
 yes`; check it explicitly when a requirement says "persistent".
 
+### Netmask, prefix and broadcast
+
+An IPv4 address has a network part and a host part. The prefix length after the slash says how many leading bits are the network
+part, and the [[netmask]] writes the same thing in dotted form: `/24` is `255.255.255.0`, `/26` is `255.255.255.192`, `/30` is
+`255.255.255.252`. The first address of the block is the network address, the last is the [[broadcast-address|broadcast address]],
+and the addresses in between are hosts. To find the block of `10.20.0.61/26`: the interesting octet is the last one, the block size
+is 256 − 192 = 64, so the blocks start at 0, 64, 128 and 192; 61 lies in the first block, so the network is `10.20.0.0`, the
+broadcast `10.20.0.63`, and the usable hosts `10.20.0.1` to `10.20.0.62`. A second example: `192.168.7.130/25` has block size
+128, so it lies in the block `192.168.7.128` to `192.168.7.255`.
+
+Two practical rules follow. A host can send directly only to addresses in its own block, and everything else goes through the
+gateway, which must therefore be an address **inside** the block (`10.20.0.100` is not a valid gateway for `10.20.0.61/26`). And
+two machines meant to talk without a router need the same network address under the same prefix: a mistyped `/24` that should
+have been `/26` can silently break communication with a neighbour.
+
 ### IPv6 basics for the exam
 
-IPv6 addresses are 128 bits written as eight hexadecimal groups; `::` compresses one run of zero groups, so
-`fd00:1f:0:0:0:0:0:10` is `fd00:1f::10`. Every IPv6-enabled interface also has a [[link-local]] address in `fe80::/64`,
+IPv6 addresses are 128 bits written as eight hexadecimal groups; leading zeros in a group may be dropped, and `::` compresses
+one run of zero groups (only one per address, and the longest run, the first if two are equal), so
+`fd00:1f:0:0:0:0:0:10` is `fd00:1f::10` and `2001:db8:0:0:1:0:0:1` is `2001:db8::1:0:0:1`. Every IPv6-enabled interface also has a [[link-local]] address in `fe80::/64`,
 created automatically; do not confuse it with the address you configure. A static IPv6 configuration therefore needs
 `ipv6.method manual` and `ipv6.addresses ADDR/64`; with `method auto`, an additional address may appear from router
 advertisements on networks that send them.
+
+Test IPv6 with `ping -6 ADDRESS`. A link-local address works only together with the interface it is reached through, written
+after a percent sign: `ping -6 fe80::5054:ff:fe12:3456%ens19`. `ip -6 address show DEV` lists the addresses of one interface, and
+`ip -6 route` the IPv6 routes.
 
 ### Host names and name resolution
 

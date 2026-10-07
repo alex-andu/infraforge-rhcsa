@@ -12,8 +12,8 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
   - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
-  - 240 quiz questions, 132 commands with drills and 134 glossary terms
-  - 76 labs and 78 exam tasks
+  - 246 quiz questions, 133 commands with drills and 136 glossary terms
+  - 79 labs and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -52,6 +52,12 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   `wipefs`). Users and permissions: INT-09, INT-10, INT-11 (accounts, `login.defs` defaults, chage, sticky and setgid
   folders, default ACLs, sudo drop-ins, offboarding). New component `old-filesystem`, command `wipefs`. Never run on a
   real VM.
+
+- **Content expansion, batch 5**: network services family INT-12 (httpd on a new port through SELinux and firewall,
+  guided), INT-13 (second SSH port and sshd hardening, assisted) and INT-14 (second interface that never becomes the
+  default route, a zone-bound port, exam style); sshd hardening keywords in `ssh-keys`; netmask, prefix and broadcast
+  arithmetic, IPv6 notation, `ipv4.never-default` and `connection.zone` in `networkmanager`; command `nmtui`; six
+  quiz questions and two glossary terms. Never run on a real VM.
 
 ## Partially completed
 

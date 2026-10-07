@@ -1,0 +1,100 @@
+id: INT-13
+title: A second SSH port and a locked-down root (sshd, SELinux, firewall)
+version: 1
+mode: assisted
+level: advanced
+minutes: 50
+summary: Add a second SSH port without losing the first, label it for SELinux, open it in the firewall, and tighten sshd (no root login, a denied contractor, fewer authentication attempts), validating the configuration before every reload.
+story: |
+  The network team wants administrators to reach **servera** over SSH on port **2222** as well as on 22 (the lab platform keeps using 22, so
+  do not remove it). While you are in sshd's configuration, security also asks for: no direct root login, no SSH access for the contractor
+  `temp`, and at most 3 authentication attempts per connection. `temp` and an administrator account `ops` exist. **serverb** is used to test.
+objectives: [RUN-09, RUN-10, SEC-01, SEC-03, SEC-07, NET-04]
+skills: [ssh-keys, selinux, firewalld, systemd]
+commands: [sshd, systemctl, semanage, firewall-cmd, ss, ssh]
+prerequisites: [SSH-01, INT-12]
+learning:
+  - Find where sshd settings are defined and add a drop-in that wins
+  - Validate with sshd -t and inspect the effective configuration with sshd -T
+  - Add an SELinux port label and a firewall port for a second listener
+  - Deny a user without touching other accounts
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to harden }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Test client }
+setup:
+  - { node: servera, component: local-users, with: { users: ops temp } }
+tasks:
+  - id: port
+    title: sshd also listens on 2222
+    description: |
+      `sshd` must listen on **both** port 22 and port 2222. Put your change in a drop-in file below `/etc/ssh/sshd_config.d/` and do not
+      edit `/etc/ssh/sshd_config`. The service must run now and at boot.
+    skills: [ssh-keys, systemd]
+    hints:
+      - sshd reads the drop-in directory first, and for most keywords the first value wins. `Port` is one of the keywords that may be given several times.
+      - "`sshd -T | grep -i '^port'` shows what sshd would use. When you add a `Port` line, remember that the default port 22 is dropped unless you list it as well."
+      - "Create `/etc/ssh/sshd_config.d/10-ports.conf` with `Port 22` and `Port 2222`, run `sshd -t`, then `systemctl restart sshd` (a reload does not open new ports reliably; keep your session open and test from a second one)."
+    checks:
+      - { type: command, run: "sshd -T | grep -qx 'port 22' && sshd -T | grep -qx 'port 2222'", label: "sshd's effective configuration has ports 22 and 2222" }
+      - { type: command, run: "ls /etc/ssh/sshd_config.d/*.conf >/dev/null 2>&1 && ! grep -qE '^[[:space:]]*Port[[:space:]]+2222' /etc/ssh/sshd_config", label: "The change is in a drop-in, not in sshd_config" }
+      - { type: service, unit: sshd.service, active: true, enabled: true }
+
+  - id: selinux-firewall
+    title: Label and open port 2222
+    description: |
+      SELinux must let sshd bind 2222 (persistently) and the firewall must accept 2222/tcp in the default zone (permanently). The test
+      from **serverb** must reach the port.
+    skills: [selinux, firewalld]
+    hints:
+      - If sshd fails to start on the new port, its journal shows a permission error that is not a Unix permission.
+      - "`semanage port -l | grep ssh` shows the label that sshd's ports carry."
+      - "`semanage port -a -t ssh_port_t -p tcp 2222`, then `firewall-cmd --permanent --add-port=2222/tcp; firewall-cmd --reload`. Restart sshd if it failed."
+    checks:
+      - { type: selinux_port, port: 2222, protocol: tcp, setype: ssh_port_t }
+      - { type: firewall_port, port: 2222, protocol: tcp }
+      - { type: tcp_reachable, host: servera, port: 2222, from: serverb }
+      - { type: command, run: "ss -tln | grep -q ':2222 '", label: "sshd is listening on 2222" }
+
+  - id: harden
+    title: Root, the contractor and authentication attempts
+    description: |
+      - Direct SSH login as `root` is refused.
+      - The user `temp` may not log in over SSH; `ops` and the platform's own account are not affected.
+      - A connection gets at most **3** authentication attempts.
+
+      Use a drop-in file; the settings must be validated with `sshd -t` and be effective in the running service.
+    skills: [ssh-keys]
+    hints:
+      - "`PermitRootLogin`, `DenyUsers` and `MaxAuthTries` are the keywords."
+      - "A keyword defined earlier in another drop-in wins over yours. `grep -ri permitrootlogin /etc/ssh/sshd_config /etc/ssh/sshd_config.d/` shows who sets it."
+      - "Name your file so that it sorts before the others (`00-local.conf`) or edit the file that sets it first."
+      - "Reload with `systemctl reload sshd` after `sshd -t` succeeds; confirm with `sshd -T | grep -Ei 'permitrootlogin|denyusers|maxauthtries'`."
+    checks:
+      - { type: command, run: "sshd -T | grep -qx 'permitrootlogin no'", label: "Root login over SSH is refused in the effective configuration" }
+      - { type: command, run: "sshd -T | grep -i '^denyusers' | grep -qw temp", label: "temp is denied" }
+      - { type: command, run: "sshd -T | grep -i '^denyusers' | grep -qvw ops", label: "ops is not denied" }
+      - { type: command, run: "sshd -T | grep -qx 'maxauthtries 3'", label: "MaxAuthTries is 3" }
+      - { type: command, run: "sshd -t", label: "The sshd configuration is valid" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  cat > /etc/ssh/sshd_config.d/00-local.conf <<'EOF'
+  Port 22
+  Port 2222
+  PermitRootLogin no
+  DenyUsers temp
+  MaxAuthTries 3
+  EOF
+  semanage port -a -t ssh_port_t -p tcp 2222
+  firewall-cmd --permanent --add-port=2222/tcp && firewall-cmd --reload
+  sshd -t
+  systemctl restart sshd
+  sshd -T | grep -Ei '^(port|permitrootlogin|denyusers|maxauthtries)'
+  ss -tlnp | grep sshd
+  ```
+  - The SELinux label must exist **before** sshd starts on the new port, or sshd refuses to bind it (check `journalctl -u sshd`).
+  - Keep an existing session open while you test; a typo in the configuration or a closed port locks you out of a remote machine.
+  - Port 22 stays listed because the lab platform connects on it. Needs verification on a real RHEL 10 VM: that the template's
+    `sshd_config.d/` files do not set `PermitRootLogin` or `Port` before `00-local.conf`, and the exact `sshd -T` output for repeated `Port` lines.
+tags: [integration, sshd, selinux, firewalld, hardening]

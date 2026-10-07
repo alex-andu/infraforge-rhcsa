@@ -25,7 +25,7 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01 |
 | 13 | Shell scripting | scripting-basics 2271/7, scripting-automation 1928/6 | SCRIPT-01…04 |
 | 14 | Logs, boot, troubleshooting | troubleshooting-method 1807/5, logs-journal 1923/6, boot-troubleshooting 2869/8, bootloader 1697/5 | TRB-01…04 (TRB-04 ✅ verified), LOG-01, BOOT-02…04 |
-| 15 | Exam preparation | exam-strategy 1828/5 | EXAM-01, EXAM-02, INT-01…11 |
+| 15 | Exam preparation | exam-strategy 1828/5 | EXAM-01, EXAM-02, INT-01…14 |
 
 Known content defects:
 - The umask arithmetic is wrong in 4 places ([CURRENT_STATE](CURRENT_STATE.md#known-bugs-and-issues)).
@@ -48,9 +48,9 @@ chapter pair, each gap with a priority and the target file. They found:
 
 | Kind | Count | Notes |
 |---|---|---|
-| Guided | 18 | step-by-step |
-| Assisted | 19 | hints, no steps |
-| Independent | 21 | no steps |
+| Guided | 19 | step-by-step |
+| Assisted | 20 | hints, no steps |
+| Independent | 22 | no steps |
 | Troubleshooting | 17 | fault injectors plus a diagnosis block |
 | Exam tasks | 78 | 6 for each of the 13 categories in `ExamTaskCategory` (`shared/schema.ts`); each one can also run alone as a lab |
 | Mock exams | 5 | MOCK-01 beginner, MOCK-02 intermediate, MOCK-03 realistic, MOCK-04 difficult, MOCK-05 random |
@@ -68,7 +68,7 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Quizzes
 
-- 240 questions over 35 quiz files, one per lesson.
+- 246 questions over 35 quiz files, one per lesson.
 - Types: single, multi, command (regex answers with a literal `example`) and order. Kinds: concept, command,
   output, scenario, order.
 - Thinnest quizzes, with 4-5 questions each: tuning, time-sync, flatpak, troubleshooting-method, bootloader,
@@ -77,17 +77,16 @@ The labs are built from 72 scenario components (setup and fault scripts) and gra
 
 ## Glossary
 
-- 134 terms: `content/glossary/terms.yaml` plus `permissions-extra.yaml`. The loader reads every `*.yaml` file in that folder.
+- 136 terms: `content/glossary/terms.yaml` plus `permissions-extra.yaml` and `network-extra.yaml`. The loader reads every `*.yaml` file in that folder.
 - Lessons link to terms with `[[term]]`, which shows a hover definition. Unresolved links fail `content:check`.
 - **Missing terms:**
-  - netmask and broadcast address
   - software terms: package, repository, dependency, gpg key, package group, nvra
   - time terms: chronyd, ntp, time zone, rtc
   - mount option and file attribute
 
 ## Commands
 
-- 132 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
+- 133 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
   verification, mistakes, related commands, an exam note and drills.
 - **Missing entries** (from the gap reports):
   - shutdown, fdisk, gdisk
