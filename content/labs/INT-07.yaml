@@ -1,0 +1,122 @@
+id: INT-07
+title: Camera footage server (partition, swap file, LVM, growth)
+version: 1
+mode: assisted
+level: intermediate
+minutes: 55
+summary: Build storage for a footage server from requirements and hints - a labeled ext4 partition, a swap file, two logical volumes with different file systems, and a volume that takes all remaining space.
+story: |
+  A security company keeps camera footage on **servera**. **{{servera.disk1}}** is for a small fixed partition;
+  **{{servera.disk2}}** is reserved for a volume group that has to be used completely over time. The team lead wants
+  everything to come back after a reboot without anyone touching it.
+objectives: [STOR-01, STOR-02, STOR-03, STOR-04, STOR-05, STOR-06, FS-01, FS-04]
+skills: [partitions, filesystems, fstab, swap, lvm]
+commands: [parted, mkfs, mkswap, swapon, blkid, pvcreate, vgcreate, lvcreate, lvextend, findmnt]
+prerequisites: [INT-06]
+learning:
+  - Mount a file system by label and by UUID in the same fstab
+  - Create a swap file with correct permissions and persistence
+  - Size volumes in extents and with percentages of free space
+  - Extend a volume to all free space and grow its file system
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Footage server }
+tasks:
+  - id: footage
+    title: The footage partition
+    description: |
+      On **{{servera.disk1}}** create a GPT table and a **800 MiB** partition with an **ext4** file system labeled
+      `footage`, mounted at `/footage`. The fstab entry must use the **label**.
+    skills: [partitions, filesystems, fstab]
+    hints:
+      - A blank disk needs a partition table first, and its type is part of the requirement.
+      - "`parted` takes start and end positions: 800 MiB starting at 1 MiB ends at 801 MiB."
+      - "`mkfs.ext4 -L footage` sets the label; `blkid` shows it. In fstab the first field is `LABEL=footage`."
+      - "`parted -s DISK mklabel gpt mkpart footage ext4 1MiB 801MiB; mkfs.ext4 -L footage DISK1; echo 'LABEL=footage /footage ext4 defaults 0 0' >> /etc/fstab; mkdir /footage; findmnt --verify; systemctl daemon-reload; mount -a`"
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 1, min_mib: 780, max_mib: 820 }
+      - { type: filesystem, device: "{{servera.disk1}}1", fstype: ext4, fs_label: footage }
+      - { type: mount, mountpoint: /footage, fstype: ext4 }
+      - { type: fstab, mountpoint: /footage, by: label, fstype: ext4 }
+
+  - id: swapfile
+    title: Swap in a file
+    description: |
+      Add **1 GiB** of swap as the file `/swapfile` on the root file system. It must be active now and at every boot, and
+      only root may read or write it.
+    skills: [swap, fstab]
+    hints:
+      - A swap file needs the same preparation as a swap partition, plus the right mode.
+      - "Allocate the file (`fallocate -l 1G` or `dd`), restrict it with `chmod 600`, then `mkswap`, `swapon`."
+      - "In fstab the first field is the file path, the mount point is `none`, the type is `swap`."
+      - "`fallocate -l 1G /swapfile; chmod 600 /swapfile; mkswap /swapfile; swapon /swapfile; echo '/swapfile none swap defaults 0 0' >> /etc/fstab`"
+    checks:
+      - { type: command, run: "swapon --show=NAME --noheadings | grep -qx /swapfile", label: "/swapfile is active swap" }
+      - { type: command, run: "[ \"$(stat -c %a /swapfile)\" = 600 ]", label: "/swapfile has mode 600" }
+      - { type: command, run: "awk '$1==\"/swapfile\" && $3==\"swap\"' /etc/fstab | grep -q .", label: "/swapfile is in /etc/fstab" }
+      - { type: command, run: "[ \"$(stat -c %s /swapfile)\" -ge 1073741000 ]", label: "/swapfile is at least 1 GiB" }
+
+  - id: volumes
+    title: Two volumes in one group
+    description: |
+      On **{{servera.disk2}}** create the volume group **`vgcams`** with physical extents of **16 MiB**, and two logical volumes:
+      - **`lvraw`**: exactly **192 extents**, ext4, mounted at `/camraw`
+      - **`lvindex`**: **1 GiB**, XFS, mounted at `/camindex`
+
+      Both mounted by UUID now and at every boot.
+    skills: [lvm, filesystems, fstab]
+    hints:
+      - The extent size is chosen when the group is created and cannot be changed later.
+      - "`lvcreate -l` takes extents, `-L` takes a size. 192 × 16 MiB = 3 GiB."
+      - "`vgcreate -s 16M vgcams DISK`, then the two `lvcreate` commands, `mkfs.ext4`, `mkfs.xfs`."
+      - "Use `blkid -s UUID -o value /dev/vgcams/NAME` for the fstab lines."
+    checks:
+      - { type: vg, vg: vgcams, pvs: ["{{servera.disk2}}"], pe_size_mib: 16 }
+      - { type: lv, vg: vgcams, lv: lvraw, extents: 192 }
+      - { type: lv, vg: vgcams, lv: lvindex, size_mib: 1024 }
+      - { type: filesystem, device: /dev/vgcams/lvraw, fstype: ext4 }
+      - { type: filesystem, device: /dev/vgcams/lvindex, fstype: xfs }
+      - { type: fstab, mountpoint: /camraw, by: uuid, fstype: ext4 }
+      - { type: fstab, mountpoint: /camindex, by: uuid, fstype: xfs }
+      - { type: fstab_valid }
+
+  - id: use-all
+    title: Footage takes the rest
+    description: |
+      The raw footage volume must use **all remaining free space** of the volume group, and its file system must use that
+      space too. Nothing may be unmounted.
+    skills: [lvm, filesystems]
+    hints:
+      - "Check `vgs vgcams` for the free space."
+      - "`lvextend` can take a percentage of free space instead of a size."
+      - "`lvextend -l +100%FREE -r /dev/vgcams/lvraw` grows the volume and the file system."
+    checks:
+      - { type: lv, vg: vgcams, lv: lvraw, min_mib: 3900 }
+      - { type: command, run: "[ \"$(vgs --noheadings --units m --nosuffix -o vg_free vgcams | tr -d ' ' | cut -d. -f1)\" -lt 16 ]", label: "The volume group has no free extent left" }
+      - { type: command, run: "[ \"$(df -BM --output=size /camraw | tail -1 | tr -dc 0-9)\" -ge 3700 ]", label: "The file system on /camraw uses the new space" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  parted -s {{servera.disk1}} mklabel gpt mkpart footage ext4 1MiB 801MiB
+  udevadm settle
+  mkfs.ext4 -L footage {{servera.disk1}}1
+  echo 'LABEL=footage /footage ext4 defaults 0 0' >> /etc/fstab
+
+  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+
+  pvcreate {{servera.disk2}}
+  vgcreate -s 16M vgcams {{servera.disk2}}
+  lvcreate -n lvraw -l 192 vgcams
+  lvcreate -n lvindex -L 1G vgcams
+  mkfs.ext4 /dev/vgcams/lvraw
+  mkfs.xfs /dev/vgcams/lvindex
+  mkdir -p /footage /camraw /camindex
+  echo "UUID=$(blkid -s UUID -o value /dev/vgcams/lvraw) /camraw ext4 defaults 0 0" >> /etc/fstab
+  echo "UUID=$(blkid -s UUID -o value /dev/vgcams/lvindex) /camindex xfs defaults 0 0" >> /etc/fstab
+  findmnt --verify && systemctl daemon-reload && mount -a
+  lvextend -l +100%FREE -r /dev/vgcams/lvraw
+  ```
+  - A swap file needs mode `600` (swapon warns about wider modes) and, on some file systems, must not have holes: prefer
+    `fallocate` or `dd` over a sparse file. (Needs verification on a real RHEL 10 VM: whether `fallocate` is accepted for a swap file on the lab template's root file system.)
+tags: [integration, partitions, swapfile, lvm, fstab, lvextend]

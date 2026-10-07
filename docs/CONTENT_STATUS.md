@@ -25,7 +25,7 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01 |
 | 13 | Shell scripting | scripting-basics 2271/7, scripting-automation 1928/6 | SCRIPT-01…04 |
 | 14 | Logs, boot, troubleshooting | troubleshooting-method 1807/5, logs-journal 1923/6, boot-troubleshooting 2869/8, bootloader 1697/5 | TRB-01…04 (TRB-04 ✅ verified), LOG-01, BOOT-02…04 |
-| 15 | Exam preparation | exam-strategy 1828/5 | EXAM-01, EXAM-02, INT-01…05 |
+| 15 | Exam preparation | exam-strategy 1828/5 | EXAM-01, EXAM-02, INT-01…11 |
 
 Known content defects:
 - The umask arithmetic is wrong in 4 places ([CURRENT_STATE](CURRENT_STATE.md#known-bugs-and-issues)).
@@ -48,14 +48,14 @@ chapter pair, each gap with a priority and the target file. They found:
 
 | Kind | Count | Notes |
 |---|---|---|
-| Guided | 17 | step-by-step |
-| Assisted | 17 | hints, no steps |
-| Independent | 19 | no steps |
+| Guided | 18 | step-by-step |
+| Assisted | 19 | hints, no steps |
+| Independent | 21 | no steps |
 | Troubleshooting | 17 | fault injectors plus a diagnosis block |
 | Exam tasks | 78 | 6 for each of the 13 categories in `ExamTaskCategory` (`shared/schema.ts`); each one can also run alone as a lab |
 | Mock exams | 5 | MOCK-01 beginner, MOCK-02 intermediate, MOCK-03 realistic, MOCK-04 difficult, MOCK-05 random |
 
-The labs are built from 71 scenario components (setup and fault scripts) and graded with 67 check types
+The labs are built from 72 scenario components (setup and fault scripts) and graded with 67 check types
 ([CHECKS](CHECKS.md), [FAULTS](FAULTS.md)).
 
 - **Verified on a real VM:** USR-01, TRB-04 (console, root password recovery) and SW-03 (local repo).
@@ -87,7 +87,7 @@ The labs are built from 71 scenario components (setup and fault scripts) and gra
 
 ## Commands
 
-- 131 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
+- 132 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
   verification, mistakes, related commands, an exam note and drills.
 - **Missing entries** (from the gap reports):
   - shutdown, fdisk, gdisk

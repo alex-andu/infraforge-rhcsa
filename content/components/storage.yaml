@@ -98,3 +98,21 @@ components:
       systemctl daemon-reload
     verify: |
       ! findmnt --verify >/dev/null 2>&1
+
+  - id: old-filesystem
+    kind: setup
+    title: Disk with a leftover file system
+    description: >
+      Creates an XFS file system directly on a whole blank disk and leaves it unmounted and out of /etc/fstab, as a disk
+      that was used before and returned to the pool. LVM refuses to initialise such a disk until the old signature is wiped.
+    params:
+      disk: { type: device }
+      fs_label: { type: name, default: oldarchive }
+    script: |
+      disk={{disk}}
+      [ -b "$disk" ] || { echo "$disk is not a block device" >&2; exit 1; }
+      if lsblk -nro TYPE "$disk" | grep -q part; then echo "$disk already has partitions" >&2; exit 1; fi
+      mkfs.xfs -q -f -L {{fs_label}} "$disk"
+      udevadm settle
+    verify: |
+      [ "$(blkid -p -s TYPE -o value {{disk}})" = xfs ]

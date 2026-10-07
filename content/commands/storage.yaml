@@ -384,3 +384,38 @@ commands:
         prompt: List the NFS exports of `nas`.
         answers: ['showmount -e nas', 'showmount --exports nas']
         explain: "`-e` asks mountd for the export list."
+
+  - id: wipefs
+    name: wipefs
+    group: Disks & file systems
+    skills: [filesystems, partitions]
+    objectives: [STOR-01, STOR-02]
+    purpose: List and erase file system, RAID and partition-table signatures from a device, so that tools such as pvcreate or mkfs no longer refuse it.
+    syntax: wipefs [-a] [-f] DEVICE
+    options:
+      - { flag: "(no option)", meaning: "Only list the signatures found. Nothing is erased." }
+      - { flag: "-a", meaning: "Erase all signatures found on the device." }
+      - { flag: "-f", meaning: "Force, needed when the device is in use or for a whole disk that has partitions." }
+    examples:
+      - run: wipefs /dev/sdc
+        explain: Lists what is on the disk. A line with TYPE xfs means a file system was created directly on the disk.
+      - run: wipefs -a /dev/sdc
+        explain: Erases those signatures. The data blocks are not overwritten, but the disk is no longer recognised as having a file system.
+    output: "Offset, type, UUID and label for every signature; `-a` prints one `bytes were erased` line per signature."
+    verify: "`wipefs DEVICE` prints nothing, and `blkid DEVICE` finds no TYPE."
+    mistakes:
+      - "Running `wipefs -a` on the wrong device. Check with `lsblk -f` and `findmnt` first; the old data becomes unreachable."
+      - "Wiping a disk that is still mounted or part of an active volume group."
+    related: [pvcreate, mkfs, blkid, lsblk]
+    exam: "If `pvcreate` or `mkfs` refuses a disk because of an existing signature, list it with `wipefs`, then decide: erase it with `wipefs -a` or force the tool (`pvcreate -ff`, `mkfs -f`)."
+    drills:
+      - id: erase
+        prompt: Erase every signature from `/dev/sdd`.
+        answers: ['wipefs -a /dev/sdd', 'wipefs --all /dev/sdd']
+        example: wipefs -a /dev/sdd
+        explain: "`-a` erases all signatures. Without it `wipefs` only lists them."
+      - id: list
+        prompt: List the signatures on `/dev/sdd` without changing anything.
+        answers: ['wipefs /dev/sdd']
+        example: wipefs /dev/sdd
+        explain: Without options `wipefs` is read-only.

@@ -1,0 +1,106 @@
+id: INT-08
+title: Ledger server storage (exam style)
+version: 1
+mode: independent
+level: advanced
+minutes: 60
+summary: Exam-style storage work around existing data - an extra partition with a restricted VFAT mount, swap behind live data, and LVM on a disk that still carries an old file system.
+story: |
+  **servera** is a ledger server. **{{servera.disk1}}** already holds the production ledger in `/ledger`, which is in use
+  and must not be disturbed. **{{servera.disk2}}** was used by another team before; **{{servera.disk3}}** is blank. All
+  work must be in place after a reboot.
+objectives: [STOR-01, STOR-02, STOR-03, STOR-04, STOR-05, STOR-06, FS-01, FS-04]
+skills: [partitions, filesystems, fstab, swap, lvm]
+commands: [parted, mkfs, wipefs, mkswap, blkid, pvcreate, vgcreate, lvcreate, lvextend, findmnt]
+prerequisites: [INT-07]
+learning:
+  - Add partitions next to live data without touching it
+  - Mount a file system with restrictive options
+  - Deal with a disk that LVM refuses to initialise
+  - Extend a volume by a stated amount and grow its file system
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Ledger server }
+setup:
+  - component: data-partition
+    with: { disk: "{{servera.disk1}}", size_mib: 700, fstype: xfs, fs_label: ledger, mountpoint: /ledger, seed: "Ledger 2026: do not delete" }
+  - component: old-filesystem
+    with: { disk: "{{servera.disk2}}", fs_label: oldarchive }
+tasks:
+  - id: exchange
+    title: Exchange partition
+    description: |
+      Add a **600 MiB** partition to **{{servera.disk1}}** after the existing one, with a **VFAT** file system labeled
+      `EXCHANGE`, mounted at `/exchange` by UUID. Programs and set-user-ID files must not run from it, and device files
+      on it must not be interpreted. `/ledger` and its data must stay intact.
+    skills: [partitions, filesystems, fstab]
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 2, min_mib: 570, max_mib: 630 }
+      - { type: filesystem, device: "{{servera.disk1}}2", fstype: vfat, fs_label: EXCHANGE }
+      - { type: fstab, mountpoint: /exchange, by: uuid, fstype: vfat }
+      - { type: command, run: "findmnt -no OPTIONS /exchange | tr ',' '\\n' | grep -qx noexec", label: "/exchange is mounted noexec" }
+      - { type: command, run: "findmnt -no OPTIONS /exchange | tr ',' '\\n' | grep -qx nosuid", label: "/exchange is mounted nosuid" }
+      - { type: command, run: "findmnt -no OPTIONS /exchange | tr ',' '\\n' | grep -qx nodev", label: "/exchange is mounted nodev" }
+      - { type: file_contains, path: /ledger/IMPORTANT.txt, pattern: "Ledger 2026", fixed: true, label: "The ledger data is intact" }
+      - { type: mount, mountpoint: /ledger, fstype: xfs }
+
+  - id: swap
+    title: Swap behind the data
+    description: Add **512 MiB** of persistent swap on **{{servera.disk1}}**, as a partition after the exchange partition, referenced by UUID. Keep everything that is already there.
+    skills: [partitions, swap, fstab]
+    checks:
+      - { type: partition, disk: "{{servera.disk1}}", number: 3, min_mib: 490, max_mib: 540 }
+      - { type: swap, device: "{{servera.disk1}}3", active: true, in_fstab: true }
+      - { type: fstab_valid }
+
+  - id: lvm
+    title: Archive volume from two disks
+    description: |
+      Create the volume group **`vgledger`** from **{{servera.disk2}}** and **{{servera.disk3}}** with 16 MiB extents, and
+      the logical volume **`lvarchive`** of **100 extents** with an **XFS** file system, mounted at `/ledger-archive` by UUID.
+      The old content of the disks is not needed.
+    skills: [lvm, filesystems, fstab]
+    checks:
+      - { type: vg, vg: vgledger, pvs: ["{{servera.disk2}}", "{{servera.disk3}}"], pe_size_mib: 16 }
+      - { type: lv, vg: vgledger, lv: lvarchive, min_mib: 1590 }
+      - { type: filesystem, device: /dev/vgledger/lvarchive, fstype: xfs }
+      - { type: fstab, mountpoint: /ledger-archive, by: uuid, fstype: xfs }
+      - { type: mount, mountpoint: /ledger-archive, fstype: xfs }
+
+  - id: grow
+    title: More room for the archive
+    description: The archive needs **500 MiB** more. Add exactly that to `lvarchive`, and make its file system use it, while it stays mounted.
+    skills: [lvm, filesystems]
+    checks:
+      - { type: lv, vg: vgledger, lv: lvarchive, min_mib: 2090, max_mib: 2130 }
+      - { type: command, run: "[ \"$(df -BM --output=size /ledger-archive | tail -1 | tr -dc 0-9)\" -ge 2000 ]", label: "The file system uses the new space" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  parted -s {{servera.disk1}} unit MiB print free
+  parted -s {{servera.disk1}} mkpart exchange fat32 701MiB 1301MiB mkpart swap linux-swap 1301MiB 1813MiB
+  udevadm settle
+  mkfs.vfat -n EXCHANGE {{servera.disk1}}2
+  mkswap {{servera.disk1}}3
+
+  wipefs -a {{servera.disk2}}                    # the old XFS signature; pvcreate -ff also works
+  pvcreate {{servera.disk2}} {{servera.disk3}}
+  vgcreate -s 16M vgledger {{servera.disk2}} {{servera.disk3}}
+  lvcreate -n lvarchive -l 100 vgledger
+  mkfs.xfs /dev/vgledger/lvarchive
+
+  mkdir -p /exchange /ledger-archive
+  {
+    echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}2) /exchange vfat noexec,nosuid,nodev 0 0"
+    echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}3) none swap defaults 0 0"
+    echo "UUID=$(blkid -s UUID -o value /dev/vgledger/lvarchive) /ledger-archive xfs defaults 0 0"
+  } >> /etc/fstab
+  findmnt --verify && systemctl daemon-reload && mount -a && swapon -a
+  lvextend -L +500M -r /dev/vgledger/lvarchive
+  ```
+  - `pvcreate` refuses a disk that still carries a file system signature. `wipefs -a` removes it (only after you are sure the
+    old data is not needed).
+  - `lvextend -L +500M` adds an amount; `-L 500M` would set the total.
+  - Mount options for fstab go in the fourth field, separated by commas and without spaces.
+  - Needs verification on a real RHEL 10 VM: the extent rounding (100 × 16 MiB = 1600 MiB; plus 500 MiB rounds to 2112 MiB).
+tags: [integration, exam-style, partitions, vfat, mount-options, wipefs, lvm]
