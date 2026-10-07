@@ -181,7 +181,9 @@ export class LabEngine {
     const need = env.topology.nodes.reduce((s, n) => s + (n.memory_mib ?? this.template(n.template).memory_mib), 0);
     try {
       const st = await this.pve!.nodeStatus(this.px.node);
-      const freeMib = st.memory.free / 1048576;
+      // MemFree leaves out reclaimable page cache; use what the node can actually hand out (PVE 9 reports
+      // `available`; older versions report `used` as total minus available).
+      const freeMib = (st.memory.available ?? st.memory.total - st.memory.used) / 1048576;
       if (freeMib - need < this.labCfg.memory_reserve_mib) throw new LabError(`Memorie insuficientă pe ${this.px.node}: ${Math.round(freeMib)} MiB liberi, laboratorul are nevoie de ${need} MiB plus o rezervă de ${this.labCfg.memory_reserve_mib} MiB.`, 409);
     } catch (e) {
       if (e instanceof LabError) throw e;
