@@ -1,0 +1,142 @@
+# Current state
+
+Snapshot for a fresh working session. Last updated 2026-10-07 (main at `82131be`, PR #8 merged).
+Content numbers come from `npm run content:check`; test numbers from `npx vitest run`.
+
+## Completed
+
+- **V1 platform** (PR #1): Fastify server, SQLite, auth, content loader with zod validation, Proxmox client, IPAM,
+  lab orchestrator (clone → cloud-init → prepare → snapshot → grade → reset → destroy), grader with live and
+  post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
+- **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
+  - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
+  - 230 quiz questions, 126 commands with drills and 131 glossary terms
+  - 66 labs and 72 exam tasks
+  - 5 mock exams (MOCK-05 is generated for each attempt)
+  - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
+
+  See [CONTENT_STATUS](CONTENT_STATUS.md).
+- **Real Proxmox integration** (2026-10-07), verified end to end with Alex. The platform runs in CT 106 on
+  prox-host-00 and clones RHEL 10.2 template 8000 on prox-host-01. Lab USR-01 ran the full cycle: clone, terminal,
+  check with reboot, destroy. Every row in Settings → Infrastructura de laborator is green.
+- **Local package repository**: the RHEL 10.2 DVD BaseOS/AppStream is served from CT 106 at
+  `http://10.10.20.99:8082` (`lab.repo_base_url`), so clones need no Red Hat registration.
+- **Serial console** (Proxmox termproxy) through the console-only user `infraforge-console@pve`.
+- **Fixes**:
+  - PR #6: the capacity check uses `MemAvailable`, not `MemFree`.
+  - PR #7: power reset no longer sends a `timeout` parameter.
+- **UI**: the sidebar, the lab workspace task panel and the status/events panel can be resized and collapsed;
+  their state is kept in localStorage (PR #8).
+
+## Partially completed
+
+- **Real-VM verification of content.** Only USR-01 has run on real RHEL 10. The other 65 labs, the 72 exam tasks and
+  the mock exams have been tested only with these:
+  - unit tests
+  - `bash -n` rendering of every lab script and check
+  - a Proxmox test double (`server/testing/fake-pve.ts`)
+
+  Next to try: TRB-04 (root password, needs the console) and SW-03 (uses the local repo).
+- **Content expansion from the RHEL 9 study guide Alex uploaded** (2026-10-07). The gap analysis is done; nothing
+  is written yet.
+  - Reports: `/mnt/project-files/infraforge-rhcsa-content/book-gaps/gaps-ch*.md` (a shared project folder, not in
+    the repo).
+  - Writer rules: `book-gaps/writer-brief.md`. The book is copyrighted: use it as a topic checklist only and never
+    copy its text, exercises or exam tasks.
+
+## Not started
+
+- Containers / Podman as Beyond RHCSA material. Not an RHEL 10 EX200 objective; Alex has not decided.
+- An exam-task category for boot and recovery (RUN-01/02/03, DEPLOY-06). Nothing yet: no task, no `at`-job task, and
+  no `at_job` check type.
+- Command drills graded on a real sandbox VM. Drills are graded by regex today (see Decisions).
+
+## Known bugs and issues
+
+- **Content error (umask).** Four worked explanations compute default modes by subtracting digits
+  ("666 − 027 = 640"), which is wrong arithmetic. The lesson body is correct. The four places:
+  - `content/commands/files.yaml`, umask entry: one example and one drill
+  - `content/quizzes/permissions.yaml`, the umask question's option b
+  - `content/labs/PERM-02.yaml`, around line 198
+- **RHEL 10 claims to check on a real VM.** Nobody has checked these:
+  - the password hash prefix: `passwords-sudo.md` says `$6$`; RHEL 10 may default to yescrypt `$y$`
+  - which of `last`, `lastlog` and `lastlog2` ship
+  - cronie's behaviour when neither `cron.allow` nor `cron.deny` exists
+  - root's default aliases
+  - whether nano is installed by default
+  - whether `ping6` still exists
+- **Network (not code).** The FortiGate DHCP on VLAN 20 hands out DNS 10.10.20.10, which is wrong. Labs are
+  unaffected because they use static cloud-init addresses with DNS 10.10.10.200. Lab VMs on VLAN 20 can reach the
+  LAN and the internet; Alex accepted this.
+- **Outdated docs.**
+  - `docs/IMPLEMENTATION_PLAN.md` still says command challenges are graded on a sandbox VM.
+  - `/mnt/project-files/infraforge-rhcsa-content/plan-continut.md` shows the 2026-10-04 gap table, which stages 1-4
+    have since closed.
+
+## Important technical constraints
+
+- **Proxmox is unreachable from cloud sessions.** Anything that touches Proxmox or a lab VM is run by Alex, who
+  pastes the output back. Never fake provisioning, terminals or grading.
+- **Secrets stay in `/etc/infraforge-rhcsa.env` on CT 106** (mode 0600). This covers `PVE_TOKEN_SECRET` and
+  `PVE_CONSOLE_PASSWORD`. Never ask for them in chat and never put them in the repo.
+- **prox-host-01 is not clustered with prox-host-00.** Users, ACLs and the CA are separate on each host, and
+  `ca_file` must be host-01's CA (`/etc/infraforge/pve-ca.pem` on the CT).
+- **Lab network**: vmbr0 with VLAN tag 20 on prox-host-01.
+  - Gateway 10.10.20.1, DNS 10.10.10.200.
+  - Lab address pool 10.10.20.70-90; it is excluded from the FortiGate DHCP.
+  - VMIDs 9000-9199 in pool `infraforge-labs`, linked clones on `local-lvm`.
+- **Template 8000 `rhel10-rhcsa`**: RHEL 10.2, sealed, with a serial GRUB console and cloud-init on ide2. All three
+  template profiles map to it.
+- **prox-host-01 has 32 GB RAM**; `lab.max_instances` is 3.
+- **Proxmox does not accept API tokens on the console websocket.** The console therefore uses a password-based user
+  (`infraforge-console@pve`, role InfraForgeConsole: VM.Console and VM.Audit on `/pool/infraforge-labs`).
+
+## Run and deploy commands
+
+Development, in any checkout:
+
+```bash
+npm ci
+npm run dev             # API :8080 with reload, Vite :5173
+npm run content:check   # must report 0 errors
+npm run typecheck
+npx vitest run          # 687 passed, 9 skipped
+IFR_IT=1 npm test       # + lab lifecycle against a local sshd (start it first: mkdir -p /run/sshd; /usr/sbin/sshd)
+npm run build           # content:check + typecheck + vite build
+```
+
+The production deploy runs on CT 106: app in `/opt/infraforge-rhcsa`, port 8081, config
+`/opt/infraforge-rhcsa/infraforge.config.yaml`, unit `deploy/infraforge-rhcsa.service`. After a merge to main:
+
+```bash
+cd /opt/infraforge-rhcsa && git pull && npm ci && npm run build \
+  && chown -R infraforge: /opt/infraforge-rhcsa && systemctl restart infraforge-rhcsa
+journalctl -u infraforge-rhcsa -f
+```
+
+The package repository on the CT is `systemctl status rhel10-repo` (python3 http.server serving `/srv/rhel10` on
+port 8082).
+
+## Next 10 tasks, in priority order
+
+1. Fix the umask arithmetic in the four places listed above, and add one quiz question with an odd mask digit.
+2. With Alex, run TRB-04 (console + root password recovery) and SW-03 (local repo) on real VMs, and fix what breaks.
+3. With Alex, smoke-test one lab per chapter on real VMs (guided, then troubleshooting), recording each result.
+4. Run MOCK-01 end to end on real VMs, including the reboot grading pass.
+5. Check the RHEL 10 claims listed under Known bugs on a lab VM, then correct the lessons.
+6. Write the high-priority book gaps, in your own words (see `book-gaps/`):
+   - netmask, prefix and broadcast basics
+   - IPv6 notation rules
+   - a local repository from the ISO, plus a new lab SW-06
+   - `chattr`/`lsattr`
+   - the chmod `=` operator
+   - restrictive mount options
+   - `fdisk`/`gdisk`
+7. Add an exam-task category for boot and recovery, put root password recovery first in MOCK-03 and MOCK-04, and
+   let MOCK-05 draw from the new category. The category needs `boot` added to `ExamTaskCategory` in
+   `shared/schema.ts`.
+8. Add an `at`-job exam task with an `at_job` check type, unit tests and an entry in `docs/CHECKS.md`.
+9. Write the medium-priority book gaps chapter by chapter, and grow the thinnest quizzes (tuning, time-sync,
+   flatpak, troubleshooting-method, bootloader, exam-strategy: 5 questions each).
+10. Ask Alex whether to add a Containers/Podman Beyond lesson. If yes, use Quadlet `.container` files and UBI 10
+    images, and keep it out of the mock exams.
