@@ -96,7 +96,7 @@ export class PveClient {
   }
 
   version() { return this.request<{ version: string; release: string }>('GET', '/version'); }
-  nodeStatus(node: string) { return this.request<{ memory: { total: number; used: number; free: number }; cpu: number }>('GET', `/nodes/${node}/status`); }
+  nodeStatus(node: string) { return this.request<{ memory: { total: number; used: number; free: number; available?: number }; cpu: number }>('GET', `/nodes/${node}/status`); }
   vms() { return this.request<VmResource[]>('GET', '/cluster/resources', { type: 'vm' }); }
   vmConfig(node: string, vmid: number) { return this.request<Record<string, string | number>>('GET', `/nodes/${node}/qemu/${vmid}/config`); }
   vmStatus(node: string, vmid: number) { return this.request<{ status: string; qmpstatus?: string; agent?: number }>('GET', `/nodes/${node}/qemu/${vmid}/status/current`); }
