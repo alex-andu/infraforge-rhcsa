@@ -1,0 +1,112 @@
+id: SW-06
+title: Your own repository from a directory of RPMs
+version: 1
+mode: assisted
+level: intermediate
+minutes: 40
+summary: Turn a directory of RPM files into a repository with createrepo_c, define it with a file:// baseurl, install a package from it, then use package groups and rpm -V to check the result.
+story: |
+  A secured network segment has no access to the mirror, so the team ships packages on a USB stick and expects each
+  server to treat the copied directory as a repository. On **servera** the stick's content has to be prepared as
+  `/srv/localrepo`, offered to dnf as the repository `localrepo`, and used to install `tree`. The security team also
+  wants to know that the installed files of `chrony` still match what the package shipped.
+objectives: [SW-01, SW-02, DEPLOY-05]
+skills: [dnf]
+commands: [dnf, rpm, createrepo-c, mkdir]
+prerequisites: [SW-03]
+learning:
+  - Build repository metadata for a directory of RPMs
+  - Write a file:// repository definition and prove dnf uses it
+  - List and inspect package groups
+  - Verify installed files with rpm -V
+requires: [repo]
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Isolated server }
+faults:
+  - component: repo-file
+    with: { id: lab-baseos, name: Lab mirror - BaseOS, baseurl: "{{lab.baseos_url}}" }
+  - component: repo-file
+    with: { id: lab-appstream, name: Lab mirror - AppStream, baseurl: "{{lab.appstream_url}}" }
+tasks:
+  - id: build
+    title: Prepare /srv/localrepo
+    description: |
+      The mirror repositories are already configured. Download the RPM file of `tree` (without installing it) into
+      the directory `/srv/localrepo` and create repository metadata there, so that `/srv/localrepo/repodata/repomd.xml`
+      exists. The tool that builds the metadata is not installed yet.
+    skills: [dnf]
+    hints:
+      - "`dnf provides '*/createrepo_c'` tells you which package to install."
+      - "`dnf download --destdir /srv/localrepo tree`, then `createrepo_c /srv/localrepo`."
+    checks:
+      - { type: command, run: "ls /srv/localrepo/tree-*.rpm", label: "The tree RPM file is in /srv/localrepo" }
+      - { type: file_contains, path: /srv/localrepo/repodata/repomd.xml, pattern: primary, fixed: true, label: Repository metadata exists }
+
+  - id: define
+    title: Define the localrepo repository
+    description: |
+      Create `/etc/yum.repos.d/localrepo.repo` with a repository whose id is `localrepo`, enabled, with the base URL
+      `file:///srv/localrepo`. The directory holds files you built yourself and has no signatures, so signature
+      checking is switched **off** for this repository only (`gpgcheck=0`).
+    skills: [dnf]
+    hints:
+      - "A local directory is addressed as `file://` followed by the absolute path, so three slashes."
+      - "`dnf repolist` must list `localrepo`."
+    checks:
+      - { type: repo, baseurl: "file:///srv/localrepo", enabled: true, gpgcheck: false }
+      - { type: command, run: "dnf -q repolist --enabled | grep -q '^localrepo'", label: "dnf lists localrepo" }
+
+  - id: install
+    title: Install tree from localrepo
+    description: Make sure `tree` is installed and that it was installed from the repository `localrepo`.
+    skills: [dnf]
+    hints:
+      - "If `tree` is already installed, remove it first; otherwise nothing is installed from anywhere."
+      - "`dnf install -y --repo localrepo tree` limits the transaction to that repository. `dnf info tree` shows `From repo`."
+    checks:
+      - { type: package, name: tree, installed: true }
+      - { type: command, run: "dnf -q repoquery --installed --qf '%{from_repo}\\n' tree", stdout_regex: "localrepo", label: "tree came from localrepo" }
+
+  - id: verify
+    title: Check chrony and the groups
+    description: |
+      Write the output of `rpm -V chrony` (empty means every file is unchanged) into `/root/chrony-verify.txt`, and
+      the names of the package groups that dnf reports as **available or installed** and that contain `Server` in
+      their name into `/root/server-groups.txt`.
+    skills: [dnf]
+    hints:
+      - "`rpm -V` prints one line per changed file; the first characters show what differs (`5` = checksum, `S` = size, `T` = time)."
+      - "`dnf group list` shows the groups; `dnf group info NAME` shows what one contains."
+    checks:
+      - { type: output_file, path: /root/chrony-verify.txt, reference: "rpm -V chrony", label: rpm -V output saved }
+      - { type: command, run: "test -s /root/server-groups.txt && grep -q Server /root/server-groups.txt", label: Server groups listed }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  dnf install -y createrepo_c
+  mkdir -p /srv/localrepo
+  dnf download --destdir /srv/localrepo tree
+  createrepo_c /srv/localrepo
+  cat > /etc/yum.repos.d/localrepo.repo <<'EOF2'
+  [localrepo]
+  name=Local repository from USB
+  baseurl=file:///srv/localrepo
+  enabled=1
+  gpgcheck=0
+  EOF2
+  dnf repolist
+  dnf remove -y tree
+  dnf install -y --repo localrepo tree
+  dnf info tree | grep -i 'from repo'
+  rpm -V chrony > /root/chrony-verify.txt
+  dnf group list | grep Server > /root/server-groups.txt
+  ```
+  A repository is only a directory of RPMs plus a `repodata/` directory with an index. After copying new RPMs into it,
+  run `createrepo_c` again and `dnf clean metadata`.
+
+  **Needs verification on a real RHEL 10 VM:** `createrepo_c` is in AppStream; `dnf download` does not need the
+  `dnf-plugins-core` package to be installed separately; `dnf group list` includes a name containing `Server`
+  (for example "Server" or "Minimal Install" only - adjust the second check if no group matches); `rpm -V chrony`
+  prints nothing on a fresh install.
+tags: [dnf, repositories, createrepo, rpm, groups]

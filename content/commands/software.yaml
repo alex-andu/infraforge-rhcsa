@@ -14,6 +14,7 @@ commands:
       - { flag: "config-manager --add-repo URL", meaning: "Write a .repo file for a repository URL (dnf-plugins-core)." }
       - { flag: "-y", meaning: "Answer yes." }
       - { flag: "history / history undo N", meaning: "Transactions and rollback." }
+      - { flag: "group list / group info NAME / group install NAME", meaning: "Package groups (quote names with spaces)." }
     examples:
       - run: |
           cat > /etc/yum.repos.d/lab.repo <<'REPO'
@@ -71,6 +72,7 @@ commands:
       - { flag: "-qi / -ql / -qc / -qd", meaning: "Info / files / config files / documentation of a package." }
       - { flag: "-qf FILE", meaning: "Which installed package owns FILE." }
       - { flag: "-qp FILE.rpm", meaning: "Query a package file that is not installed." }
+      - { flag: "-V NAME", meaning: "Verify installed files against the database; prints only differences." }
     examples:
       - run: rpm -qc openssh-server
         explain: The configuration files of a package - a quick way to find where to edit.
@@ -87,3 +89,28 @@ commands:
         answers: ['rpm -qf /etc/chrony\.conf', 'dnf provides /etc/chrony\.conf']
         example: rpm -qf /etc/chrony.conf
         explain: "`-qf` = query file."
+
+  - id: createrepo-c
+    name: createrepo_c
+    group: Software
+    skills: [dnf]
+    objectives: [SW-01, SW-02]
+    purpose: Create the repodata index that turns a directory of RPM files into a repository dnf can read.
+    syntax: createrepo_c DIRECTORY
+    options:
+      - { flag: "--update", meaning: "Refresh existing metadata faster after adding or removing RPMs." }
+    examples:
+      - run: createrepo_c /srv/localrepo
+        explain: Writes /srv/localrepo/repodata; then point a repo section at baseurl=file:///srv/localrepo.
+    verify: "`ls /srv/localrepo/repodata`, `dnf repolist`."
+    mistakes:
+      - "Adding RPMs later and forgetting to run it again: dnf keeps seeing the old list. Re-run it and `dnf clean metadata`."
+      - "Writing `file://srv/localrepo` (two slashes): the path must start with a slash after `file://`."
+    related: [dnf, rpm]
+    exam: "Needed when a task says to use a directory or a mounted DVD as a repository; a DVD already has its metadata."
+    drills:
+      - id: build
+        prompt: Create repository metadata for the directory /srv/localrepo.
+        answers: ['createrepo_c /srv/localrepo', 'createrepo_c /srv/localrepo/', 'createrepo /srv/localrepo']
+        example: createrepo_c /srv/localrepo
+        explain: Run it on the directory that holds the RPM files.

@@ -12,8 +12,8 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
   - 35 lessons, 2 of them Beyond RHCSA (about 50.6k words)
-  - 246 quiz questions, 133 commands with drills and 136 glossary terms
-  - 79 labs and 78 exam tasks
+  - 248 quiz questions, 134 commands with drills and 138 glossary terms
+  - 80 labs and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -165,3 +165,9 @@ port 8082).
    flatpak, troubleshooting-method, bootloader, exam-strategy: 5 questions each).
 9. Ask Alex whether to add a Containers/Podman Beyond lesson. If yes, use Quadlet `.container` files and UBI 10
     images, and keep it out of the mock exams.
+
+### Content expansion, batch 6 (software)
+
+SW-06 (own repository from a directory of RPMs with createrepo_c, `file://` baseurl, `rpm -V`, package groups); lesson
+dnf-repositories gained sections on groups, repositories from a directory or DVD, and `rpm -V`; new command
+`createrepo-c`, quiz dn-07/08, glossary `package-group` and `repodata`. Needs real-VM verification: see the lab solution.

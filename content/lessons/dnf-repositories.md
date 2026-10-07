@@ -7,9 +7,9 @@ level: foundation
 summary: Configure RPM repositories in /etc/yum.repos.d, install, update and remove packages with dnf, install a package from a local RPM file, query the RPM database, and understand where RHEL content comes from.
 objectives: [SW-01, SW-02, DEPLOY-05]
 skills: [dnf]
-commands: [dnf, rpm]
-labs: [SW-01, SW-03, SW-04, SW-05]
-terms: [baseos-repo, appstream-repo, subscription, rhel]
+commands: [dnf, rpm, createrepo-c]
+labs: [SW-01, SW-03, SW-04, SW-05, SW-06]
+terms: [baseos-repo, appstream-repo, subscription, rhel, package-group, repodata]
 related: [rhel-overview, flatpak, documentation]
 sources:
   - { title: "EX200 exam objectives (RHEL 10)", url: "https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam" }
@@ -116,6 +116,30 @@ The RPM database records every installed package and its files:
 | Verify installed files | `rpm -V openssh-server` |
 
 `rpm -qd` and `rpm -qc` are also how you find offline documentation and configuration paths during the exam.
+
+### Package groups
+
+A **group** is a named set of packages installed together. `dnf group list` shows what is available, `dnf group info
+"Development Tools"` shows mandatory, default and optional members, and `dnf group install "Development Tools"`
+installs the mandatory and default ones. `dnf group remove` takes the group's packages out again, and
+`dnf history` records the whole thing as one transaction. Group names often contain spaces, so quote them. Which groups
+exist on RHEL 10 depends on the repositories: *needs real-VM verification* (`dnf group list`).
+
+### A repository from a directory
+
+Any directory of RPM files becomes a repository once it has an index. Install `createrepo_c`, run
+`createrepo_c /srv/localrepo`, and point a repository section at it with `baseurl=file:///srv/localrepo`
+(three slashes: the scheme `file://` and the absolute path). Your own directory has no signatures, so a task may tell you
+to use `gpgcheck=0` for that repository; leave it on everywhere else. A mounted installation DVD works the same way:
+mount it, then use `file:///mnt/dvd/BaseOS` and `file:///mnt/dvd/AppStream` as two repositories. After adding RPMs,
+run `createrepo_c` again and `dnf clean metadata`.
+
+### Verifying installed files
+
+`rpm -V PACKAGE` compares installed files with the package database and prints only the files that differ. Each line
+starts with nine flag characters (`S` size, `5` checksum, `T` time, `U`/`G` owner/group, `M` mode) followed by `c`
+for a configuration file. Changed configuration files are normal; a changed binary under `/usr/bin` is not.
+`rpm -Va` verifies everything.
 
 ### Modules, versions and excludes
 

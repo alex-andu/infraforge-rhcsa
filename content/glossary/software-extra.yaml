@@ -1,0 +1,9 @@
+terms:
+  - id: package-group
+    term: Package group
+    definition: A named set of packages that dnf installs or removes together, such as a group for development tools. Listed with dnf group list.
+    see: [baseos-repo]
+  - id: repodata
+    term: repodata
+    definition: The directory of metadata inside a repository that lists its packages. Built by createrepo_c; without it dnf cannot use a directory of RPM files.
+    see: [baseos-repo, appstream-repo]
