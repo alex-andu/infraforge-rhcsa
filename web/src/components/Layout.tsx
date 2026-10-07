@@ -1,11 +1,12 @@
 /** Application shell: sidebar navigation, top bar with universal search, active-lab banner. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router';
 import { BrandMark, Icon, type IconName } from './icons.tsx';
 import { useApi, post } from '../api.ts';
 import { useMeta } from '../meta.tsx';
 import type { ActiveInstance } from '../types.ts';
 import { StateBadge } from './ui.tsx';
+import { Splitter, usePanel } from './Panels.tsx';
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/', label: 'Panou principal', icon: 'dashboard', end: true },
@@ -69,27 +70,31 @@ export function Layout({ children, onLogout }: { children: ReactNode; onLogout: 
   const current = active.data?.[0];
   const inWorkspace = loc.pathname.startsWith('/session/');
   useEffect(() => { void active.reload(); }, [loc.pathname]);
+  const side = usePanel('sidebar', 236, 180, 400);
+  const sideStyle = { '--sb-w': side.collapsed ? '56px' : `${side.width}px` } as CSSProperties;
 
   return (
-    <div className="app">
+    <div className={`app${side.collapsed ? ' sb-collapsed' : ''}`} style={sideStyle}>
       <aside className="sidebar">
         <Link to="/" className="brand" style={{ color: 'inherit', textDecoration: 'none' }}>
           <BrandMark />
           <div><div className="brand-name">InfraForge</div><div className="brand-sub">RHCSA · EX200 · RHEL 10</div></div>
         </Link>
         <nav className="nav">
-          {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end}><Icon name={n.icon} />{n.label}</NavLink>)}
+          {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} title={side.collapsed ? n.label : undefined}><Icon name={n.icon} /><span className="nav-text">{n.label}</span></NavLink>)}
           <div className="nav-label">Mai mult</div>
-          {NAV2.map((n) => <NavLink key={n.to} to={n.to}><Icon name={n.icon} />{n.label}</NavLink>)}
+          {NAV2.map((n) => <NavLink key={n.to} to={n.to} title={side.collapsed ? n.label : undefined}><Icon name={n.icon} /><span className="nav-text">{n.label}</span></NavLink>)}
         </nav>
         <div className="sidebar-foot">
-          <Icon name="user" width={15} />
-          <span className="grow ellipsis">{user.display_name}{user.role === 'admin' ? ' · administrator' : ''}</span>
+          <Icon name="user" width={15} className="foot-user" />
+          <span className="grow ellipsis foot-user">{user.display_name}{user.role === 'admin' ? ' · administrator' : ''}</span>
           <button className="btn sm ghost icon-btn" title="Deconectare" aria-label="Deconectare" onClick={async () => { await post('/api/auth/logout'); onLogout(); }}><Icon name="logout" /></button>
         </div>
       </aside>
+      <Splitter panel={side} side="left" label="Meniul de navigare" />
       <div className="main">
         <header className="topbar">
+          <button className="btn ghost icon-btn sb-toggle" title={side.collapsed ? 'Extinde meniul' : 'Restrânge meniul'} aria-label={side.collapsed ? 'Extinde meniul' : 'Restrânge meniul'} aria-expanded={!side.collapsed} onClick={side.toggle}><Icon name="panelLeft" /></button>
           <SearchBox />
           <div className="topbar-right">
             <button className="btn ghost icon-btn" title={theme === 'dark' ? 'Temă luminoasă' : 'Temă întunecată'} aria-label="Schimbă tema" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
