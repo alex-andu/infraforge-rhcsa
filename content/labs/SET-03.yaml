@@ -27,6 +27,7 @@ setup:
   - { component: local-users, with: { users: helen jill }}
   - { component: local-users, with: { users: appsvc } }
   - { component: local-users, with: { users: vic } }
+  - { component: local-users, with: { users: zed } }
   - { component: sudoers-dropin, with: { name: vic, content: "vic ALL=(ALL) ALL" } }
 tasks:
   - id: ann-wheel
@@ -193,6 +194,14 @@ tasks:
     skills: [groups, sudo]
     checks:
       - { type: output_file, path: /root/wheel-members.txt, reference: "getent group wheel | cut -d: -f4 | tr ',' '\\n'" }
+  - id: zed-exact-args
+    title: A command with fixed arguments
+    description: '`zed` may run exactly `/usr/bin/df -h` as root without a password, but not `df` with any other argument. Use a drop-in named `zed`.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: zed, command: /usr/bin/df -h, nopasswd: true }
+      - { type: sudo_privilege, user: zed, command: /usr/bin/df -a, allowed: false, label: zed may not run df -a }
+      - { type: sudoers_valid }
 grading: { reboot: true, pass_score: 90 }
 solution: |
   ```bash
@@ -217,6 +226,7 @@ solution: |
   echo 'sam ALL=(appsvc) ALL' > /etc/sudoers.d/sam
   echo 'uma ALL=(root) NOPASSWD: /usr/bin/last' > /etc/sudoers.d/uma
   rm /etc/sudoers.d/vic
+  echo 'zed ALL=(root) NOPASSWD: /usr/bin/df -h' > /etc/sudoers.d/zed       # arguments in the rule must match exactly
   visudo -c | tee /root/sudoers-check.txt
   getent group wheel | cut -d: -f4 | tr ',' '\n' > /root/wheel-members.txt
   chmod 0440 /etc/sudoers.d/*

@@ -127,5 +127,14 @@ Guidelines:
 | `web.yaml` | `selinux-port-missing` | fault | Web port without SELinux label | port |
 | `web.yaml` | `httpd-config-typo` | fault | Misspelled httpd directive | file, line |
 | `web.yaml` | `firewall-service-removed` | fault | Firewall service removed | service |
+| `sets.yaml` | `raw-partitions` | setup | GPT label with equal-sized empty partitions (disk, count, size_mib, prefix) | disk, count, size_mib, prefix |
+| `sets.yaml` | `vg-lv` | setup | Volume group and one mounted logical volume (fstab by UUID, seed file) on given partitions | pvs, vg, lv, lv_mib, fstype, mountpoint, seed |
+| `sets.yaml` | `swap-on` | setup | Swap area on a partition, optionally in fstab, active or not | device, in_fstab, active |
+| `sets.yaml` | `nfs-mount` | setup | NFS share mounted on the client, optionally in fstab | source, mountpoint, options, in_fstab |
+| `sets.yaml` | `nm-dummy-profile` | setup | NetworkManager profile on a virtual `dummyN` interface with static addresses | name, ifname, address4, address6, dns4, autoconnect, up |
+| `sets.yaml` | `firewall-open` | setup | Services and ports already open in a zone (runtime and permanent) | zone, services, ports |
+| `sets.yaml` | `selinux-fcontext-rule` | setup | Local `semanage fcontext` rule, optionally applied with restorecon | path_regex, setype, apply |
+| `sets.yaml` | `selinux-port-rule` | setup | Local `semanage port` rule | port, protocol, setype |
+| `sets.yaml` | `selinux-mislabel` | fault | Files with a wrong SELinux type (chcon) | path, setype |
 
 The definitions in `content/components/` are the reference; this table is a summary.

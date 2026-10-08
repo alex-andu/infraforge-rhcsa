@@ -36,3 +36,46 @@ the wording of journald's startup line with the size limit (the last check greps
 - **INT-06/07/08**: `fallocate` pentru swapfile; `wipefs`.
 - **INT-09/10/11**: liniile `login.defs` necomentate; formularea `chage -l`; `sudoers.d` cu `visudo -c`.
 - **INT-12/13/14**: `sshd -T` cu linii `Port` repetate; prezența `semanage`; mutarea zonei la `firewall-cmd --reload`; `ipv4.never-default`/`connection.zone` în profile keyfile.
+
+## Task sets SET-01 .. SET-40
+None of the 40 task-set labs has run on a real VM. Suggested first runs: SET-26 (file systems), SET-29 (LVM), SET-34 (NetworkManager on dummy interfaces) and SET-38 (SELinux), because they exercise the new components in `content/components/sets.yaml`.
+
+General items:
+- **Disk and partition names.** The storage sets (SET-25..31, SET-40) address partitions as `<disk>N` (for example `/dev/sdb1`, `/dev/sdb10`); confirm this matches the template's disk naming (a virtio name such as `vdb1` follows the same rule, NVMe `p1` suffixes would not).
+- **New components.** `raw-partitions`, `vg-lv`, `swap-on`, `nfs-mount`, `nm-dummy-profile`, `firewall-open`, `selinux-mislabel`, `selinux-fcontext-rule` and `selinux-port-rule` each have a `verify` probe; run one lab per component and check that setup completes and the probe passes.
+- **Dummy interfaces.** SET-34, SET-35 and SET-40 create NetworkManager profiles of type `dummy` (`dummy1` ..): the same kernel module question as KMOD-01 (the `dummy` module may need `kernel-modules-extra` in the template), and that NetworkManager creates the interface on activation.
+- **Checks used with unusual parameters.** `fstab` with a bind-mount or tmpfs source (SET-27) and an NFS source (SET-32), `swap` with a swap file (SET-28), `selinux_boolean` with `persistent: false` (SET-38), `sudo_privilege` with `all: false` (SET-40), `autofs_mount` for a direct map (SET-33) and `http` with a non-200 `status` (SET-39).
+
+Per set (what the solution's note lists):
+- **SET-01** `passwd -S` status letter (`LK` or `L`); `useradd -e` accepts an ISO date.
+- **SET-02** whether `passwd --stdin` is still shipped; `passwd -S` status letters.
+- **SET-03** the `sudo -l` wording used by the `evan`, `sam` and `karl` checks; `/usr/sbin/ip` versus `/usr/bin/ip`; `visudo -c` prints `parsed OK`.
+- **SET-05** the `umask` check sees a value set in `~/.bashrc` for a login shell.
+- **SET-09** the date check does not straddle midnight.
+- **SET-10** `/etc/profile.d/*.sh` is read by `su -` login shells; the `chrony` documentation directory exists; `man -f` finds the `crontab` pages after `mandb`.
+- **SET-15** the `RestartUSec` value format (`3s`); `systemctl show --value`.
+- **SET-16** where `grub.cfg` lives (BIOS or UEFI) for the `timeout=7` check; `grubby --info=DEFAULT` and `grub2-editenv list` output formats.
+- **SET-17** process names `ps` shows for the copied programs (15-character limit); `pgrep -f` finds the `sleep` commands.
+- **SET-18** `tuned-adm list` / `active` wording; `timedatectl set-ntp true` with chronyd; `tuned-adm verify` for throughput-performance in a VM.
+- **SET-19** default journald `Storage` and whether `/var/log/journal` exists; rotated file naming (`dateext`).
+- **SET-20** `at` and `cronie` installed; `systemctl list-timers` column layout.
+- **SET-21** content of `50-redhat.conf`; `ClientAliveCountMax` and `Banner` reported by `sshd -T`.
+- **SET-22** `rsync` installed; wording of the `--stats` line.
+- **SET-23** all named packages exist in the DVD mirror; wording of `dnf provides`, `info`, `repolist`; `dnf download`.
+- **SET-24** option names and defaults in this dnf version (`priority`, `cost`, `includepkgs`, `excludepkgs`, `keepcache`); `dnf repolist` layout.
+- **SET-25** how the `partition` check reads GPT names and type flags after `parted set N lvm on` / `swap on`; `parted print` layout.
+- **SET-26** `mkfs.vfat` available (dosfstools); `tune2fs -l` field wording; partition device naming.
+- **SET-27** the bind-mount and tmpfs fstab entries; `fstab-broken-entry` plus `fstab-line` on two mount points in one lab.
+- **SET-28** `swapon --show=NAME,PRIO,TYPE,SIZE --raw` columns; `mkswap -U`; default priority without `-p`.
+- **SET-29** exact VG sizes (8 MiB extents) against the ticket tolerances; `lvs -o lv_path`; `vgrename` with an fstab UUID mount after reboot.
+- **SET-30** `lvreduce -r` on mounted ext4 without a manual unmount; `lvred` placed on the first partition so `vgreduce` needs no `pvmove`; `df -BM` after XFS growth; `fs_size` thresholds.
+- **SET-31** same `lvreduce -r` question; `findmnt -no SOURCE` form `/dev/mapper/vgrep-lvrep`; `vgextend` on an unformatted partition.
+- **SET-32** `vers=4.2` in `findmnt -no OPTIONS`; `showmount -e --no-headers`; exit status of `touch` on the read-only export; the `fstab-line` fault twice in one lab.
+- **SET-33** autofs reload picks up a new drop-in; `--timeout=30` accepted as a master option; `vers=4.2` for automounts; direct map reporting.
+- **SET-34** dummy devices (see above); a dummy link reports `UNKNOWN`; `ipv4.addresses ""` clears the list; routes and metrics on dummy interfaces cannot disturb the management default route.
+- **SET-35** `hostnamectl status` prints `Chassis:` and `Location:`; `hostnamectl chassis` and `location` accepted; the template's `hosts:` line in nsswitch.conf.
+- **SET-36** wording of `--info-service` and `--list-rich-rules`; default zone `public` holds the management interface; moving the default zone to `home` keeps SSH reachable for grading; `--new-service` after `--reload`.
+- **SET-37** default types (`var_t` below `/srv`, `home_root_t`, `tmp_t`); `semanage login -l` has a `root` line; `ps -o label=` for the main sshd process.
+- **SET-38** the named booleans and port types exist in the RHEL 10 policy; `semanage port -l -C` format for ranges; `selinux-port-missing` really makes httpd fail on 8090.
+- **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
+- **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
