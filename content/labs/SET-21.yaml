@@ -35,6 +35,11 @@ tasks:
     title: "An ed25519 key pair"
     description: "As `ann` on servera create an **ed25519** key pair without a passphrase in the default location."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "Key pairs are made with `ssh-keygen`; the algorithm is chosen with one option."
+        - "You need the type option, an empty passphrase option and, to avoid prompts, the output file option. Run it as `ann`, not as root."
+      explanation: "As ann: `ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519`. `-N ''` sets an empty passphrase and `-f` fixes the default file name. Verify with `ls -l ~/.ssh`: the private key must be mode 0600 and `id_ed25519.pub` must exist."
     checks:
       - {"type": "path_exists", "path": "/home/ann/.ssh/id_ed25519", "kind": "file"}
       - {"type": "path_exists", "path": "/home/ann/.ssh/id_ed25519.pub", "kind": "file"}
@@ -45,6 +50,11 @@ tasks:
     title: "Passwordless login"
     description: "`ann` on servera must be able to log in to `bob` on serverb with a key and no password prompt. Create the key if needed."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "The public key has to end up in `~bob/.ssh/authorized_keys` on serverb, and you do not have to copy it by hand."
+        - "There is a helper in the OpenSSH client package that installs your key on a remote account after asking for the password once."
+      explanation: "As ann: make the key if it is missing (`ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519`), then `ssh-copy-id bob@serverb` and enter the lab password once. It appends the key to bob's `authorized_keys` with correct modes. Verify with `ssh bob@serverb hostname`: it must answer without a password prompt."
     checks:
       - {"type": "ssh_key_login", "node": "servera", "from_user": "ann", "to_host": "serverb", "to_user": "bob"}
 
@@ -52,6 +62,11 @@ tasks:
     title: "An RSA key of a given size"
     description: "As `cat` on servera create an **RSA** key pair of **4096** bits (default location and name)."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "The same tool as for any key pair; the algorithm and the size are two separate options."
+        - "The type is `rsa`; the size option is `-b`. Run it as `cat`."
+      explanation: "As cat: `ssh-keygen -t rsa -b 4096 -N '' -f ~/.ssh/id_rsa`. Without `-b` modern OpenSSH picks its own default size, so name it explicitly. Check with `ssh-keygen -l -f ~/.ssh/id_rsa.pub`: the first number is the bit length."
     checks:
       - {"type": "command", "run": "ssh-keygen -l -f /home/cat/.ssh/id_rsa.pub | grep -q '^4096 '", "label": "cat has a 4096-bit RSA public key"}
       - {"type": "mode", "path": "/home/cat/.ssh/id_rsa", "mode": "0600"}
@@ -60,6 +75,12 @@ tasks:
     title: "A host alias"
     description: "In `ann`'s client configuration (`~/.ssh/config`) define the host alias **`deploy`** for `serverb`, user `bob`, with the identity file `~/.ssh/id_ed25519`."
     skills: ["ssh-keys", "remote-access"]
+    help:
+      hints:
+        - "The per-user client configuration is the file named in the task; it is made of `Host` blocks."
+        - "Inside the block you need keywords for the real name, the login name and the key file. Look at `man ssh_config`."
+        - "ssh refuses a config file that others can write, so mind its mode."
+      explanation: "As ann, put in `~/.ssh/config`: a block `Host deploy` with the indented lines `HostName serverb`, `User bob` and `IdentityFile ~/.ssh/id_ed25519`, then `chmod 600 ~/.ssh/config`. Verify with `ssh -G deploy | grep -Ei '^(hostname|user|identityfile) '`, which prints the resolved values without connecting."
     checks:
       - {"type": "file_contains", "path": "/home/ann/.ssh/config", "pattern": "^Host\\s+deploy\\s*$"}
       - {"type": "file_contains", "path": "/home/ann/.ssh/config", "pattern": "^\\s*HostName\\s+serverb\\s*$"}
@@ -71,6 +92,12 @@ tasks:
     title: "No root login"
     description: "sshd on servera must not allow root to log in over SSH (`PermitRootLogin no`). The platform keeps its own access, so use a drop-in and reload sshd."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "Do not edit `/etc/ssh/sshd_config` itself; sshd also reads files from `/etc/ssh/sshd_config.d/`."
+        - "sshd uses the first value it sees for an option, and the drop-ins are read in alphabetical order. Look at what `/etc/ssh/sshd_config.d/` already contains and choose a name that sorts before the Red Hat file."
+        - "A change only takes effect after sshd re-reads its configuration."
+      explanation: "Create a drop-in whose name sorts early, for example `/etc/ssh/sshd_config.d/40-lab.conf`, containing `PermitRootLogin no`, then `sshd -t && systemctl reload sshd`. A name starting with `60-` would lose against `50-redhat.conf` because the first value wins; verify the effective value with `sshd -T | grep -i permitrootlogin`. Reload keeps the session you work in alive."
     checks:
       - {"type": "sshd_option", "node": "servera", "option": "PermitRootLogin", "value": "no"}
       - {"type": "service", "node": "servera", "unit": "sshd.service", "active": true}
@@ -79,6 +106,11 @@ tasks:
     title: "Fewer authentication attempts"
     description: "sshd on servera must allow at most **3** authentication attempts per connection (`MaxAuthTries`)."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "Same place as the other sshd options: a drop-in file in `/etc/ssh/sshd_config.d/`."
+        - "The keyword is described in `man sshd_config`; search for the word \"attempts\"."
+      explanation: "Add `MaxAuthTries 3` to the same early-sorting drop-in (for example `40-lab.conf`), run `sshd -t` and `systemctl reload sshd`. Verify with `sshd -T | grep -i maxauthtries`."
     checks:
       - {"type": "sshd_option", "node": "servera", "option": "MaxAuthTries", "value": "3"}
 
@@ -86,6 +118,11 @@ tasks:
     title: "No X11 forwarding"
     description: "sshd on servera must refuse X11 forwarding (`X11Forwarding no`)."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "This is a boolean sshd option about forwarding of the graphical protocol."
+        - "The keyword starts with `X11`."
+      explanation: "Put `X11Forwarding no` in the early-sorting drop-in, then test and reload sshd. Verify with `sshd -T | grep -i x11forwarding`; the stock Red Hat file may set it first otherwise, which is why the drop-in name matters."
     checks:
       - {"type": "sshd_option", "node": "servera", "option": "X11Forwarding", "value": "no"}
 
@@ -93,6 +130,11 @@ tasks:
     title: "Drop dead connections"
     description: "sshd on servera must send a keep-alive every **120** seconds (`ClientAliveInterval`) and give up after **2** missed answers (`ClientAliveCountMax`)."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "Two keywords belong together: an interval and a maximum count of unanswered probes. Both start with `ClientAlive`."
+        - "The interval is in seconds; the count is the number of missed replies before sshd closes the session."
+      explanation: "Add `ClientAliveInterval 120` and `ClientAliveCountMax 2` to the drop-in, then `sshd -t && systemctl reload sshd`. Verify with `sshd -T | grep -i clientalive`."
     checks:
       - {"type": "sshd_option", "node": "servera", "option": "ClientAliveInterval", "value": "120"}
       - {"type": "sshd_option", "node": "servera", "option": "ClientAliveCountMax", "value": "2"}
@@ -101,6 +143,11 @@ tasks:
     title: "A login banner"
     description: "sshd on servera must show the text file `/etc/issue.net` before authentication (`Banner`), and that file must contain `Authorized use only`."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "Two things are needed: the sshd keyword that names a file, and the content of that file."
+        - "The file is `/etc/issue.net`; check what it contains first, because the text must be present exactly once or at least present."
+      explanation: "Add `Banner /etc/issue.net` to the drop-in and make sure the file has the line `Authorized use only` (for example `echo 'Authorized use only' >> /etc/issue.net`). Then `sshd -t && systemctl reload sshd`. Verify with `sshd -T | grep -i banner` and `cat /etc/issue.net`."
     checks:
       - {"type": "sshd_option", "node": "servera", "option": "Banner", "value": "/etc/issue.net"}
       - {"type": "file_contains", "node": "servera", "path": "/etc/issue.net", "pattern": "Authorized use only", "fixed": true}
@@ -109,6 +156,11 @@ tasks:
     title: "Shorter login window"
     description: "sshd on servera must give clients **30** seconds to authenticate (`LoginGraceTime`)."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "The option limits how long a client may take to log in; its name contains \"Grace\"."
+        - "Seconds are the default unit."
+      explanation: "Add `LoginGraceTime 30` to the drop-in, test and reload sshd. Verify with `sshd -T | grep -i logingracetime`, which prints the value in seconds."
     checks:
       - {"type": "sshd_option", "node": "servera", "option": "LoginGraceTime", "value": "30"}
 
@@ -116,6 +168,11 @@ tasks:
     title: "Explicit: no empty passwords"
     description: "sshd on servera must refuse accounts with empty passwords (`PermitEmptyPasswords no`) as an explicit setting in a configuration file."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "The default is already safe, but the ticket wants it written down explicitly."
+        - "Use the same drop-in; the keyword has \"Empty\" in it."
+      explanation: "Add `PermitEmptyPasswords no` to the drop-in, then `sshd -t && systemctl reload sshd`. The checker looks for the explicit line in a configuration file, so the default alone is not enough; `sshd -T | grep -i permitempty` shows the effective value."
     checks:
       - {"type": "sshd_option", "node": "servera", "option": "PermitEmptyPasswords", "value": "no"}
       - {"type": "command", "node": "servera", "run": "grep -rEqi '^\\s*PermitEmptyPasswords\\s+no' /etc/ssh/sshd_config /etc/ssh/sshd_config.d", "label": "The setting is written in a file"}
@@ -124,6 +181,11 @@ tasks:
     title: "A valid configuration"
     description: "The sshd configuration on servera must pass the syntax test (`sshd -t`), and sshd must be running."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "sshd has a built-in test mode that parses the configuration without starting a daemon."
+        - "It is a single-letter option; afterwards check that the service is active."
+      explanation: "`sshd -t` prints nothing and returns 0 when the configuration is valid; `systemctl is-active sshd` must say `active`. If the test reports an error, fix the file it names before reloading, otherwise a restart could leave you locked out. Run it after every change to the drop-ins."
     checks:
       - {"type": "command", "node": "servera", "run": "sshd -t", "label": "sshd -t succeeds"}
       - {"type": "service", "node": "servera", "unit": "sshd.service", "active": true, "enabled": true}
@@ -132,6 +194,11 @@ tasks:
     title: "Trust a host key"
     description: "Add the host keys of `serverb` to `ann`'s `~/.ssh/known_hosts` on servera (for example with `ssh-keyscan`), so that the first connection does not ask."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "The client stores host keys in `~/.ssh/known_hosts`; there is a tool that fetches a server's public keys for you."
+        - "`ssh-keyscan` prints keys in the known_hosts format, so its output can be appended."
+      explanation: "As ann: `ssh-keyscan serverb >> ~/.ssh/known_hosts`. This fetches the host keys without logging in, so the first `ssh serverb` no longer asks to trust the host. Verify with `ssh-keygen -F serverb`. Fetching keys over the network only proves anything if you trust the path; for the lab that is fine."
     checks:
       - {"type": "file_contains", "path": "/home/ann/.ssh/known_hosts", "pattern": "^(serverb|\\|1\\|)"}
       - {"type": "command", "run": "su - ann -c 'ssh-keygen -F serverb' | grep -q serverb", "label": "serverb is a known host for ann"}
@@ -140,6 +207,11 @@ tasks:
     title: "Copy a file to serverb"
     description: "As `ann`, copy `/srv/s/report.txt` from servera to `bob`'s home directory on serverb, keeping the name `report.txt`."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "`scp` copies over SSH; the remote side is written as `user@host:path`."
+        - "Source first, destination second. A path starting with `~` after the colon means the remote home."
+      explanation: "As ann: `scp /srv/s/report.txt bob@serverb:~/report.txt`. The password is asked unless ann already has a key installed for bob. Verify with `ssh bob@serverb ls -l report.txt`."
     checks:
       - {"type": "path_exists", "node": "serverb", "path": "/home/bob/report.txt", "kind": "file"}
       - {"type": "file_contains", "node": "serverb", "path": "/home/bob/report.txt", "pattern": "report from servera", "fixed": true}
@@ -148,6 +220,11 @@ tasks:
     title: "Fetch a file from serverb"
     description: "As `ann`, copy `/srv/s/remote.txt` from serverb (use the user `bob`) to `/home/ann/remote.txt` on servera."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "Same tool, but now the remote path is the source."
+        - "The destination is a plain local path."
+      explanation: "As ann: `scp bob@serverb:/srv/s/remote.txt /home/ann/remote.txt`. The colon marks which argument lives on the remote host. Verify with `ls -l /home/ann/remote.txt`."
     checks:
       - {"type": "file_contains", "path": "/home/ann/remote.txt", "pattern": "remote text", "fixed": true}
       - {"type": "owner", "path": "/home/ann/remote.txt", "user": "ann"}
@@ -156,6 +233,11 @@ tasks:
     title: "Copy a directory"
     description: "As `ann`, copy the whole directory `/srv/s/dir` from servera to `/srv/s2` on serverb (user `bob`), recursively."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "A directory needs an extra option for `scp`; it stands for \"recursive\"."
+        - "The destination is `/srv/s2` on serverb, logged in as bob."
+      explanation: "As ann: `scp -r /srv/s/dir bob@serverb:/srv/s2/`. `-r` copies the directory and everything below it, so `/srv/s2/dir` appears on serverb. Verify with `ssh bob@serverb ls -R /srv/s2/dir`."
     checks:
       - {"type": "path_exists", "node": "serverb", "path": "/srv/s2/dir/one.txt", "kind": "file"}
 
@@ -163,6 +245,11 @@ tasks:
     title: "Install a key with ssh-copy-id"
     description: "`dan` on servera must be able to log in to `dan` on serverb with a key and no password. Use the tool meant for installing the public key."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "The task names the tool in its last sentence: it installs a public key on a remote account."
+        - "dan needs a key pair first; then run the tool as dan towards `dan@serverb`."
+      explanation: "As dan: `ssh-keygen -t ed25519 -N ''` (default file), then `ssh-copy-id dan@serverb` and enter the password once. The tool appends the key to `~/.ssh/authorized_keys` on serverb and sets the modes. Verify with `ssh dan@serverb id` without a password prompt."
     checks:
       - {"type": "ssh_key_login", "node": "servera", "from_user": "dan", "to_host": "serverb", "to_user": "dan"}
 
@@ -170,6 +257,11 @@ tasks:
     title: "A key with a comment"
     description: "As `eve` on servera create an **ECDSA** key pair without a passphrase in the default location, with the comment `eve@lab`."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "Another `ssh-keygen` call: type `ecdsa`, empty passphrase, and an option that sets the comment."
+        - "The comment option is a capital letter; see `man ssh-keygen`."
+      explanation: "As eve: `ssh-keygen -t ecdsa -N '' -C eve@lab -f ~/.ssh/id_ecdsa`. The comment is the last field of the `.pub` file. Verify with `cat ~/.ssh/id_ecdsa.pub`."
     checks:
       - {"type": "command", "run": "awk '{print $1, $3}' /home/eve/.ssh/id_ecdsa.pub | grep -qx 'ecdsa-sha2-nistp256 eve@lab'", "label": "eve has an ECDSA public key with the comment eve@lab"}
       - {"type": "mode", "path": "/home/eve/.ssh/id_ecdsa", "mode": "0600"}
@@ -178,6 +270,12 @@ tasks:
     title: "Authorize a given public key"
     description: "The public key in `/root/x/newkey.pub` belongs to a colleague. Allow it to log in as `cat` on servera: install it in the right file with the permissions sshd insists on."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "sshd reads accepted public keys from `~/.ssh/authorized_keys` of the target user, in cat's home."
+        - "The directory and the file may have to be created, and they must belong to cat."
+        - "sshd is strict about permissions: 700 for the directory and 600 for the file."
+      explanation: "As root: `install -d -m 700 -o cat -g cat /home/cat/.ssh`, then `cat /root/x/newkey.pub >> /home/cat/.ssh/authorized_keys`, `chown cat:cat /home/cat/.ssh/authorized_keys` and `chmod 600` on it. With the wrong owner or modes sshd ignores the key silently. Verify with `ls -ld /home/cat/.ssh` and `ls -l /home/cat/.ssh/authorized_keys`."
     checks:
       - {"type": "file_contains", "path": "/home/cat/.ssh/authorized_keys", "pattern": "AAAAC3NzaC1lZDI1NTE5AAAAIEgQ3Dr8OAmXrgX7SRquyiTgfHCkEj/mp3RNUKfcC10E", "fixed": true}
       - {"type": "mode", "path": "/home/cat/.ssh/authorized_keys", "mode": "0600"}
@@ -188,6 +286,11 @@ tasks:
     title: "More detailed logs"
     description: "sshd on servera must log with the level `VERBOSE` (`LogLevel`)."
     skills: ["ssh-keys"]
+    help:
+      hints:
+        - "It is an sshd keyword about how much detail goes to the log; see `man sshd_config`."
+        - "The wanted value is spelled in capitals."
+      explanation: "Add `LogLevel VERBOSE` to the early-sorting drop-in, then `sshd -t && systemctl reload sshd`. Verify with `sshd -T | grep -i loglevel`. VERBOSE also logs the key fingerprint used for each login."
     checks:
       - {"type": "sshd_option", "node": "servera", "option": "LogLevel", "value": "VERBOSE"}
 

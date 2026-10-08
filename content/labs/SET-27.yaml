@@ -34,6 +34,12 @@ tasks:
     title: "XFS mounted by UUID"
     description: "Create an XFS file system on **{{servera.disk1}}1** and mount it by its **UUID** at **`/mnt/p01`**, permanently."
     skills: ["fstab"]
+    help:
+      hints:
+        - "A file system needs creating before it can be mounted; the XFS tool is one of the `mkfs.*` family."
+        - "`blkid -s UUID -o value DEVICE` prints only the UUID, handy for the fstab line."
+        - "The fstab line has six fields: source, mount point, type, options, dump, fsck order."
+      explanation: "`mkfs.xfs {{servera.disk1}}1`, `mkdir -p /mnt/p01`, then append `UUID=<uuid> /mnt/p01 xfs defaults 0 0` to `/etc/fstab`, run `systemctl daemon-reload` and `mount /mnt/p01`. A successful `mount` of the bare mount point proves the entry works. Check with `findmnt /mnt/p01`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}1", "fstype": "xfs"}
       - {"type": "fstab", "mountpoint": "/mnt/p01", "by": "uuid", "fstype": "xfs"}
@@ -43,6 +49,11 @@ tasks:
     title: "ext4 mounted by UUID"
     description: "Create an ext4 file system on **{{servera.disk1}}2** and mount it by its **UUID** at **`/mnt/p02`**, permanently."
     skills: ["fstab"]
+    help:
+      hints:
+        - "Same pattern as the XFS ticket, only the file system tool and the type word change."
+        - "The type field in fstab must match the file system: `ext4`."
+      explanation: "`mkfs.ext4 {{servera.disk1}}2`, `mkdir -p /mnt/p02`, fstab line `UUID=<uuid> /mnt/p02 ext4 defaults 0 0` (UUID from `blkid -s UUID -o value`), then `systemctl daemon-reload; mount /mnt/p02`. Verify with `findmnt /mnt/p02`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}2", "fstype": "ext4"}
       - {"type": "fstab", "mountpoint": "/mnt/p02", "by": "uuid", "fstype": "ext4"}
@@ -52,6 +63,11 @@ tasks:
     title: "XFS mounted by label"
     description: "Create an XFS file system labeled **`PLBL03`** on **{{servera.disk1}}3** and mount it by its **label** at **`/mnt/p03`**, permanently."
     skills: ["fstab"]
+    help:
+      hints:
+        - "The label is given while the file system is created; check `man mkfs.xfs` for the option."
+        - "In fstab a label is written as `LABEL=NAME` in the first field."
+      explanation: "`mkfs.xfs -L PLBL03 {{servera.disk1}}3`, `mkdir -p /mnt/p03`, fstab line `LABEL=PLBL03 /mnt/p03 xfs defaults 0 0`, then `systemctl daemon-reload; mount /mnt/p03`. `blkid {{servera.disk1}}3` shows the label."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}3", "fstype": "xfs", "fs_label": "PLBL03"}
       - {"type": "fstab", "mountpoint": "/mnt/p03", "by": "label", "fstype": "xfs"}
@@ -61,6 +77,11 @@ tasks:
     title: "ext4 mounted by label"
     description: "Create an ext4 file system labeled **`PLBL04`** on **{{servera.disk1}}4** and mount it by its **label** at **`/mnt/p04`**, permanently."
     skills: ["fstab"]
+    help:
+      hints:
+        - "The ext4 tool takes the label with the same letter as the XFS one, but it is a different tool: check `man mkfs.ext4`."
+        - "The first fstab field is `LABEL=NAME`."
+      explanation: "`mkfs.ext4 -L PLBL04 {{servera.disk1}}4`, `mkdir -p /mnt/p04`, fstab line `LABEL=PLBL04 /mnt/p04 ext4 defaults 0 0`, then reload and `mount /mnt/p04`. Verify with `findmnt /mnt/p04` and `blkid {{servera.disk1}}4`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}4", "fstype": "ext4", "fs_label": "PLBL04"}
       - {"type": "fstab", "mountpoint": "/mnt/p04", "by": "label", "fstype": "ext4"}
@@ -70,6 +91,11 @@ tasks:
     title: "ext4 mounted by device name"
     description: "Create an ext4 file system on **{{servera.disk1}}5** and mount it by its **device name** at **`/mnt/p05`**, permanently."
     skills: ["fstab"]
+    help:
+      hints:
+        - "Here the first fstab field is simply the device path, no UUID or label."
+        - "Device names can change between boots in real life, but this ticket asks for it explicitly."
+      explanation: "`mkfs.ext4 {{servera.disk1}}5`, `mkdir -p /mnt/p05`, fstab line `{{servera.disk1}}5 /mnt/p05 ext4 defaults 0 0`, `systemctl daemon-reload; mount /mnt/p05`. Check with `findmnt /mnt/p05`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}5", "fstype": "ext4"}
       - {"type": "fstab", "mountpoint": "/mnt/p05", "by": "device", "fstype": "ext4"}
@@ -79,6 +105,11 @@ tasks:
     title: "A read-only mount"
     description: "Create an XFS file system on **{{servera.disk1}}6** and mount it by its **UUID** at **`/mnt/p06`**, permanently, read-only."
     skills: ["fstab"]
+    help:
+      hints:
+        - "Mount behaviour such as read-only belongs in the options field (the fourth) of the fstab line."
+        - "The option word is `ro`; it replaces `defaults` here."
+      explanation: "`mkfs.xfs {{servera.disk1}}6`, `mkdir -p /mnt/p06`, fstab line `UUID=<uuid> /mnt/p06 xfs ro 0 0`, reload and `mount /mnt/p06`. Verify with `findmnt -no OPTIONS /mnt/p06`: it starts with `ro`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}6", "fstype": "xfs"}
       - {"type": "fstab", "mountpoint": "/mnt/p06", "by": "uuid", "fstype": "xfs", "options": ["ro"]}
@@ -88,6 +119,11 @@ tasks:
     title: "No program execution"
     description: "Create an ext4 file system on **{{servera.disk1}}7** and mount it by its **UUID** at **`/mnt/p07`**, permanently, with the options `noexec` and `nosuid`."
     skills: ["fstab"]
+    help:
+      hints:
+        - "Several mount options go in one field, separated by commas and without spaces."
+        - "The two options are named exactly like in the task: `noexec` and `nosuid`."
+      explanation: "`mkfs.ext4 {{servera.disk1}}7`, `mkdir -p /mnt/p07`, fstab line `UUID=<uuid> /mnt/p07 ext4 noexec,nosuid 0 0`, reload and `mount /mnt/p07`. Check with `findmnt -no OPTIONS /mnt/p07`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}7", "fstype": "ext4"}
       - {"type": "fstab", "mountpoint": "/mnt/p07", "by": "uuid", "fstype": "ext4", "options": ["noexec", "nosuid"]}
@@ -97,6 +133,11 @@ tasks:
     title: "VFAT mounted by UUID"
     description: "Create a VFAT file system on **{{servera.disk1}}8** and mount it by its **UUID** at **`/mnt/p08`**, permanently."
     skills: ["fstab"]
+    help:
+      hints:
+        - "VFAT has its own `mkfs` variant; look for `mkfs.vfat` (the package is dosfstools)."
+        - "A VFAT UUID looks different from the others (like `ABCD-1234`), but `blkid` still prints it and fstab accepts it."
+      explanation: "`mkfs.vfat {{servera.disk1}}8`, `mkdir -p /mnt/p08`, fstab line `UUID=<short-uuid> /mnt/p08 vfat defaults 0 0`, reload and `mount /mnt/p08`. Verify with `findmnt /mnt/p08`, which shows the type `vfat`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}8", "fstype": "vfat"}
       - {"type": "fstab", "mountpoint": "/mnt/p08", "by": "uuid", "fstype": "vfat"}
@@ -106,6 +147,11 @@ tasks:
     title: "Configured but not mounted"
     description: "Create an ext4 file system on **{{servera.disk1}}9** and add an fstab entry for **`/mnt/p09`** by UUID with the option `noauto`. The file system must **not** be mounted at the end (and not after a reboot either)."
     skills: ["fstab"]
+    help:
+      hints:
+        - "`noauto` means: do not mount at boot or with `mount -a`, but the entry still exists."
+        - "Do not run `mount` for this one; if it ends up mounted, unmount it."
+      explanation: "`mkfs.ext4 {{servera.disk1}}9`, `mkdir -p /mnt/p09`, fstab line `UUID=<uuid> /mnt/p09 ext4 noauto 0 0`, `systemctl daemon-reload`. Do not mount it; `findmnt /mnt/p09` must print nothing, while `mount /mnt/p09` would still work later."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}9", "fstype": "ext4"}
       - {"type": "fstab", "mountpoint": "/mnt/p09", "by": "uuid", "fstype": "ext4", "options": ["noauto"]}
@@ -115,6 +161,11 @@ tasks:
     title: "Two mount options"
     description: "Create an ext4 file system on **{{servera.disk1}}10** and mount it by its **UUID** at **`/mnt/p10`**, permanently, with the options `nodev` and `noatime`."
     skills: ["fstab"]
+    help:
+      hints:
+        - "Two options, comma-separated, in the fourth field."
+        - "Look at the option names in `man mount`: `nodev` and `noatime`."
+      explanation: "`mkfs.ext4 {{servera.disk1}}10`, `mkdir -p /mnt/p10`, fstab line `UUID=<uuid> /mnt/p10 ext4 nodev,noatime 0 0`, reload and `mount /mnt/p10`. Verify with `findmnt -no OPTIONS /mnt/p10`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}10", "fstype": "ext4"}
       - {"type": "fstab", "mountpoint": "/mnt/p10", "by": "uuid", "fstype": "ext4", "options": ["nodev", "noatime"]}
@@ -124,6 +175,11 @@ tasks:
     title: "A mount that may fail at boot"
     description: "Create an XFS file system on **{{servera.disk1}}11** and mount it by its **UUID** at **`/mnt/p11`**, permanently, with the option `nofail` so that a missing device does not stop the boot."
     skills: ["fstab"]
+    help:
+      hints:
+        - "Think about what happens at boot if the device is absent; one mount option changes that."
+        - "The option is called `nofail`."
+      explanation: "`mkfs.xfs {{servera.disk1}}11`, `mkdir -p /mnt/p11`, fstab line `UUID=<uuid> /mnt/p11 xfs nofail 0 0`, reload and `mount /mnt/p11`. With `nofail` a missing device does not drop the boot into emergency mode."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}11", "fstype": "xfs"}
       - {"type": "fstab", "mountpoint": "/mnt/p11", "by": "uuid", "fstype": "xfs", "options": ["nofail"]}
@@ -133,6 +189,12 @@ tasks:
     title: "Repair the entry of /data2"
     description: "The system would not boot cleanly: the fstab entry of **`/data2`** is damaged and the file system is not mounted. Repair the entry (the data is on {{servera.disk2}}1, an XFS file system) and mount it again. The file `/data2/IMPORTANT.txt` must be readable at the end."
     skills: ["fstab"]
+    help:
+      hints:
+        - "Find out what is wrong first: `findmnt --verify` and `blkid` on the real device help."
+        - "The fstab line probably names a wrong UUID or type; compare it with what `blkid` reports for the first partition of the second disk."
+        - "After fixing the line, make sure the mount point exists and let systemd re-read fstab."
+      explanation: "Read the real UUID with `blkid -s UUID -o value {{servera.disk2}}1`, correct the UUID and the type (`xfs`) in the `/data2` line, `mkdir -p /data2` if needed, `systemctl daemon-reload` and `mount /data2`. Verify with `cat /data2/IMPORTANT.txt`."
     checks:
       - {"type": "fstab", "mountpoint": "/data2", "by": "uuid", "fstype": "xfs"}
       - {"type": "mount", "mountpoint": "/data2", "fstype": "xfs"}
@@ -142,6 +204,11 @@ tasks:
     title: "Repair the entry of /data3"
     description: "The entry of **`/data3`** names a device that does not exist. The file system is on {{servera.disk3}}1 (ext4). Fix the entry so that it mounts, preferably by UUID, and mount it. `/data3/IMPORTANT.txt` must be readable."
     skills: ["fstab"]
+    help:
+      hints:
+        - "The first field names a device that no longer exists: replace it with something stable."
+        - "`blkid` gives the UUID of the real device; the task prefers a UUID."
+      explanation: "Take `blkid -s UUID -o value {{servera.disk3}}1`, replace the first field of the `/data3` line with `UUID=<uuid>` (type stays `ext4`), `mkdir -p /data3` if missing, `systemctl daemon-reload; mount /data3`. Verify with `cat /data3/IMPORTANT.txt`."
     checks:
       - {"type": "fstab", "mountpoint": "/data3", "fstype": "ext4"}
       - {"type": "mount", "mountpoint": "/data3", "fstype": "ext4"}
@@ -151,6 +218,11 @@ tasks:
     title: "Mount by label, read-only"
     description: "Create an ext4 file system labeled **`ARCH12`** on **{{servera.disk1}}12** and mount it by its **label** at **`/mnt/p12`**, permanently, read-only."
     skills: ["fstab"]
+    help:
+      hints:
+        - "Combine two earlier ideas: a label given at mkfs time and `ro` in the options field."
+        - "The fstab source for a label is `LABEL=ARCH12`."
+      explanation: "`mkfs.ext4 -L ARCH12 {{servera.disk1}}12`, `mkdir -p /mnt/p12`, fstab line `LABEL=ARCH12 /mnt/p12 ext4 ro 0 0`, reload and `mount /mnt/p12`. Verify with `findmnt -no OPTIONS /mnt/p12`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}12", "fstype": "ext4", "fs_label": "ARCH12"}
       - {"type": "fstab", "mountpoint": "/mnt/p12", "by": "label", "fstype": "ext4", "options": ["ro"]}
@@ -160,6 +232,11 @@ tasks:
     title: "A bind mount"
     description: "Make the directory `/srv/bindsrc` also visible at **`/mnt/bind15`** (create it) with a **bind mount** that is configured in `/etc/fstab` and active now. The file `hello.txt` must be visible there."
     skills: ["fstab"]
+    help:
+      hints:
+        - "A bind mount needs no new file system: it shows an existing directory at a second place."
+        - "In fstab the type is `none` and the options contain `bind`; the source is the directory itself."
+      explanation: "`mkdir -p /mnt/bind15`, append `/srv/bindsrc /mnt/bind15 none bind 0 0` to `/etc/fstab`, `systemctl daemon-reload` and `mount /mnt/bind15`. Verify with `ls /mnt/bind15` (shows `hello.txt`) and `findmnt /mnt/bind15`."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/bind15"}
       - {"type": "mount", "mountpoint": "/mnt/bind15"}
@@ -169,6 +246,11 @@ tasks:
     title: "A RAM-backed file system"
     description: "Add a **tmpfs** file system of **64 MiB** at **`/mnt/ram16`** (create the directory) in `/etc/fstab` and mount it."
     skills: ["fstab"]
+    help:
+      hints:
+        - "tmpfs is a memory-backed file system; it has no device, so the source field is just a word."
+        - "The size is an option; check `man mount` under tmpfs mount options."
+      explanation: "`mkdir -p /mnt/ram16`, append `tmpfs /mnt/ram16 tmpfs size=64m 0 0` to `/etc/fstab`, reload and `mount /mnt/ram16`. Verify with `findmnt /mnt/ram16` or `df -h /mnt/ram16`."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/ram16", "fstype": "tmpfs"}
       - {"type": "mount", "mountpoint": "/mnt/ram16", "fstype": "tmpfs"}
@@ -178,6 +260,11 @@ tasks:
     title: "Copy an fstab line"
     description: "Write the complete fstab line that mounts **`/vol`** into **`/root/m/17.txt`** exactly as it appears in the file."
     skills: ["fstab"]
+    help:
+      hints:
+        - "The line already exists in `/etc/fstab`; you only need to copy it, not to write it from memory."
+        - "Filter the file for the mount point and redirect the result into the answer file."
+      explanation: "`grep -w /vol /etc/fstab > /root/m/17.txt` (or an `awk` filter on the second field). Make sure only that one line lands in the file, unchanged. Check with `cat /root/m/17.txt`."
     checks:
       - {"type": "output_file", "path": "/root/m/17.txt", "reference": "awk '$1 !~ /^#/ && $2==\"/vol\"' /etc/fstab", "sort": false}
 
@@ -185,6 +272,11 @@ tasks:
     title: "Record a UUID"
     description: "Write the UUID of the logical volume `/dev/vgm/lvm` (only the UUID) into **`/root/m/18.txt`**."
     skills: ["fstab"]
+    help:
+      hints:
+        - "`blkid` can print a single tag of a device."
+        - "Use the logical volume's path under `/dev/vgm/`."
+      explanation: "`blkid -s UUID -o value /dev/vgm/lvm > /root/m/18.txt`. `-s UUID` selects the tag and `-o value` prints just the value without the `UUID=` prefix."
     checks:
       - {"type": "output_file", "path": "/root/m/18.txt", "reference": "blkid -s UUID -o value /dev/vgm/lvm", "sort": false}
 
@@ -192,6 +284,11 @@ tasks:
     title: "Record the mount options"
     description: "Write the options with which **`/vol`** is mounted right now (`findmnt -no OPTIONS /vol`) into **`/root/m/19.txt`**."
     skills: ["fstab"]
+    help:
+      hints:
+        - "`findmnt` can show the live options of a mount; the task even names the output column."
+        - "Ask for no header and only that column."
+      explanation: "`findmnt -no OPTIONS /vol > /root/m/19.txt`. These are the options in effect now, which can differ from the fstab text (the kernel adds some)."
     checks:
       - {"type": "output_file", "path": "/root/m/19.txt", "reference": "findmnt -no OPTIONS /vol", "sort": false}
 
@@ -199,6 +296,11 @@ tasks:
     title: "A valid fstab"
     description: "At the end the whole of `/etc/fstab` must pass `findmnt --verify` without errors. This is the last ticket: it only passes when no other ticket left a bad line."
     skills: ["fstab"]
+    help:
+      hints:
+        - "`findmnt` has a mode that checks all of `/etc/fstab` for mistakes."
+        - "Fix whatever it complains about in lines you wrote; do not touch lines that no ticket mentions."
+      explanation: "Run `findmnt --verify` and repair every error or warning in the lines you added (wrong type, missing mount point, unknown UUID). Finish with `systemctl daemon-reload` and a clean `findmnt --verify`."
     checks:
       - {"type": "fstab_valid"}
 

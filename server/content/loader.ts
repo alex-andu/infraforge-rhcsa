@@ -298,6 +298,7 @@ export function loadContent(dir = CONTENT_DIR): Content {
     if (lab.mode === 'guided' && lab.tasks.some((t) => t.steps.length === 0)) err(f, 'guided labs need steps on every task');
     if (lab.topology.nodes.some((n) => !n.ssh) && !lab.requires.includes('console')) err(f, 'a node without an SSH terminal (ssh: false) needs requires: [console]');
     if ((lab.mode === 'assisted' || lab.mode === 'troubleshooting') && lab.tasks.every((t) => t.hints.length === 0)) warn(f, `${lab.mode} lab has no hints`);
+    if (lab.tasks.some((t) => t.help) && lab.tasks.some((t) => !t.help)) err(f, `help must be on every task or on none (missing: ${lab.tasks.filter((t) => !t.help).map((t) => t.id).join(', ')})`);
     if (lab.mode === 'independent' && lab.tasks.some((t) => t.steps.length > 0)) err(f, 'independent labs must not carry step-by-step instructions');
   }
   for (const ex of exams.values()) {

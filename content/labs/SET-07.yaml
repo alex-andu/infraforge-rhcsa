@@ -36,6 +36,11 @@ tasks:
     title: The first lines
     description: Save the first **3** lines of `/srv/t/people.csv` in **`/root/t/01.txt`**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "There is a command for the beginning of a file."
+        - "`-n 3` selects the number of lines; redirect to the file."
+      explanation: "`head -n 3 /srv/t/people.csv > /root/t/01.txt`. The header counts as the first line. Check with `cat /root/t/01.txt`."
     checks:
       - { type: output_file, path: /root/t/01.txt, reference: "head -n 3 /srv/t/people.csv", sort: false }
 
@@ -43,6 +48,11 @@ tasks:
     title: The last lines
     description: Save the last **2** lines of `/srv/t/people.csv` in **`/root/t/02.txt`**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "The counterpart of `head`."
+        - "Use `-n 2`."
+      explanation: "`tail -n 2 /srv/t/people.csv > /root/t/02.txt`. Check with `cat /root/t/02.txt`."
     checks:
       - { type: output_file, path: /root/t/02.txt, reference: "tail -n 2 /srv/t/people.csv", sort: false }
 
@@ -50,6 +60,11 @@ tasks:
     title: One column without the header
     description: Save the names (second field) of all employees, without the header, one per line, in **`/root/t/03.txt`**, in file order.
     skills: [redirection]
+    help:
+      hints:
+        - "Skip the first line, then pick a field."
+        - "`tail -n +2` starts at line 2; `cut -d, -f2` selects the second field."
+      explanation: "`tail -n +2 /srv/t/people.csv | cut -d, -f2 > /root/t/03.txt`. The delimiter is the comma. Check with `cat /root/t/03.txt`."
     checks:
       - { type: output_file, path: /root/t/03.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f2", sort: false }
 
@@ -57,6 +72,11 @@ tasks:
     title: Sort numerically, highest first
     description: Save `name,salary` for every employee, highest salary first, in **`/root/t/04.txt`**.
     skills: [redirection]
+    help:
+      hints:
+        - "Sort numerically on the fifth field after removing the header."
+        - "`sort -t, -k5 -n -r`, then `cut` the fields you need."
+      explanation: "`tail -n +2 /srv/t/people.csv | sort -t, -k5 -nr | cut -d, -f2,5 > /root/t/04.txt`. Without `-n`, salaries would sort as text. Check with `head /root/t/04.txt`."
     checks:
       - { type: output_file, path: /root/t/04.txt, reference: "tail -n +2 /srv/t/people.csv | sort -t, -k5 -nr | cut -d, -f2,5", sort: false }
 
@@ -64,6 +84,11 @@ tasks:
     title: Count matching lines
     description: Save the number of employees in the `IT` department (only the number) in **`/root/t/05.txt`**.
     skills: [grep-regex]
+    help:
+      hints:
+        - "grep can count matching lines by itself."
+        - "Match the department as a whole field, with commas around it, and use `-c`."
+      explanation: "`grep -c ',IT,' /srv/t/people.csv > /root/t/05.txt`. The commas prevent matches in other fields. Check with `cat /root/t/05.txt`."
     checks:
       - { type: output_file, path: /root/t/05.txt, reference: "grep -c ',IT,' /srv/t/people.csv", sort: false }
 
@@ -71,6 +96,11 @@ tasks:
     title: Employees per city
     description: Save, for every city, how many employees live there, as `uniq -c` prints it, in **`/root/t/06.txt`**.
     skills: [redirection]
+    help:
+      hints:
+        - "`uniq -c` counts neighbouring identical lines, so the input must be sorted."
+        - "Cut the city (field 4), sort, then count."
+      explanation: "`tail -n +2 /srv/t/people.csv | cut -d, -f4 | sort | uniq -c > /root/t/06.txt`. The header is dropped first, otherwise it would be counted as a city. Check with `cat /root/t/06.txt`."
     checks:
       - { type: output_file, path: /root/t/06.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f4 | sort | uniq -c", sort: false }
 
@@ -78,6 +108,11 @@ tasks:
     title: Add a column
     description: Save the total of all salaries (only the number) in **`/root/t/07.txt`**.
     skills: [redirection]
+    help:
+      hints:
+        - "A tool that handles arithmetic per line: `awk`."
+        - "Set the field separator with `-F,`, skip line 1 with `NR>1`, add field 5 and print in an `END` block."
+      explanation: "`awk -F, 'NR>1 {s+=$5} END {print s}' /srv/t/people.csv > /root/t/07.txt`. Check with `cat /root/t/07.txt`."
     checks:
       - { type: output_file, path: /root/t/07.txt, reference: "awk -F, 'NR>1 {s+=$5} END {print s}' /srv/t/people.csv", sort: false }
 
@@ -85,6 +120,11 @@ tasks:
     title: Change the case
     description: Save the employee names in capital letters, one per line and without the header, in **`/root/t/08.txt`**, in file order.
     skills: [redirection]
+    help:
+      hints:
+        - "Same extraction as for the names, plus a character translation."
+        - "`tr` can map lower case to upper case; see the character classes in its man page."
+      explanation: "`tail -n +2 /srv/t/people.csv | cut -d, -f2 | tr a-z A-Z > /root/t/08.txt`. `tr '[:lower:]' '[:upper:]'` is the locale-safe form. Check with `cat /root/t/08.txt`."
     checks:
       - { type: output_file, path: /root/t/08.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f2 | tr a-z A-Z", sort: false }
 
@@ -92,6 +132,11 @@ tasks:
     title: Replace text in a stream
     description: Save a copy of `people.csv` in which every `Cluj` is replaced by `Cluj-Napoca` in **`/root/t/09.txt`**. The original file must stay unchanged.
     skills: [redirection]
+    help:
+      hints:
+        - "`sed` substitutes with `s/old/new/`."
+        - "Write the result to the new file; do not use `-i`, which would edit the original."
+      explanation: "`sed 's/Cluj/Cluj-Napoca/' /srv/t/people.csv > /root/t/09.txt`. The original is unchanged because sed writes to standard output. Verify with `diff /srv/t/people.csv /root/t/09.txt`."
     checks:
       - { type: output_file, path: /root/t/09.txt, reference: "sed 's/Cluj/Cluj-Napoca/' /srv/t/people.csv", sort: false }
       - { type: file_contains, path: /srv/t/people.csv, pattern: "Cluj-Napoca", negate: true }
@@ -101,6 +146,11 @@ tasks:
     description: |
       Run `ls /srv/t /nonexistent` so that its normal output goes to **`/root/t/10.out`** and its error messages go to **`/root/t/10.err`**.
     skills: [redirection]
+    help:
+      hints:
+        - "Standard output is stream 1 and standard error is stream 2."
+        - "Redirect each with its own operator in the same command."
+      explanation: "`ls /srv/t /nonexistent > /root/t/10.out 2> /root/t/10.err`. Check that `10.out` has the listing and `10.err` holds the error message."
     checks:
       - { type: file_contains, path: /root/t/10.out, pattern: "people.csv", fixed: true }
       - { type: file_contains, path: /root/t/10.out, pattern: "No such file", negate: true }
@@ -111,6 +161,11 @@ tasks:
     title: Append a line
     description: Add the line `10,Jana,IT,Cluj,5100` to the end of `/srv/t/extra.csv` without losing its existing line.
     skills: [redirection]
+    help:
+      hints:
+        - "Redirection has a variant that adds to the file instead of truncating it."
+        - "It is a doubled `>`."
+      explanation: "`echo '10,Jana,IT,Cluj,5100' >> /srv/t/extra.csv`. A single `>` would have erased the old line. Check with `cat /srv/t/extra.csv`."
     checks:
       - { type: file_contains, path: /srv/t/extra.csv, pattern: "9,Ioana,HR,Iasi,4300", fixed: true }
       - { type: file_contains, path: /srv/t/extra.csv, pattern: "^10,Jana,IT,Cluj,5100$" }
@@ -120,6 +175,11 @@ tasks:
     title: Show and save
     description: Save the distinct department names in alphabetical order in **`/root/t/12.txt`** while also seeing them on the screen (one pipeline).
     skills: [redirection]
+    help:
+      hints:
+        - "`tee` writes to a file and passes the data on to the screen."
+        - "Order matters: extract, sort with unique, then `tee` at the end."
+      explanation: "`tail -n +2 /srv/t/people.csv | cut -d, -f3 | sort -u | tee /root/t/12.txt`. The list is shown and saved at once. Check with `cat /root/t/12.txt`."
     checks:
       - { type: output_file, path: /root/t/12.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f3 | sort -u", sort: false }
 
@@ -127,6 +187,11 @@ tasks:
     title: Count words
     description: Save the number of words in `/srv/t/words.txt` (only the number, no file name) in **`/root/t/13.txt`**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "`wc` can count words."
+        - "If the file is given as standard input, wc does not print a name."
+      explanation: "`wc -w < /srv/t/words.txt > /root/t/13.txt`. With `wc -w file` the file name would be printed as well. Check with `cat /root/t/13.txt`."
     checks:
       - { type: output_file, path: /root/t/13.txt, reference: "wc -w < /srv/t/words.txt", sort: false }
 
@@ -134,6 +199,11 @@ tasks:
     title: Exclude lines, ignoring case
     description: Save all lines of `/srv/t/notes.txt` that do **not** contain `debug` in any capitalisation in **`/root/t/14.txt`**.
     skills: [grep-regex]
+    help:
+      hints:
+        - "`grep` has an option to invert the match and another to ignore case."
+        - "The letters are `-v` and `-i`; they can be combined."
+      explanation: "`grep -iv debug /srv/t/notes.txt > /root/t/14.txt`. Check with `cat /root/t/14.txt`."
     checks:
       - { type: output_file, path: /root/t/14.txt, reference: "grep -iv debug /srv/t/notes.txt", sort: false }
 
@@ -141,6 +211,11 @@ tasks:
     title: Most frequent words
     description: Save the two most frequent words of `/srv/t/words.txt` with their counts, as `uniq -c` prints them, most frequent first, in **`/root/t/15.txt`**.
     skills: [redirection]
+    help:
+      hints:
+        - "Put each word on its own line, then count the sorted words."
+        - "`tr -s ' ' '\\n'`, `sort`, `uniq -c`, then a numeric reverse sort and `head`."
+      explanation: "`tr -s ' ' '\\n' < /srv/t/words.txt | sort | uniq -c | sort -nr | head -n 2 > /root/t/15.txt`. `sort` is needed before `uniq` so equal words are adjacent. Check with `cat /root/t/15.txt`."
     checks:
       - { type: output_file, path: /root/t/15.txt, reference: "tr -s ' ' '\\n' < /srv/t/words.txt | sort | uniq -c | sort -nr | head -n 2", sort: false }
 
@@ -148,6 +223,11 @@ tasks:
     title: Count regular files in a tree
     description: Save the number of regular files below `/srv/t/tree` (all depths, only the number) in **`/root/t/16.txt`**.
     skills: [files]
+    help:
+      hints:
+        - "`find` lists files; `wc` counts lines."
+        - "Restrict `find` to regular files with `-type f`."
+      explanation: "`find /srv/t/tree -type f | wc -l > /root/t/16.txt`. Directories are not counted because of `-type f`. Check with `cat /root/t/16.txt`."
     checks:
       - { type: output_file, path: /root/t/16.txt, reference: "find /srv/t/tree -type f | wc -l", sort: false }
 
@@ -162,6 +242,11 @@ tasks:
       Contact: ops@example.com
       ```
     skills: [redirection]
+    help:
+      hints:
+        - "A here-document feeds the lines that follow into a command until a marker line."
+        - "`cat > file <<'EOF'` with the text and a closing `EOF`."
+      explanation: "`cat > /root/t/17.txt <<'EOF'`, then the three lines, then `EOF` on its own line. Quoting the marker stops the shell from expanding anything inside. Check with `cat /root/t/17.txt`."
     checks:
       - { type: command, run: "[ \"$(cat /root/t/17.txt)\" = \"$(printf 'Welcome to servera\\nAuthorized use only\\nContact: ops@example.com')\" ]", label: "17.txt has exactly the three lines" }
 
@@ -169,6 +254,11 @@ tasks:
     title: Both streams into one file
     description: Run `ls /srv/t /nonexistent` so that normal output and error messages together end up in **`/root/t/18.txt`**.
     skills: [redirection]
+    help:
+      hints:
+        - "You want both streams in one file."
+        - "Redirect stdout to the file first, then send stream 2 to where stream 1 goes."
+      explanation: "`ls /srv/t /nonexistent > /root/t/18.txt 2>&1`. The order matters: `2>&1 > file` would leave the errors on the terminal. Check with `cat /root/t/18.txt`."
     checks:
       - { type: file_contains, path: /root/t/18.txt, pattern: "people.csv", fixed: true }
       - { type: file_contains, path: /root/t/18.txt, pattern: "No such file or directory", fixed: true }
@@ -177,6 +267,11 @@ tasks:
     title: Delete lines matching a pattern
     description: Save `people.csv` without the `HR` employees (the header stays) in **`/root/t/19.txt`**.
     skills: [grep-regex]
+    help:
+      hints:
+        - "Filter out lines with `grep -v`."
+        - "Match the department with commas around it so the header is not affected."
+      explanation: "`grep -v ',HR,' /srv/t/people.csv > /root/t/19.txt`. The header has no `,HR,` so it stays. Check with `cat /root/t/19.txt`."
     checks:
       - { type: output_file, path: /root/t/19.txt, reference: "grep -v ',HR,' /srv/t/people.csv", sort: false }
 
@@ -184,6 +279,11 @@ tasks:
     title: Names on one line
     description: Save all employee names on **one line**, separated by commas, without the header, in **`/root/t/20.txt`**.
     skills: [redirection]
+    help:
+      hints:
+        - "Get the names as before, then merge the lines."
+        - "`paste` can join lines with a delimiter; look at `-s` and `-d`."
+      explanation: "`tail -n +2 /srv/t/people.csv | cut -d, -f2 | paste -sd, > /root/t/20.txt`. Check with `cat /root/t/20.txt`; it should be a single line."
     checks:
       - { type: output_file, path: /root/t/20.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f2 | paste -sd,", sort: false }
 grading: { reboot: false, pass_score: 90 }

@@ -41,6 +41,11 @@ tasks:
       - "A label is set with `mkfs.ext4 -L`."
       - "An fstab line can start with `LABEL=M01`."
       - "`mkfs.ext4 -L M01 DEV; mkdir /srv/m01; echo \"LABEL=M01 /srv/m01 ext4 defaults 0 0\" >> /etc/fstab; systemctl daemon-reload; mount /srv/m01`"
+    help:
+      hints:
+        - "Label at creation time, then an fstab line by label."
+        - "Check `man mkfs.ext4` for the label option."
+      explanation: "`mkfs.ext4 -L M01 {{servera.disk1}}1; mkdir -p /srv/m01`, fstab line `LABEL=M01 /srv/m01 ext4 defaults 0 0`, then `systemctl daemon-reload; mount /srv/m01`. Verify with `findmnt /srv/m01`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}1", "fstype": "ext4", "fs_label": "M01"}
       - {"type": "fstab", "mountpoint": "/srv/m01", "by": "label"}
@@ -54,6 +59,11 @@ tasks:
       - "`blkid -s UUID -o value DEV` prints just the UUID."
       - "The fstab line starts with `UUID=` and the value."
       - "`mkfs.xfs DEV; mkdir /srv/m02; echo \"UUID=$(blkid -s UUID -o value DEV) /srv/m02 xfs defaults 0 0\" >> /etc/fstab; systemctl daemon-reload; mount /srv/m02`"
+    help:
+      hints:
+        - "`blkid` prints the UUID of the new file system."
+        - "The fstab source is `UUID=...`."
+      explanation: "`mkfs.xfs {{servera.disk1}}2; mkdir -p /srv/m02`, fstab line `UUID=<uuid> /srv/m02 xfs defaults 0 0` (UUID from `blkid -s UUID -o value {{servera.disk1}}2`), reload and `mount /srv/m02`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}2", "fstype": "xfs"}
       - {"type": "fstab", "mountpoint": "/srv/m02", "by": "uuid"}
@@ -67,6 +77,11 @@ tasks:
       - "Three layers: the group, the volume, the file system."
       - "`vgcreate` accepts a plain partition; `lvcreate -n NAME -L SIZE VG` makes the volume."
       - "`vgcreate vgm3 DEV; lvcreate -n lvm3 -L 150M vgm3; mkfs.xfs /dev/vgm3/lvm3`, then the same mount steps as for a partition."
+    help:
+      hints:
+        - "Three layers: group, volume, file system."
+        - "The mount line uses the UUID of the file system on the volume."
+      explanation: "`vgcreate vgm3 {{servera.disk1}}3; lvcreate -n lvm3 -L 150M vgm3; mkfs.xfs /dev/vgm3/lvm3; mkdir -p /srv/m03`, fstab by UUID (from `blkid /dev/vgm3/lvm3`), reload and `mount /srv/m03`."
     checks:
       - {"type": "lv", "vg": "vgm3", "lv": "lvm3", "size_mib": 150}
       - {"type": "filesystem", "device": "/dev/vgm3/lvm3", "fstype": "xfs"}
@@ -81,6 +96,11 @@ tasks:
       - "The label belongs to the file system, not to the volume: use `mkfs.ext4 -L`."
       - "The fstab line starts with `LABEL=M04`."
       - "`vgcreate vgm4 DEV; lvcreate -n lvm4 -L 100M vgm4; mkfs.ext4 -L M04 /dev/vgm4/lvm4`"
+    help:
+      hints:
+        - "The label is a property of the ext4 file system."
+        - "The fstab source is `LABEL=M04`."
+      explanation: "`vgcreate vgm4 {{servera.disk1}}4; lvcreate -n lvm4 -L 100M vgm4; mkfs.ext4 -L M04 /dev/vgm4/lvm4; mkdir -p /srv/m04`, fstab line `LABEL=M04 /srv/m04 ext4 defaults 0 0`, reload and mount."
     checks:
       - {"type": "lv", "vg": "vgm4", "lv": "lvm4", "size_mib": 100}
       - {"type": "filesystem", "device": "/dev/vgm4/lvm4", "fstype": "ext4", "fs_label": "M04"}
@@ -95,6 +115,11 @@ tasks:
       - "Swap needs `mkswap`, then `swapon`, and an fstab line to survive a reboot."
       - "The fstab line has the type `swap` and the mount point field `none`."
       - "`mkswap DEV; echo \"UUID=$(blkid -s UUID -o value DEV) none swap defaults 0 0\" >> /etc/fstab; systemctl daemon-reload; swapon -a`"
+    help:
+      hints:
+        - "Swap needs a signature, an activation and an fstab line."
+        - "The fstab line has `none` as mount point and `swap` as type."
+      explanation: "`mkswap {{servera.disk1}}5; swapon {{servera.disk1}}5`, plus `UUID=<uuid> none swap defaults 0 0` in `/etc/fstab`. Verify with `swapon --show`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}5"}
 
@@ -106,6 +131,11 @@ tasks:
       - "VFAT is created with `mkfs.vfat`."
       - "Options go in the fourth fstab field."
       - "`mkfs.vfat DEV; mkdir /srv/m06; echo \"UUID=$(blkid -s UUID -o value DEV) /srv/m06 vfat noexec 0 0\" >> /etc/fstab; mount /srv/m06`"
+    help:
+      hints:
+        - "VFAT has its own `mkfs` tool."
+        - "The option `noexec` goes in the fourth fstab field."
+      explanation: "`mkfs.vfat {{servera.disk1}}6; mkdir -p /srv/m06`, fstab line `UUID=<uuid> /srv/m06 vfat noexec 0 0` (a short UUID like `ABCD-1234`), reload and mount. Check with `findmnt -no OPTIONS /srv/m06`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}6", "fstype": "vfat"}
       - {"type": "fstab", "mountpoint": "/srv/m06", "by": "uuid", "options": ["noexec"]}
@@ -119,6 +149,11 @@ tasks:
       - "A single 300 MiB partition is too small for the volume: the group needs both."
       - "`vgcreate` takes several devices."
       - "`vgcreate vgm7 DEV1 DEV2; lvcreate -n lvm7 -L 400M vgm7; mkfs.xfs /dev/vgm7/lvm7`"
+    help:
+      hints:
+        - "The group can take two partitions at once."
+        - "400 MiB is more than one 300 MiB partition, so the volume spans both."
+      explanation: "`vgcreate vgm7 {{servera.disk1}}7 {{servera.disk1}}8; lvcreate -n lvm7 -L 400M vgm7; mkfs.xfs /dev/vgm7/lvm7; mkdir -p /srv/m07`, fstab by UUID, reload and mount. Verify with `lvs -o+devices vgm7`."
     checks:
       - {"type": "vg", "vg": "vgm7", "pvs": ["{{servera.disk1}}7", "{{servera.disk1}}8"]}
       - {"type": "lv", "vg": "vgm7", "lv": "lvm7", "size_mib": 400}
@@ -134,6 +169,11 @@ tasks:
       - "`lvcreate -l` accepts percentages."
       - "`100%FREE` means all free extents."
       - "`vgcreate vgm9 DEV; lvcreate -n lvm9 -l 100%FREE vgm9; mkfs.ext4 /dev/vgm9/lvm9`"
+    help:
+      hints:
+        - "Use an extent-based size that means everything left."
+        - "The keyword in `-l` ends in `FREE`."
+      explanation: "`vgcreate vgm9 {{servera.disk1}}9; lvcreate -n lvm9 -l 100%FREE vgm9; mkfs.ext4 /dev/vgm9/lvm9; mkdir -p /srv/m09`, fstab by UUID, reload and mount. `vgs vgm9` should show no free space."
     checks:
       - {"type": "lv", "vg": "vgm9", "lv": "lvm9", "min_mib": 280}
       - {"type": "filesystem", "device": "/dev/vgm9/lvm9", "fstype": "ext4"}
@@ -148,6 +188,11 @@ tasks:
       - "Priorities are set with the `pri=` option in fstab or `swapon -p`."
       - "`pri=3` goes in the fourth fstab field."
       - "`mkswap DEV; echo \"UUID=$(blkid -s UUID -o value DEV) none swap pri=3 0 0\" >> /etc/fstab; systemctl daemon-reload; swapon -a`"
+    help:
+      hints:
+        - "The priority belongs in the fstab options field."
+        - "Written as `pri=` plus the number."
+      explanation: "`mkswap {{servera.disk1}}10`, fstab line `UUID=<uuid> none swap pri=3 0 0`, then `systemctl daemon-reload; swapon -a`. `swapon --show` lists priority 3."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}10"}
       - {"type": "command", "run": "swapon --show=NAME,PRIO --noheadings --raw | awk -v d=$(readlink -f {{servera.disk1}}10) '$1==d && $2==3 {f=1} END{exit !f}'", "label": "Priority 3 is in use"}
@@ -160,6 +205,11 @@ tasks:
       - "`lvextend` has an option that also grows the file system."
       - "It is `-r` (`--resizefs`)."
       - "`lvextend -r -L 200M /dev/vgn1/lvn1`"
+    help:
+      hints:
+        - "One `lvextend` option grows the file system as well."
+        - "XFS can only grow, which is fine here."
+      explanation: "`lvextend -r -L 200M /dev/vgn1/lvn1`. Verify with `lvs vgn1` and `df -h /srv/n1`."
     checks:
       - {"type": "lv", "vg": "vgn1", "lv": "lvn1", "size_mib": 200}
       - {"type": "fs_size", "mountpoint": "/srv/n1", "min_mib": 185}
@@ -173,6 +223,11 @@ tasks:
       - "Only ext4 can be shrunk, and only while unmounted."
       - "`lvreduce -r` unmounts, checks and shrinks the file system before the volume."
       - "`lvreduce -r -L 70M /dev/vgn2/lvn2`"
+    help:
+      hints:
+        - "Only ext4 shrinks, and `lvreduce` has the same helper option as `lvextend`."
+        - "The file system is checked and remounted for you."
+      explanation: "`lvreduce -r -L 70M /dev/vgn2/lvn2`. Confirm with `df -h /srv/n2`, `lvs vgn2` and that the data is still there."
     checks:
       - {"type": "lv", "vg": "vgn2", "lv": "lvn2", "size_mib": 70}
       - {"type": "mount", "mountpoint": "/srv/n2", "fstype": "ext4"}
@@ -186,6 +241,11 @@ tasks:
       - "`findmnt --verify` shows what is wrong with the fstab."
       - "`blkid /dev/vgn3/lvn3` prints the real UUID and type."
       - "Edit the `/srv/n3` line (UUID and type), `mkdir /srv/n3`, `systemctl daemon-reload`, `mount /srv/n3`."
+    help:
+      hints:
+        - "Compare the line with the real UUID of the volume."
+        - "Make sure the mount point exists, then reload systemd and mount."
+      explanation: "Read the UUID with `blkid -s UUID -o value /dev/vgn3/lvn3`, fix the `/srv/n3` line (UUID and type `xfs`), `mkdir -p /srv/n3`, `systemctl daemon-reload; mount /srv/n3`. Verify with `findmnt /srv/n3` and the data."
     checks:
       - {"type": "fstab", "mountpoint": "/srv/n3", "by": "uuid", "fstype": "xfs"}
       - {"type": "mount", "mountpoint": "/srv/n3", "fstype": "xfs"}
@@ -199,6 +259,11 @@ tasks:
       - "Work from the top: mount first, LVM objects after."
       - "`umount`, edit fstab, `lvremove`, `vgremove`, `pvremove`."
       - "`umount /srv/n4; sed -i \"\\#/srv/n4#d\" /etc/fstab; lvremove -y vgn4/lvn4; vgremove vgn4; pvremove DEV`"
+    help:
+      hints:
+        - "Remove from the top down: mount, fstab, LV, VG, PV."
+        - "Delete only the `/srv/n4` line in fstab."
+      explanation: "`umount /srv/n4`, delete its fstab line, `lvremove -y vgn4/lvn4; vgremove vgn4; pvremove {{servera.disk2}}4`. Verify with `lvs`, `vgs` and `pvs`."
     checks:
       - {"type": "vg", "vg": "vgn4", "present": false}
       - {"type": "pv", "device": "{{servera.disk2}}4", "present": false}
@@ -212,6 +277,11 @@ tasks:
       - "The group must grow before the volume can."
       - "`vgextend GROUP DEVICE` (it creates the PV for you)."
       - "`vgextend vgn5 DEV; lvextend -r -L 450M /dev/vgn5/lvn5`"
+    help:
+      hints:
+        - "The volume needs more space than the group has: grow the group first."
+        - "Then `lvextend -r`."
+      explanation: "`vgextend vgn5 {{servera.disk3}}1; lvextend -r -L 450M /dev/vgn5/lvn5`. Verify with `lvs vgn5` and `df -h /srv/n5`."
     checks:
       - {"type": "pv", "device": "{{servera.disk3}}1", "vg": "vgn5"}
       - {"type": "lv", "vg": "vgn5", "lv": "lvn5", "size_mib": 450}
@@ -226,6 +296,11 @@ tasks:
       - "`mkfs.xfs -L` sets the label."
       - "The option `noatime` goes in the fourth field."
       - "`mkfs.xfs -L QDATA DEV; mkdir /srv/q2; echo \"LABEL=QDATA /srv/q2 xfs noatime 0 0\" >> /etc/fstab; systemctl daemon-reload; mount /srv/q2`"
+    help:
+      hints:
+        - "Set the label with `mkfs.xfs`."
+        - "The option `noatime` goes after the type in the fstab line."
+      explanation: "`mkfs.xfs -L QDATA {{servera.disk3}}2; mkdir -p /srv/q2`, fstab line `LABEL=QDATA /srv/q2 xfs noatime 0 0`, reload and mount. Verify with `findmnt -no OPTIONS /srv/q2`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk3}}2", "fstype": "xfs", "fs_label": "QDATA"}
       - {"type": "fstab", "mountpoint": "/srv/q2", "by": "label", "options": ["noatime"]}
@@ -239,6 +314,11 @@ tasks:
       - "`nodev` forbids device files on the mount."
       - "It goes in the fourth fstab field."
       - "`mkfs.ext4 DEV; mkdir /srv/q3; echo \"UUID=$(blkid -s UUID -o value DEV) /srv/q3 ext4 nodev 0 0\" >> /etc/fstab; mount /srv/q3`"
+    help:
+      hints:
+        - "UUID in the first field, `nodev` in the options."
+        - "You need the type word `ext4`."
+      explanation: "`mkfs.ext4 {{servera.disk3}}3; mkdir -p /srv/q3`, fstab line `UUID=<uuid> /srv/q3 ext4 nodev 0 0`, reload and mount. Check `findmnt -no OPTIONS /srv/q3`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk3}}3", "fstype": "ext4"}
       - {"type": "fstab", "mountpoint": "/srv/q3", "by": "uuid", "options": ["nodev"]}
@@ -252,6 +332,11 @@ tasks:
       - "`findmnt` can print chosen columns."
       - "The column name is FSTYPE."
       - "`findmnt -no FSTYPE /srv/rep > /root/x/16.txt`"
+    help:
+      hints:
+        - "`findmnt` has a flag to print only one column without header."
+        - "The column is `FSTYPE`."
+      explanation: "`findmnt -no FSTYPE /srv/rep > /root/x/16.txt`."
     checks:
       - {"type": "output_file", "path": "/root/x/16.txt", "reference": "findmnt -no FSTYPE /srv/rep", "sort": false}
 
@@ -263,6 +348,11 @@ tasks:
       - "The column name is SOURCE."
       - "`-n` drops the header."
       - "`findmnt -no SOURCE /srv/rep > /root/x/17.txt`"
+    help:
+      hints:
+        - "Same tool, another column."
+        - "The column is `SOURCE`."
+      explanation: "`findmnt -no SOURCE /srv/rep > /root/x/17.txt`. It prints the device path of the mounted volume; verify the exact text in the file."
     checks:
       - {"type": "output_file", "path": "/root/x/17.txt", "reference": "findmnt -no SOURCE /srv/rep", "sort": false}
 
@@ -274,6 +364,11 @@ tasks:
       - "`blkid` can print one tag."
       - "`-s UUID -o value`."
       - "`blkid -s UUID -o value /dev/vgrep/lvrep > /root/x/18.txt`"
+    help:
+      hints:
+        - "`blkid` can print only the UUID tag."
+        - "Point it at the volume's device path."
+      explanation: "`blkid -s UUID -o value /dev/vgrep/lvrep > /root/x/18.txt`."
     checks:
       - {"type": "output_file", "path": "/root/x/18.txt", "reference": "blkid -s UUID -o value /dev/vgrep/lvrep", "sort": false}
 
@@ -285,6 +380,11 @@ tasks:
       - "`lvs` accepts a group name."
       - "`--noheadings` and `-o lv_name`."
       - "`lvs --noheadings -o lv_name vgrep | tr -d \" \" > /root/x/19.txt`"
+    help:
+      hints:
+        - "`lvs` can print just the volume name column."
+        - "One per line, spaces removed."
+      explanation: "`lvs --noheadings -o lv_name vgrep | tr -d ' ' > /root/x/19.txt`."
     checks:
       - {"type": "output_file", "path": "/root/x/19.txt", "reference": "lvs --noheadings -o lv_name vgrep | tr -d ' '", "sort": false}
 
@@ -296,6 +396,11 @@ tasks:
       - "`df --output=size` selects the column."
       - "`-BM` prints MiB."
       - "`df -BM --output=size /srv/rep | tail -n 1 | tr -d \" \" > /root/x/20.txt`"
+    help:
+      hints:
+        - "`df` can print only the size column, in fixed units."
+        - "Keep the `M` and remove spaces."
+      explanation: "`df -BM --output=size /srv/rep | tail -n 1 | tr -d ' ' > /root/x/20.txt`."
     checks:
       - {"type": "output_file", "path": "/root/x/20.txt", "reference": "df -BM --output=size /srv/rep | tail -n 1 | tr -d ' '", "sort": false}
 

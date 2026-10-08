@@ -29,6 +29,11 @@ tasks:
     title: A variable for one user
     description: In every login shell of `ann` the variable `EDITOR` must be set to `vim`.
     skills: [shell-basics]
+    help:
+      hints:
+        - "A login shell reads its start-up files from the user's home directory."
+        - "Append an `export` line to the file `bash` reads for login shells (`~/.bash_profile`) in `ann`'s home."
+      explanation: "`echo 'export EDITOR=vim' >> /home/ann/.bash_profile`. Login shells read `.bash_profile`; on RHEL it also sources `~/.bashrc`, so that file would work too. Verify with `su - ann -c 'echo $EDITOR'`. Fix the ownership if you created the file as root."
     checks:
       - { type: command, run: "su - ann -c 'echo \"$EDITOR\"' | grep -qx vim", label: "ann's login shell has EDITOR=vim" }
 
@@ -36,6 +41,11 @@ tasks:
     title: An alias for one user
     description: In interactive shells of `bob` the alias `ll2` must run `ls -l`.
     skills: [shell-basics]
+    help:
+      hints:
+        - "Aliases are only used by interactive shells, so look for the file that interactive bash reads per user."
+        - "That file is `~/.bashrc` in `bob`'s home; the alias syntax is `alias name='command'`."
+      explanation: "`echo \"alias ll2='ls -l'\" >> /home/bob/.bashrc`. The grader starts `bash -ic`, which reads `.bashrc`. Verify with `su - bob -c 'bash -ic \"alias ll2\"'`."
     checks:
       - { type: command, run: "su - bob -c 'bash -ic \"alias ll2\"' 2>/dev/null | grep -q \"alias ll2='ls -l'\"", label: "bob has the alias ll2" }
 
@@ -43,6 +53,11 @@ tasks:
     title: Extend PATH
     description: Create the directory `/opt/tools/bin` and add it to the `PATH` of `cat`'s login shell. Other users are not affected.
     skills: [shell-basics]
+    help:
+      hints:
+        - "Two things to do: create the directory and extend `PATH` for one user only."
+        - "Put the `export PATH=...` line in `cat`'s own start-up file and keep the old value by including `$PATH` in the new one."
+      explanation: "`mkdir -p /opt/tools/bin; echo 'export PATH=$PATH:/opt/tools/bin' >> /home/cat/.bash_profile`. Single quotes keep `$PATH` literal in the file; it is expanded at login. Verify with `su - cat -c 'echo $PATH'`."
     checks:
       - { type: path_exists, path: /opt/tools/bin, kind: dir }
       - { type: command, run: "su - cat -c 'echo $PATH' | tr ':' '\\n' | grep -qx /opt/tools/bin", label: "/opt/tools/bin is in cat's PATH" }
@@ -52,6 +67,11 @@ tasks:
     title: A variable for everybody
     description: Every user's login shell must have the variable `COMPANY` set to `Contoso`. Use a file in the directory meant for this purpose.
     skills: [shell-basics]
+    help:
+      hints:
+        - "Files for all users are not in the home directories but below `/etc`."
+        - "`/etc/profile` sources the `*.sh` files from a `.d` directory. Create a small file there."
+      explanation: "`echo 'export COMPANY=Contoso' > /etc/profile.d/company.sh`. `/etc/profile` sources every `*.sh` there in login shells. Verify with `su - ann -c 'echo $COMPANY'`; the lab notes ask you to confirm this on a real RHEL 10 system."
     checks:
       - { type: command, run: "su - dan -c 'echo \"$COMPANY\"' | grep -qx Contoso", label: "dan sees COMPANY=Contoso" }
       - { type: command, run: "su - eve -c 'echo \"$COMPANY\"' | grep -qx Contoso", label: "eve sees COMPANY=Contoso" }
@@ -60,6 +80,11 @@ tasks:
     title: A longer history
     description: In `eve`'s login shell the history size (`HISTSIZE`) must be **5000**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "The size of the shell history is controlled by a shell variable."
+        - "The variable is `HISTSIZE`; set and export it in `eve`'s own start-up file."
+      explanation: "`echo 'export HISTSIZE=5000' >> /home/eve/.bashrc`. `.bashrc` is read by interactive and, through `.bash_profile`, by login shells. Check with `su - eve -c 'echo $HISTSIZE'`."
     checks:
       - { type: command, run: "su - eve -c 'bash -ic \"echo \\$HISTSIZE\"' 2>/dev/null | grep -qx 5000", label: "eve's interactive shell has HISTSIZE=5000" }
 
@@ -67,6 +92,11 @@ tasks:
     title: Command substitution
     description: Write today's date as `YYYY-MM-DD` (one line, nothing else) into **`/root/s/06.txt`**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "Use command output inside the file, not typed text. `date` formats its output."
+        - "`date +%F` gives `YYYY-MM-DD`; redirect it into the file (create `/root/s` first)."
+      explanation: "`mkdir -p /root/s; date +%F > /root/s/06.txt`. `%F` is the short form of `%Y-%m-%d`. Check with `cat /root/s/06.txt`."
     checks:
       - { type: output_file, path: /root/s/06.txt, reference: "date +%F", sort: false }
 
@@ -74,6 +104,11 @@ tasks:
     title: Quotes
     description: 'Create **`/root/s/07.txt`** containing exactly the line `$HOME is "home"` - the dollar sign must not be expanded.'
     skills: [shell-basics]
+    help:
+      hints:
+        - "Which quotes stop the shell from expanding `$HOME`?"
+        - "Use single quotes around the whole text; the inner double quotes then stay literal."
+      explanation: "`echo '$HOME is \"home\"' > /root/s/07.txt`. Single quotes pass everything literally, while double quotes would expand `$HOME`. `cat /root/s/07.txt` must show the dollar sign."
     checks:
       - { type: command, run: "[ \"$(cat /root/s/07.txt)\" = '$HOME is \"home\"' ]", label: "07.txt holds the literal text" }
 
@@ -81,6 +116,11 @@ tasks:
     title: A one-line description
     description: Make sure the manual page index is up to date, then save the one-line description of `passwd` (as `whatis passwd` prints it) in **`/root/s/08.txt`**.
     skills: [documentation]
+    help:
+      hints:
+        - "`whatis` reads a database that `mandb` builds from the manual pages."
+        - "First update the index with `mandb`, then redirect the output of `whatis passwd`."
+      explanation: "`mandb -q; whatis passwd > /root/s/08.txt`. Without a current index `whatis` may report \"nothing appropriate\". Because both `passwd (1)` and `passwd (5)` exist, the file may contain more than one line; check `cat /root/s/08.txt`."
     checks:
       - { type: output_file, path: /root/s/08.txt, reference: "whatis passwd", sort: false }
 
@@ -88,6 +128,11 @@ tasks:
     title: Package documentation
     description: Save the names of the entries in the documentation directory of the `chrony` package (below `/usr/share/doc`), one per line, in **`/root/s/09.txt`**.
     skills: [documentation]
+    help:
+      hints:
+        - "Package documentation lives in a directory named after the package below `/usr/share/doc`."
+        - "You need names only, one per line: look at the `-1` option of `ls`."
+      explanation: "`ls -1 /usr/share/doc/chrony > /root/s/09.txt`. `-1` forces one name per line, even into a file. If the directory is missing, check that `chrony` is installed with `rpm -q chrony`."
     checks:
       - { type: output_file, path: /root/s/09.txt, reference: "ls -1 /usr/share/doc/chrony" }
 
@@ -95,6 +140,11 @@ tasks:
     title: Read an exit status
     description: Run `grep -q nosuchtext /etc/hostname` and save its exit status (only the number) in **`/root/s/10.txt`**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "The exit status of the last command is in a special shell parameter."
+        - "Run the `grep -q` first, then print `$?` in the very next command."
+      explanation: "`grep -q nosuchtext /etc/hostname; echo $? > /root/s/10.txt`. `grep` returns 1 when nothing matches, and `-q` suppresses the output. `$?` must be read before any other command runs. The file should contain `1`."
     checks:
       - { type: output_file, path: /root/s/10.txt, reference: "grep -q nosuchtext /etc/hostname; echo $?", sort: false }
 
@@ -102,6 +152,11 @@ tasks:
     title: Where does the program live?
     description: Save the path of the `ls` program file (not an alias) in **`/root/s/11.txt`**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "`which`, `type` and `command -v` can all locate a program, but only some ignore aliases."
+        - "`type -P` searches `PATH` only and never reports an alias or builtin."
+      explanation: "`type -P ls > /root/s/11.txt`. On RHEL `ls` is normally aliased, and `type -P` skips aliases and prints the file path; the file should hold a path such as `/usr/bin/ls`."
     checks:
       - { type: output_file, path: /root/s/11.txt, reference: "type -P ls", sort: false }
 
@@ -109,6 +164,11 @@ tasks:
     title: A message of the day
     description: The file that is shown after login must contain the line `Authorized use only - activity is logged`.
     skills: [shell-basics]
+    help:
+      hints:
+        - "The message printed after login is stored in one well-known file under `/etc`."
+        - "The file is `/etc/motd`; write the line exactly as given."
+      explanation: "`echo 'Authorized use only - activity is logged' > /etc/motd`. Its content is shown to users after a successful login. Verify with `cat /etc/motd`."
     checks:
       - { type: file_contains, path: /etc/motd, pattern: "Authorized use only - activity is logged", fixed: true }
 
@@ -116,6 +176,11 @@ tasks:
     title: A pre-login banner
     description: The text shown before the login prompt on the console (`/etc/issue`) must contain the line `Property of Contoso`.
     skills: [shell-basics]
+    help:
+      hints:
+        - "The text before the login prompt is in `/etc/issue`; the task says it must contain the line, not replace everything."
+        - "Append with `>>` so the existing content stays."
+      explanation: "`echo 'Property of Contoso' >> /etc/issue`. Appending keeps the original escape sequences. `grep Contoso /etc/issue` confirms it."
     checks:
       - { type: file_contains, path: /etc/issue, pattern: "Property of Contoso", fixed: true }
 
@@ -123,6 +188,11 @@ tasks:
     title: A file for every new user
     description: Every account created from now on must get a file `README.txt` in its home directory. Prove it by creating the user **`newbie`**.
     skills: [shell-basics, users]
+    help:
+      hints:
+        - "New home directories are populated from a skeleton directory."
+        - "Put `README.txt` into `/etc/skel` first, then create `newbie`."
+      explanation: "`echo 'Welcome to servera' > /etc/skel/README.txt; useradd newbie`. The skeleton is only copied while the home is created, so the order matters. Verify with `ls -l /home/newbie/README.txt`."
     checks:
       - { type: user_exists, user: newbie }
       - { type: path_exists, path: /home/newbie/README.txt, kind: file }
@@ -131,6 +201,11 @@ tasks:
     title: An alias for everybody
     description: In every user's interactive shell the alias `lt` must run `ls -lt`.
     skills: [shell-basics]
+    help:
+      hints:
+        - "A system-wide alias file would be read by every shell started through `/etc/profile`."
+        - "Create a `*.sh` file under `/etc/profile.d` with the alias definition."
+      explanation: "`echo \"alias lt='ls -lt'\" > /etc/profile.d/aliases.sh`. Interactive login shells source it for everybody. Check with `su - ann -c 'alias lt'`; the lab notes ask you to confirm this on a real RHEL 10 system."
     checks:
       - { type: command, run: "su - eve -c 'bash -ic \"alias lt\"' 2>/dev/null | grep -q \"alias lt='ls -lt'\"", label: "eve has the alias lt" }
       - { type: command, run: "su - dan -c 'bash -ic \"alias lt\"' 2>/dev/null | grep -q \"alias lt='ls -lt'\"", label: "dan has the alias lt" }
@@ -139,6 +214,11 @@ tasks:
     title: What does a login shell see?
     description: Save what `su - ann -c pwd` prints in **`/root/s/15.txt`**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "`su -` starts a login shell, and `-c` runs one command in it."
+        - "The command is `pwd`; redirect its output into the file on your side."
+      explanation: "`su - ann -c pwd > /root/s/15.txt`. The dash makes it a login shell in `ann`'s home, so `pwd` prints `/home/ann`. Without the dash the current directory would be unchanged."
     checks:
       - { type: output_file, path: /root/s/15.txt, reference: "su - ann -c pwd", sort: false }
 
@@ -146,6 +226,11 @@ tasks:
     title: Shell arithmetic
     description: Save the result of 17 times 3, computed by the shell (`$(( ))`), in **`/root/s/16.txt`**.
     skills: [shell-basics]
+    help:
+      hints:
+        - "The shell has arithmetic expansion with `$(( ... ))`."
+        - "Put the expression inside and `echo` the result into the file."
+      explanation: "`echo $((17*3)) > /root/s/16.txt`. The expansion is evaluated by the shell, so no external program is needed. The file contains `51`."
     checks:
       - { type: output_file, path: /root/s/16.txt, reference: "echo 51", sort: false }
 
@@ -153,6 +238,11 @@ tasks:
     title: A variable for root
     description: In root's login shell the variable `LAB_MODE` must be set to `training`.
     skills: [shell-basics]
+    help:
+      hints:
+        - "Root's login shell reads the start-up files in `/root`."
+        - "Append `export LAB_MODE=training` to `/root/.bash_profile`."
+      explanation: "`echo 'export LAB_MODE=training' >> /root/.bash_profile`. Verify with `su - -c 'echo $LAB_MODE'` or by logging in again."
     checks:
       - { type: command, run: "su - root -c 'echo \"$LAB_MODE\"' | grep -qx training", label: "root's login shell has LAB_MODE=training" }
 
@@ -160,6 +250,11 @@ tasks:
     title: A loop on the command line
     description: In the new directory **`/root/s/rep`** create the three empty files `report-jan.txt`, `report-feb.txt` and `report-mar.txt`.
     skills: [shell-basics]
+    help:
+      hints:
+        - "A `for` loop over the three month names can create the files with `touch`."
+        - "Create the directory first; the file name is built from `report-` plus the loop variable."
+      explanation: "`mkdir /root/s/rep; for m in jan feb mar; do touch /root/s/rep/report-$m.txt; done`. Brace expansion `report-{jan,feb,mar}.txt` would do the same. `ls /root/s/rep` shows three empty files."
     checks:
       - { type: path_exists, path: /root/s/rep/report-jan.txt, kind: file }
       - { type: path_exists, path: /root/s/rep/report-feb.txt, kind: file }
@@ -169,6 +264,11 @@ tasks:
     title: Which manual section?
     description: Save the manual sections in which a page named `crontab` exists, one number or section name per line, sorted and without duplicates, in **`/root/s/19.txt`**.
     skills: [documentation]
+    help:
+      hints:
+        - "`man -f` (the same as `whatis`) lists every page with that name and its section in parentheses."
+        - "Strip the parentheses, then sort with duplicates removed."
+      explanation: "`man -f crontab | awk '{ gsub(/[()]/, \"\", $2); print $2 }' | sort -u > /root/s/19.txt`. The second field of each line is the section, for example `(1)`. This needs a current `mandb` index; the exact result depends on the installed man pages, so check `cat /root/s/19.txt`."
     checks:
       - { type: output_file, path: /root/s/19.txt, reference: "man -f crontab 2>/dev/null | awk '{ gsub(/[()]/, \"\", $2); print $2 }' | sort -u" }
 grading: { reboot: true, pass_score: 90 }

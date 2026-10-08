@@ -29,6 +29,11 @@ tasks:
     title: "The tuning daemon"
     description: "The `tuned` service must run now and start at boot."
     skills: ["tuning"]
+    help:
+      hints:
+        - "The `tuned` daemon is a systemd service. You need it running now and at boot."
+        - "One `systemctl` subcommand with a flag does both."
+      explanation: "`systemctl enable --now tuned`. The daemon is needed before `tuned-adm` can set or verify anything. Verify with `systemctl is-active tuned` and `systemctl is-enabled tuned`."
     checks:
       - {"type": "service", "unit": "tuned.service", "active": true, "enabled": true}
 
@@ -36,6 +41,11 @@ tasks:
     title: "Select a profile"
     description: "Make `throughput-performance` the active tuning profile (it must still be active after a reboot)."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`tuned-adm` is the tool for profiles. See its `profile` subcommand."
+        - "The daemon must be running when you do this."
+      explanation: "`tuned-adm profile throughput-performance`. The choice is stored in `/etc/tuned/active_profile`, so it persists as long as the service is enabled. Verify with `tuned-adm active`."
     checks:
       - {"type": "tuned_profile", "profile": "throughput-performance"}
 
@@ -43,6 +53,10 @@ tasks:
     title: "The recommended profile"
     description: "Write the profile that `tuned-adm recommend` suggests into **`/root/t/03.txt`**."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`tuned-adm` has a subcommand that suggests a profile for this machine."
+      explanation: "`mkdir -p /root/t` and then `tuned-adm recommend > /root/t/03.txt`. The output is a single profile name. Check with `cat /root/t/03.txt`."
     checks:
       - {"type": "output_file", "path": "/root/t/03.txt", "reference": "tuned-adm recommend", "sort": false}
 
@@ -50,6 +64,11 @@ tasks:
     title: "Available profiles"
     description: "Write the names of all available tuned profiles, one per line and sorted, into **`/root/t/04.txt`**. Names only: no leading dash, no description."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`tuned-adm list` prints each profile on a line with a leading dash and a description. You need only the names."
+        - "Pick out the second word with `awk`, or strip the rest with `sed`; then sort."
+      explanation: "`tuned-adm list | sed -n 's/^- \\([^ ]*\\).*/\\1/p' | sort > /root/t/04.txt`. The expression matches lines starting with `- ` and keeps the first word. Check with `head /root/t/04.txt`; the format of `tuned-adm list` should be verified on your VM."
     checks:
       - {"type": "output_file", "path": "/root/t/04.txt", "reference": "tuned-adm list | sed -n 's/^- \\([^ ]*\\).*/\\1/p' | sort", "sort": false}
 
@@ -57,6 +76,10 @@ tasks:
     title: "The active profile"
     description: "Write the name of the currently active profile (only the name) into **`/root/t/05.txt`**."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`tuned-adm active` prints a sentence. You only want the name at the end."
+      explanation: "`tuned-adm active | sed 's/^Current active profile: //' > /root/t/05.txt`. It strips the text before the profile name. Check with `cat /root/t/05.txt`."
     checks:
       - {"type": "output_file", "path": "/root/t/05.txt", "reference": "tuned-adm active | sed 's/^Current active profile: //'", "sort": false}
 
@@ -64,6 +87,11 @@ tasks:
     title: "Time zone"
     description: "The system time zone must be **Europe/Bucharest**."
     skills: ["tuning"]
+    help:
+      hints:
+        - "Time zone settings are handled by `timedatectl`."
+        - "Look at `set-timezone` and `list-timezones`."
+      explanation: "`timedatectl set-timezone Europe/Bucharest`. It updates `/etc/localtime`, which survives reboots. Verify with `timedatectl`."
     checks:
       - {"type": "command", "run": "[ \"$(timedatectl show -p Timezone --value)\" = Europe/Bucharest ]", "label": "The time zone is Europe/Bucharest"}
 
@@ -71,6 +99,11 @@ tasks:
     title: "A time server"
     description: "Configure `chronyd` to use the server `time1.example.com` with the `iburst` option."
     skills: ["tuning"]
+    help:
+      hints:
+        - "The NTP client is `chronyd`, configured in `/etc/chrony.conf`."
+        - "A `server` line takes a host name and options; `iburst` is one of them."
+      explanation: "Add `server time1.example.com iburst` to `/etc/chrony.conf`, then `systemctl restart chronyd`. The restart makes chronyd read the file. Verify with `grep ^server /etc/chrony.conf` and `chronyc sources`."
     checks:
       - {"type": "chrony_source", "server": "time1.example.com"}
       - {"type": "file_contains", "path": "/etc/chrony.conf", "pattern": "^(server|pool)\\s+time1\\.example\\.com\\s+.*iburst"}
@@ -79,6 +112,10 @@ tasks:
     title: "A second time server"
     description: "Configure `chronyd` to use a second server, `time2.example.com`, also with `iburst`."
     skills: ["tuning"]
+    help:
+      hints:
+        - "Same file and directive as for the first server, with a different host name."
+      explanation: "Add `server time2.example.com iburst` to `/etc/chrony.conf` and restart `chronyd`. Both server lines may exist at the same time. Verify with `grep ^server /etc/chrony.conf`."
     checks:
       - {"type": "chrony_source", "server": "time2.example.com"}
 
@@ -86,6 +123,10 @@ tasks:
     title: "Run chronyd"
     description: "`chronyd` must run now and start at boot."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`chronyd` is a service. You need it started now and enabled for boot."
+      explanation: "`systemctl enable --now chronyd`. After editing the configuration use `systemctl restart chronyd` as well. Verify with `is-active` and `is-enabled`."
     checks:
       - {"type": "service", "unit": "chronyd.service", "active": true, "enabled": true}
 
@@ -93,6 +134,10 @@ tasks:
     title: "NTP synchronisation on"
     description: "The system clock must be set to synchronise with NTP."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`timedatectl` has a switch for NTP synchronisation."
+      explanation: "`timedatectl set-ntp true`. It enables the NTP service the system is configured for, which is chronyd here. Verify with `timedatectl` and look at `NTP service` and `System clock synchronized`; the clock may not sync without network access."
     checks:
       - {"type": "command", "run": "[ \"$(timedatectl show -p NTP --value)\" = yes ]", "label": "NTP synchronisation is enabled"}
 
@@ -100,6 +145,11 @@ tasks:
     title: "Record the time zone"
     description: "Write the name of the configured time zone (only the name) into **`/root/t/11.txt`**."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`timedatectl show` prints properties in machine-readable form and can print a single value."
+        - "Look for the option that selects a property and the one that omits its name."
+      explanation: "`timedatectl show -p Timezone --value > /root/t/11.txt`. Reading `/etc/timezone` is not reliable on RHEL, so ask `timedatectl`. Check with `cat /root/t/11.txt`."
     checks:
       - {"type": "output_file", "path": "/root/t/11.txt", "reference": "timedatectl show -p Timezone --value", "sort": false}
 
@@ -107,6 +157,10 @@ tasks:
     title: "Record the zone abbreviation"
     description: "Write the time zone abbreviation that `date +%Z` prints into **`/root/t/12.txt`**."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`date` can format its output with a `+` followed by format codes; the time zone abbreviation has one."
+      explanation: "`date +%Z > /root/t/12.txt`. `%Z` is the abbreviation such as `EET` or `EEST`, depending on the date. Check with `cat /root/t/12.txt`."
     checks:
       - {"type": "output_file", "path": "/root/t/12.txt", "reference": "date +%Z", "sort": false, "persistent": false}
 
@@ -114,6 +168,10 @@ tasks:
     title: "Find a zone name"
     description: "Write all time zone names that contain `Bucharest` (as `timedatectl list-timezones` prints them) into **`/root/t/13.txt`**."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`timedatectl list-timezones` prints every zone. Filter it with a text search."
+      explanation: "`timedatectl list-timezones | grep Bucharest > /root/t/13.txt`. The result is `Europe/Bucharest`. Check with `cat /root/t/13.txt`."
     checks:
       - {"type": "output_file", "path": "/root/t/13.txt", "reference": "timedatectl list-timezones | grep Bucharest", "sort": false}
 
@@ -121,6 +179,11 @@ tasks:
     title: "Allow a clock jump at start"
     description: "In `/etc/chrony.conf` the `makestep` directive must read `makestep 0.5 5` (allow stepping the clock when the offset is above 0.5 seconds, in the first 5 updates)."
     skills: ["tuning"]
+    help:
+      hints:
+        - "Edit the existing `makestep` line in `/etc/chrony.conf` rather than adding a second one."
+        - "The directive takes two numbers: a threshold and a number of updates."
+      explanation: "`sed -i 's/^makestep.*/makestep 0.5 5/' /etc/chrony.conf`, then restart `chronyd`. Replacing the line avoids duplicate directives. Verify with `grep ^makestep /etc/chrony.conf`."
     checks:
       - {"type": "file_contains", "path": "/etc/chrony.conf", "pattern": "^makestep\\s+0\\.5\\s+5\\s*$"}
 
@@ -128,6 +191,11 @@ tasks:
     title: "Only our servers"
     description: "The default `pool` line in `/etc/chrony.conf` must go; the servers from the other tickets stay."
     skills: ["tuning"]
+    help:
+      hints:
+        - "Look for the line that begins with `pool` in `/etc/chrony.conf`."
+        - "Remove or comment it out. Do not touch the `server` lines."
+      explanation: "Delete the `pool` line, for example with `sed -i '/^pool /d' /etc/chrony.conf`, and restart `chronyd`. Verify with `grep -E '^(pool|server)' /etc/chrony.conf`: no `pool` is left, the servers remain."
     checks:
       - {"type": "file_contains", "path": "/etc/chrony.conf", "pattern": "^\\s*pool\\s", "negate": true}
 
@@ -135,6 +203,11 @@ tasks:
     title: "Hardware clock in UTC"
     description: "The hardware clock must be treated as UTC, not as local time."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`timedatectl` has a setting for whether the hardware clock keeps local time."
+        - "The setting takes 0 or 1 (or false/true) as its argument."
+      explanation: "`timedatectl set-local-rtc 0`. It tells the system the RTC holds UTC. Verify with `timedatectl` and look at the `RTC in local TZ` line."
     checks:
       - {"type": "command", "run": "[ \"$(timedatectl show -p LocalRTC --value)\" = no ]", "label": "The RTC is in UTC"}
 
@@ -142,6 +215,10 @@ tasks:
     title: "Record the static host name"
     description: "Write the static host name (as `hostnamectl --static` prints it) into **`/root/t/17.txt`**."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`hostnamectl` can print only the static name with a dedicated option."
+      explanation: "`hostnamectl --static > /root/t/17.txt`. The command prints the name stored in `/etc/hostname`. Check with `cat /root/t/17.txt`."
     checks:
       - {"type": "output_file", "path": "/root/t/17.txt", "reference": "hostnamectl --static", "sort": false}
 
@@ -149,6 +226,11 @@ tasks:
     title: "Write a tuned profile"
     description: "Create the tuned profile **`lab-profile`** (directory `/etc/tuned/lab-profile`, file `tuned.conf`) that includes `throughput-performance` and sets `vm.swappiness` to `10` in a `[sysctl]` section. Do not activate it."
     skills: ["tuning"]
+    help:
+      hints:
+        - "A custom tuned profile is a directory under `/etc/tuned` with a `tuned.conf` file. Look at the `[main]` section's `include` option."
+        - "Add a `[sysctl]` section with the setting. Do not run `tuned-adm profile` for it."
+      explanation: "`mkdir /etc/tuned/lab-profile` and write `/etc/tuned/lab-profile/tuned.conf` with `[main]`, `include=throughput-performance`, then `[sysctl]` and `vm.swappiness=10`. Verify with `tuned-adm list | grep lab-profile` and check that the active profile is unchanged."
     checks:
       - {"type": "file_contains", "path": "/etc/tuned/lab-profile/tuned.conf", "pattern": "^include\\s*=\\s*throughput-performance"}
       - {"type": "file_contains", "path": "/etc/tuned/lab-profile/tuned.conf", "pattern": "^vm\\.swappiness\\s*=\\s*10"}
@@ -158,6 +240,11 @@ tasks:
     title: "A kernel parameter that sticks"
     description: "`vm.swappiness` must be **20** now and after a reboot. Use a file under `/etc/sysctl.d`, and apply it now."
     skills: ["tuning"]
+    help:
+      hints:
+        - "Persistent kernel settings go in a file under `/etc/sysctl.d`; the tool to reload them is `sysctl`."
+        - "The file name must end in `.conf`."
+      explanation: "`echo 'vm.swappiness = 20' > /etc/sysctl.d/90-lab.conf` and then `sysctl --system`. The file gives persistence, the command applies it now. Verify with `sysctl vm.swappiness`."
     checks:
       - {"type": "command", "run": "[ \"$(sysctl -n vm.swappiness)\" = 20 ]", "label": "vm.swappiness is 20"}
       - {"type": "command", "run": "grep -rEq '^\\s*vm\\.swappiness\\s*=\\s*20' /etc/sysctl.d /etc/sysctl.conf", "label": "vm.swappiness=20 is configured"}
@@ -166,6 +253,11 @@ tasks:
     title: "Check the profile against the system"
     description: "With the tuning daemon running, run `tuned-adm verify` and write its output into **`/root/t/20.txt`**."
     skills: ["tuning"]
+    help:
+      hints:
+        - "`tuned-adm` has a subcommand that checks the system against the active profile."
+        - "The daemon must be running and a profile active."
+      explanation: "`tuned-adm verify | tee /root/t/20.txt`. It compares the live settings with those of the active profile. Check with `cat /root/t/20.txt`; whether verification succeeds in a VM should be verified."
     checks:
       - {"type": "file_contains", "path": "/root/t/20.txt", "pattern": "[Vv]erification (succeeded|failed)"}
 

@@ -31,6 +31,11 @@ tasks:
     title: "Count down"
     description: "Write `/usr/local/bin/countdown`. For an integer N it prints N, N-1, ... 1 (one per line) and then `liftoff`."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "A counting loop with a decreasing counter."
+        - "C-style `for ((i=$1; i>=1; i--))`; print `liftoff` after the loop."
+      explanation: "Script: `for ((i=$1; i>=1; i--)); do echo \"$i\"; done` followed by `echo liftoff`. Test `countdown 3` (3, 2, 1, liftoff)."
     checks:
       - type: script
         path: /usr/local/bin/countdown
@@ -43,6 +48,11 @@ tasks:
     title: "Sum 1 to N"
     description: "Write `/usr/local/bin/sumto`. For a positive integer N it prints 1+2+...+N."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Keep a running total in a variable, initialised before the loop."
+        - "Add the loop counter with `s=$((s+i))`."
+      explanation: "Script: `s=0`, `for ((i=1; i<=$1; i++)); do s=$((s+i)); done`, `echo \"$s\"`. `sumto 4` prints 10."
     checks:
       - type: script
         path: /usr/local/bin/sumto
@@ -56,6 +66,11 @@ tasks:
     title: "Repeat a word"
     description: "Write `/usr/local/bin/repeat`. `repeat WORD N` prints WORD on N separate lines."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "You need to run `echo` N times; the second argument is N."
+        - "`seq 1 \"$2\"` produces N numbers to loop over, or use a C-style loop."
+      explanation: "Script: `for i in $(seq 1 \"$2\"); do echo \"$1\"; done`. `repeat hi 3` prints three lines of `hi`. Brace expansion `{1..N}` would not work because variables are not expanded inside the braces."
     checks:
       - type: script
         path: /usr/local/bin/repeat
@@ -68,6 +83,11 @@ tasks:
     title: "Number the lines"
     description: "Write `/usr/local/bin/numbered`. For a text file it prints each line prefixed with its number, a colon and a space (`1: first line`). Use a `while read` loop."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "The task names the loop: `while read` fed from the file."
+        - "Keep a counter and feed the loop with `< \"$1\"` after `done`. Use `IFS= read -r` to keep lines intact."
+      explanation: "Script: `n=0`, `while IFS= read -r line; do n=$((n+1)); echo \"$n: $line\"; done < \"$1\"`. Redirecting after `done` avoids a subshell and keeps spaces unchanged. Compare with `nl` or `cat -n` to check."
     checks:
       - type: script
         path: /usr/local/bin/numbered
@@ -79,6 +99,11 @@ tasks:
     title: "Each argument"
     description: "Write `/usr/local/bin/eacharg`. It prints every argument on its own line as `arg: VALUE`. Arguments may contain spaces."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Loop over all arguments, and think about quoting for those with spaces."
+        - "`for a in \"$@\"` keeps every argument as one item."
+      explanation: "Script: `for a in \"$@\"; do echo \"arg: $a\"; done`. Test with `eacharg one \"two words\"`; unquoted `$@` would split the second argument."
     checks:
       - type: script
         path: /usr/local/bin/eacharg
@@ -91,6 +116,11 @@ tasks:
     title: "Factorial"
     description: "Write `/usr/local/bin/fact`. For an integer from 0 to 15 it prints its factorial (0 gives 1)."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Multiply a running product, starting from 1."
+        - "Loop from 2 to the argument; 0 and 1 then give 1 without a special case."
+      explanation: "Script: `f=1`, `for ((i=2; i<=$1; i++)); do f=$((f*i)); done`, `echo \"$f\"`. `fact 0` prints 1 and `fact 15` prints 1307674368000, which fits in bash's 64-bit integers."
     checks:
       - type: script
         path: /usr/local/bin/fact
@@ -104,6 +134,11 @@ tasks:
     title: "Even numbers"
     description: "Write `/usr/local/bin/evens`. For N it prints the even numbers from 2 up to N on one line, separated by single spaces. If there are none it prints nothing."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "A loop that steps by 2 starting from 2."
+        - "Build the output string with separators only between items; print nothing if it stayed empty."
+      explanation: "Script: `out=\"\"`, `for ((i=2; i<=$1; i+=2)); do out+=\"${out:+ }$i\"; done`, `[ -n \"$out\" ] && echo \"$out\"`, `exit 0`. `${out:+ }` adds a space only when `out` already has content. `evens 7` prints `2 4 6`, `evens 1` prints nothing."
     checks:
       - type: script
         path: /usr/local/bin/evens
@@ -117,6 +152,11 @@ tasks:
     title: "Multiplication table"
     description: "Write `/usr/local/bin/table`. For N it prints five lines `N x i = result` for i from 1 to 5."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Loop i from 1 to 5 and print one formatted line per step."
+        - "The result is `$(( $1 * i ))`."
+      explanation: "Script: `for i in 1 2 3 4 5; do echo \"$1 x $i = $(( $1 * i ))\"; done`. `table 7` ends with `7 x 5 = 35`."
     checks:
       - type: script
         path: /usr/local/bin/table
@@ -128,6 +168,11 @@ tasks:
     title: "Upper-case every line"
     description: "Write `/usr/local/bin/upperlines`. It prints the lines of a file in capital letters, using a loop that reads the file line by line."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Read the file line by line and convert each line."
+        - "Bash can uppercase a variable with `${line^^}`."
+      explanation: "Script: `while IFS= read -r line; do echo \"${line^^}\"; done < \"$1\"`. `^^` uppercases the whole value. Compare with `tr a-z A-Z < file`."
     checks:
       - type: script
         path: /usr/local/bin/upperlines
@@ -139,6 +184,11 @@ tasks:
     title: "Regular files only"
     description: "Write `/usr/local/bin/filesin`. For a directory it prints the names (not paths) of the regular files directly inside it, in alphabetical order, one per line. Directories are not listed."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Loop over a glob of the directory and test each entry's type."
+        - "`for f in \"$1\"/*` plus `[ -f \"$f\" ]`, then print `basename \"$f\"`. The glob is already sorted."
+      explanation: "Script: `for f in \"$1\"/*; do [ -f \"$f\" ] && basename \"$f\"; done`, then `exit 0`. The shell sorts glob results alphabetically and `-f` leaves out directories. The final `exit 0` stops the last failed test from becoming the exit status."
     checks:
       - type: script
         path: /usr/local/bin/filesin
@@ -150,6 +200,11 @@ tasks:
     title: "Add all arguments"
     description: "Write `/usr/local/bin/sumargs`. It prints the sum of all its integer arguments, 0 if there are none."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Loop over the arguments; start the total at zero so the empty case prints 0."
+        - "`for n in \"$@\"; do s=$((s+n)); done`."
+      explanation: "Script: `s=0`, `for n in \"$@\"; do s=$((s+n)); done`, `echo \"$s\"`. `sumargs` with no arguments prints 0 and `sumargs 1 2 3` prints 6."
     checks:
       - type: script
         path: /usr/local/bin/sumargs
@@ -163,6 +218,11 @@ tasks:
     title: "Largest argument"
     description: "Write `/usr/local/bin/maxarg`. It prints the largest of its integer arguments. With no arguments it prints nothing and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Check for no arguments first, then track the largest value so far."
+        - "`[ $# -gt 0 ] || exit 1`, start with `m=$1`, update with `-gt`."
+      explanation: "Script: `[ $# -gt 0 ] || exit 1`, `m=$1`, `for n in \"$@\"; do [ \"$n\" -gt \"$m\" ] && m=$n; done`, `echo \"$m\"`. Test with negative numbers too."
     checks:
       - type: script
         path: /usr/local/bin/maxarg
@@ -176,6 +236,11 @@ tasks:
     title: "A triangle"
     description: "Write `/usr/local/bin/stars`. For N it prints N lines; line i holds i asterisks."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Two nested ideas: an outer loop for the line, and a way to produce i asterisks."
+        - "`printf \"%${i}s\\n\" \"\"` pads to width i with spaces; `tr` can turn them into asterisks."
+      explanation: "Script: `for ((i=1; i<=$1; i++)); do printf \"%${i}s\\n\" \"\" | tr \" \" \"*\"; done`. An inner loop that appends `*` to a string works as well. `stars 3` prints `*`, `**`, `***`."
     checks:
       - type: script
         path: /usr/local/bin/stars
@@ -188,6 +253,11 @@ tasks:
     title: "Arguments in reverse"
     description: "Write `/usr/local/bin/backwards`. It prints its arguments in reverse order, one per line."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Count down through the positions of the arguments."
+        - "`$#` is the count, and `${!i}` is the argument whose number is stored in `i`."
+      explanation: "Script: `for ((i=$#; i>=1; i--)); do echo \"${!i}\"; done`. `${!i}` is indirect expansion. Test `backwards a b c` (c, b, a)."
     checks:
       - type: script
         path: /usr/local/bin/backwards
@@ -200,6 +270,11 @@ tasks:
     title: "Line counts per file"
     description: "Write `/usr/local/bin/countfiles`. For every file argument it prints `NAME: N` with the number of lines. A file that does not exist prints `NAME: missing`; if any file was missing the exit status is 1, otherwise 0."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Loop over the arguments, test whether each is a file, and keep a status variable."
+        - "`wc -l < \"$f\"` prints the line count without the file name. Set `rc=1` for a missing file and `exit $rc` at the end."
+      explanation: "Script: `rc=0`, `for f in \"$@\"; do if [ -f \"$f\" ]; then echo \"$f: $(wc -l < \"$f\")\"; else echo \"$f: missing\"; rc=1; fi; done`, `exit $rc`. Reading from standard input avoids the file name in the count. Test with one existing and one missing file and check `$?`."
     checks:
       - type: script
         path: /usr/local/bin/countfiles
@@ -212,6 +287,11 @@ tasks:
     title: "Sum until zero"
     description: "Write `/usr/local/bin/sumuntil`. It reads integers from standard input, one per line, until it reads `0` (or the input ends), and prints their sum."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Read from standard input in a loop and stop on a sentinel value."
+        - "`while read -r n`, `break` when `n` is `0`; end of input ends the loop by itself."
+      explanation: "Script: `s=0`, `while read -r n; do [ \"$n\" = 0 ] && break; s=$((s+n)); done`, `echo \"$s\"`. Try `printf '1\\n2\\n0\\n9\\n' | sumuntil` (3) and input without a zero."
     checks:
       - type: script
         path: /usr/local/bin/sumuntil
@@ -225,6 +305,11 @@ tasks:
     title: "One character per line"
     description: "Write `/usr/local/bin/chars`. It prints each character of its first argument on its own line."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Loop over the character positions of the string."
+        - "`${#w}` is the length and `${w:i:1}` the character at position i."
+      explanation: "Script: `w=$1`, `for ((i=0; i<${#w}; i++)); do echo \"${w:i:1}\"; done`. Test `chars abc`. Substring offsets start at 0."
     checks:
       - type: script
         path: /usr/local/bin/chars
@@ -237,6 +322,11 @@ tasks:
     title: "Fibonacci numbers"
     description: "Write `/usr/local/bin/fibo`. For N >= 1 it prints the first N Fibonacci numbers (starting 0 1 1 2 ...) on one line, separated by spaces."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Keep two variables with the last two numbers and move them forward in each step."
+        - "Print the current number, then do `t=$((a+b)); a=$b; b=$t`."
+      explanation: "Script: `a=0; b=1; out=\"\"`, `for ((i=0; i<$1; i++)); do out+=\"${out:+ }$a\"; t=$((a+b)); a=$b; b=$t; done`, `echo \"$out\"`. `fibo 7` prints `0 1 1 2 3 5 8`."
     checks:
       - type: script
         path: /usr/local/bin/fibo
@@ -250,6 +340,11 @@ tasks:
     title: "Prime numbers"
     description: "Write `/usr/local/bin/primes`. For N it prints all prime numbers up to N on one line, separated by spaces."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "For each candidate try divisors; a number is prime if none of them divides it."
+        - "Test divisors only while `d*d<=n`, and use a flag set before the inner loop."
+      explanation: "Script: outer `for ((n=2; n<=$1; n++))`, set `p=1`, inner `for ((d=2; d*d<=n; d++)); do (( n % d == 0 )) && { p=0; break; }; done`, then `(( p )) && out+=\"${out:+ }$n\"`; finally `echo \"$out\"`. `primes 20` prints `2 3 5 7 11 13 17 19`."
     checks:
       - type: script
         path: /usr/local/bin/primes
@@ -263,6 +358,11 @@ tasks:
     title: "Join with a separator"
     description: "Write `/usr/local/bin/joinargs`. The first argument is a separator; the remaining arguments are printed on one line joined by it."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "The separator is the first argument; remove it from the list before looping."
+        - "`shift` drops `$1`. Add the separator only before items after the first one."
+      explanation: "Script: `sep=$1; shift`, `out=\"\"`, `for a in \"$@\"; do out+=\"${out:+$sep}$a\"; done`, `echo \"$out\"`. `joinargs , a b c` prints `a,b,c`."
     checks:
       - type: script
         path: /usr/local/bin/joinargs

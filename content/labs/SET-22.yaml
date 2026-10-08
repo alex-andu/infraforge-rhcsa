@@ -75,6 +75,11 @@ tasks:
     title: "Copy the contents of a directory"
     description: "Copy the **contents** of `/srv/r/src1` into the new directory `/srv/r/dst1` (so `dst1/a.txt` exists, not `dst1/src1/a.txt`), keeping permissions and times."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "`rsync -a` is the archive mode that keeps permissions and times."
+        - "A trailing slash on the source decides whether the directory itself or only its contents are copied."
+      explanation: "`rsync -a /srv/r/src1/ /srv/r/dst1/`. The slash after `src1` means \"the contents of\", so `dst1/a.txt` appears. Compare with `diff -r /srv/r/src1 /srv/r/dst1`: no output means identical."
     checks:
       - {"type": "command", "run": "diff -r /srv/r/src1 /srv/r/dst1", "label": "dst1 is an exact copy of src1"}
 
@@ -82,6 +87,11 @@ tasks:
     title: "Copy the directory itself"
     description: "Copy the directory `/srv/r/src2` **into** `/srv/r/dst2` so that the result is `/srv/r/dst2/src2/a.txt`."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "Think about the same trailing-slash rule, but in the other direction."
+        - "Leave the slash off the source."
+      explanation: "`rsync -a /srv/r/src2 /srv/r/dst2/`. Without a slash the directory name is copied too, giving `/srv/r/dst2/src2/a.txt`. Check with `ls /srv/r/dst2/src2`."
     checks:
       - {"type": "command", "run": "diff -r /srv/r/src2 /srv/r/dst2/src2", "label": "dst2/src2 is a copy of src2"}
 
@@ -89,6 +99,11 @@ tasks:
     title: "Mirror and delete"
     description: "Make `/srv/r/dst3` an exact mirror of `/srv/r/src3`: files that exist only in dst3 must disappear, changed files must be updated."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "A mirror must also remove what no longer exists in the source; rsync has an option for that."
+        - "Rehearse the destructive option with a dry run first (`-n`)."
+      explanation: "`rsync -a --delete /srv/r/src3/ /srv/r/dst3/`. `--delete` removes files that exist only on the receiving side, and `-a` updates changed ones. Run `diff -r /srv/r/src3 /srv/r/dst3` to confirm they are identical; a first `-an --delete` run shows what would be removed."
     checks:
       - {"type": "command", "run": "diff -r /srv/r/src3 /srv/r/dst3", "label": "dst3 mirrors src3"}
 
@@ -96,6 +111,11 @@ tasks:
     title: "Leave temporary files out"
     description: "Copy `/srv/r/src4` into the new directory `/srv/r/dst4`, but skip every file that ends in `.tmp`, in all subdirectories."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "rsync takes patterns with an exclude option."
+        - "A pattern without a slash is matched against the file name at any depth."
+      explanation: "`rsync -a --exclude='*.tmp' /srv/r/src4/ /srv/r/dst4/`. Quote the pattern so the shell does not expand it. Verify with `find /srv/r/dst4 -name '*.tmp'`: it must print nothing."
     checks:
       - {"type": "path_exists", "path": "/srv/r/dst4/a.txt", "kind": "file"}
       - {"type": "command", "run": "[ -z \"$(find /srv/r/dst4 -name '*.tmp')\" ]", "label": "No .tmp file was copied"}
@@ -104,6 +124,11 @@ tasks:
     title: "Preview a transfer"
     description: "Without changing anything, record which files `rsync` would transfer from `/srv/r/src5/` to `/srv/r/dst5/` (file names only, sorted) in **`/root/r/05.txt`**. `dst5` must stay as it is."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "rsync can simulate a transfer; combine that with an option that formats each line of output."
+        - "`--out-format` with the file-name placeholder gives names only. Sort, then redirect to the file."
+      explanation: "`rsync -an --out-format=%n /srv/r/src5/ /srv/r/dst5/ | sort > /root/r/05.txt`. `-n` guarantees nothing is changed, and the format prints only the names. The listing includes directory entries such as `./` when they would change; check the file with `cat /root/r/05.txt` and confirm that `dst5` is untouched."
     checks:
       - {"type": "output_file", "path": "/root/r/05.txt", "reference": "rsync -an --out-format=%n /srv/r/src5/ /srv/r/dst5/ | sort", "sort": false}
       - {"type": "path_absent", "path": "/srv/r/dst5/new.txt"}
@@ -112,6 +137,11 @@ tasks:
     title: "Update, but create nothing"
     description: "Synchronise `/srv/r/src6/` to `/srv/r/dst6/` so that files that already exist in dst6 are updated, but files that exist only in src6 are **not** created there."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "There is an rsync option that skips files that are missing on the receiving side."
+        - "Look in `man rsync` for the word \"existing\"."
+      explanation: "`rsync -a --existing /srv/r/src6/ /srv/r/dst6/`. `--existing` (alias `--ignore-non-existing`) updates files already in dst6 and creates nothing new. Verify with `ls -R /srv/r/dst6` and compare with the source."
     checks:
       - {"type": "file_contains", "path": "/srv/r/dst6/f.txt", "pattern": "from source", "fixed": true}
       - {"type": "path_absent", "path": "/srv/r/dst6/new.txt"}
@@ -120,6 +150,11 @@ tasks:
     title: "Keep the old version"
     description: "Copy `/srv/r/src7/x.txt` over `/srv/r/dst7/x.txt`, but keep the previous version next to it as `x.txt~` (use rsync's backup option)."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "rsync can rename the old version of a file before replacing it."
+        - "The option is `--backup`; the default suffix is a tilde."
+      explanation: "`rsync -a --backup /srv/r/src7/x.txt /srv/r/dst7/x.txt`. The old `x.txt` is renamed to `x.txt~` and the new one takes its place. Verify with `ls -l /srv/r/dst7`."
     checks:
       - {"type": "file_contains", "path": "/srv/r/dst7/x.txt", "pattern": "new content", "fixed": true}
       - {"type": "file_contains", "path": "/srv/r/dst7/x.txt~", "pattern": "old content", "fixed": true}
@@ -128,6 +163,11 @@ tasks:
     title: "Do not touch existing files"
     description: "Copy `/srv/r/src8/` to `/srv/r/dst8/` without overwriting files that already exist there. `dst8/y.txt` keeps its text."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "The opposite of an update: files already at the destination are left alone."
+        - "Look for an option containing the word \"existing\" that skips such files."
+      explanation: "`rsync -a --ignore-existing /srv/r/src8/ /srv/r/dst8/`. Files that exist in dst8, like `y.txt`, are not touched, while new files are copied. Check with `cat /srv/r/dst8/y.txt`."
     checks:
       - {"type": "file_contains", "path": "/srv/r/dst8/y.txt", "pattern": "existing y", "fixed": true}
 
@@ -135,6 +175,11 @@ tasks:
     title: "Only log files"
     description: "Copy only the `.log` files of `/srv/r/src9` (all depths, keeping the directory structure) into the new directory `/srv/r/dst9`. Nothing else may be copied."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "Filtering is done with include and exclude rules, evaluated in order."
+        - "The directories must be allowed through, otherwise rsync never descends into them; then allow the log files; exclude everything else last."
+      explanation: "`rsync -a --include='*/' --include='*.log' --exclude='*' /srv/r/src9/ /srv/r/dst9/`. The first rule lets directories through, the second the logs, the last drops the rest. Add `-m` (prune empty dirs) if you do not want empty directories. Check with `find /srv/r/dst9 -type f`."
     checks:
       - {"type": "path_exists", "path": "/srv/r/dst9/a.log", "kind": "file"}
       - {"type": "path_exists", "path": "/srv/r/dst9/sub/c.log", "kind": "file"}
@@ -144,6 +189,11 @@ tasks:
     title: "Move with rsync"
     description: "Transfer `/srv/r/src10/` to the new directory `/srv/r/dst10/` and remove the transferred files from the source (like a move)."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "rsync can delete a source file once it is transferred."
+        - "The option name contains \"remove\"."
+      explanation: "`rsync -a --remove-source-files /srv/r/src10/ /srv/r/dst10/`. Only files are removed from the source; the empty directories stay behind. Verify with `find /srv/r/src10 -type f` (empty) and `ls -R /srv/r/dst10`."
     checks:
       - {"type": "path_exists", "path": "/srv/r/dst10/m.txt", "kind": "file"}
       - {"type": "path_absent", "path": "/srv/r/src10/m.txt"}
@@ -152,6 +202,11 @@ tasks:
     title: "Compare two trees"
     description: "Write the output of a recursive brief comparison of `/srv/r/a11` and `/srv/r/b11` (`diff -rq`), sorted, into **`/root/r/11.txt`**."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "`diff` can compare directory trees recursively and print only whether files differ."
+        - "The options are `-r` and `-q`; sort the output before redirecting."
+      explanation: "`diff -rq /srv/r/a11 /srv/r/b11 | sort > /root/r/11.txt`. `-q` prints one line per difference instead of the changes. Note that `diff` exits with 1 when differences exist, which is normal here."
     checks:
       - {"type": "output_file", "path": "/root/r/11.txt", "reference": "diff -rq /srv/r/a11 /srv/r/b11 | sort", "sort": false}
 
@@ -159,6 +214,11 @@ tasks:
     title: "Skip large files"
     description: "Copy `/srv/r/src12/` to the new directory `/srv/r/dst12/` but skip files larger than 10 bytes."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "rsync has an option that skips files above a size."
+        - "The option is `--max-size`; the number is in bytes unless you add a suffix."
+      explanation: "`rsync -a --max-size=10 /srv/r/src12/ /srv/r/dst12/`. Files larger than 10 bytes are skipped. Verify with `find /srv/r/dst12 -type f -size +10c`: it must print nothing."
     checks:
       - {"type": "path_exists", "path": "/srv/r/dst12/small.txt", "kind": "file"}
       - {"type": "path_absent", "path": "/srv/r/dst12/large.txt"}
@@ -167,6 +227,11 @@ tasks:
     title: "Tar over SSH"
     description: "Send the directory `/srv/r/src13` to serverb with a tar archive streamed through SSH (no temporary file), extracting it in `/srv/s2` as `bob`."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "Pack with `tar` on one side and unpack on the other, connected by a pipe through `ssh`."
+        - "`tar -f -` writes to or reads from standard streams; `-C` changes directory first."
+      explanation: "`tar -czf - -C /srv/r src13 | ssh bob@serverb 'tar -xzf - -C /srv/s2'`. The archive travels through the SSH connection with no temporary file. Verify with `ssh bob@serverb ls /srv/s2/src13`."
     checks:
       - {"type": "path_exists", "node": "serverb", "path": "/srv/s2/src13/p.txt", "kind": "file"}
 
@@ -174,6 +239,11 @@ tasks:
     title: "Push to serverb"
     description: "Copy the contents of `/srv/r/src14/` to `/srv/s2/dst14/` on serverb as `bob` with rsync over SSH."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "rsync talks to remote hosts over SSH by default, with the same `user@host:path` syntax as `scp`."
+        - "Keep the trailing slash on the source: you want the contents."
+      explanation: "`rsync -a /srv/r/src14/ bob@serverb:/srv/s2/dst14/`. The directory is created on serverb if needed. Verify with `ssh bob@serverb ls /srv/s2/dst14`."
     checks:
       - {"type": "path_exists", "node": "serverb", "path": "/srv/s2/dst14/q.txt", "kind": "file"}
       - {"type": "path_exists", "node": "serverb", "path": "/srv/s2/dst14/sub/r.txt", "kind": "file"}
@@ -182,6 +252,11 @@ tasks:
     title: "Pull from serverb"
     description: "Copy the contents of `/srv/r/remote15/` from serverb (user `bob`) to `/srv/r/pulled15/` on servera."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "It is the same command as a push, with local and remote sides swapped."
+        - "The remote path now belongs to the source."
+      explanation: "`rsync -a bob@serverb:/srv/r/remote15/ /srv/r/pulled15/`. The trailing slash on the remote source copies its contents. Verify with `ls -R /srv/r/pulled15`."
     checks:
       - {"type": "file_contains", "path": "/srv/r/pulled15/n.txt", "pattern": "north", "fixed": true}
 
@@ -189,6 +264,11 @@ tasks:
     title: "A hard-link snapshot"
     description: "Create `/srv/r/snap16` as a copy of `/srv/r/src16` in which every file is a **hard link** to the original (no data is duplicated)."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "A normal `cp` duplicates data; `cp` also has an option for creating links instead."
+        - "You need recursive copying together with the hard-link option."
+      explanation: "`cp -al /srv/r/src16 /srv/r/snap16`. `-a` keeps attributes and recurses, `-l` creates hard links, so no data is duplicated. Verify with `ls -li /srv/r/src16 /srv/r/snap16`: the inode numbers match and the link count is 2."
     checks:
       - {"type": "hardlink", "path": "/srv/r/snap16/h.txt", "other": "/srv/r/src16/h.txt"}
 
@@ -196,6 +276,11 @@ tasks:
     title: "An incremental backup"
     description: "Create `/srv/r/inc-1` as a full copy of `/srv/r/src17/`. Then change `src17/changing.txt` to contain `v2` and create `/srv/r/inc-2` with rsync so that **unchanged** files are hard-linked to `inc-1` and the changed one is a new file."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "First make the full copy, then change the file, then run rsync a second time with an option that names a reference directory."
+        - "The option is `--link-dest=DIR`; DIR is the first snapshot."
+      explanation: "`rsync -a /srv/r/src17/ /srv/r/inc-1/`, then `echo v2 > /srv/r/src17/changing.txt`, then `rsync -a --link-dest=/srv/r/inc-1 /srv/r/src17/ /srv/r/inc-2/`. Unchanged files become hard links to inc-1, the changed one is a new file. Verify with `ls -li /srv/r/inc-1 /srv/r/inc-2`: equal inodes for unchanged files only."
     checks:
       - {"type": "file_contains", "path": "/srv/r/inc-1/changing.txt", "pattern": "v1", "fixed": true}
       - {"type": "file_contains", "path": "/srv/r/inc-2/changing.txt", "pattern": "v2", "fixed": true}
@@ -205,6 +290,11 @@ tasks:
     title: "Prove that two trees are in sync"
     description: "Synchronise `/srv/r/s18/` to the new directory `/srv/r/d18/`, and then write the number of lines that a **dry run** of the same command (`rsync -ani`) lists, only the number, into **`/root/r/18.txt`**. It must be 0."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "First do the real sync; then run the same command as a dry run with itemized output (`-i`)."
+        - "Count the lines of that output with `wc -l` and write only the number."
+      explanation: "`rsync -a /srv/r/s18/ /srv/r/d18/` followed by `rsync -ani /srv/r/s18/ /srv/r/d18/ | wc -l > /root/r/18.txt`. After a successful sync the dry run lists nothing, so the file contains 0. Check with `cat /root/r/18.txt`."
     checks:
       - {"type": "output_file", "path": "/root/r/18.txt", "reference": "rsync -ani /srv/r/s18/ /srv/r/d18/ | wc -l", "sort": false}
       - {"type": "file_contains", "path": "/root/r/18.txt", "pattern": "^0$"}
@@ -213,6 +303,11 @@ tasks:
     title: "Copy a list of files"
     description: "`/srv/r/list19.txt` names two files relative to `/srv/r/src19`. Copy exactly those files into the new directory `/srv/r/dst19`."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "rsync can read the names of the files to copy from a list."
+        - "The option is `--files-from=FILE`; names are relative to the source directory."
+      explanation: "`rsync -a --files-from=/srv/r/list19.txt /srv/r/src19/ /srv/r/dst19/`. Only the listed files are copied, with their relative paths. Verify with `find /srv/r/dst19 -type f`."
     checks:
       - {"type": "path_exists", "path": "/srv/r/dst19/one.txt", "kind": "file"}
       - {"type": "path_exists", "path": "/srv/r/dst19/three.txt", "kind": "file"}
@@ -222,6 +317,11 @@ tasks:
     title: "Transfer statistics"
     description: "With a dry run of `rsync` from `/srv/r/src20/` to the non-existent directory `/srv/r/none20/`, write the line starting `Number of files:` from its statistics output into **`/root/r/20.txt`**. Nothing may be created."
     skills: ["remote-access"]
+    help:
+      hints:
+        - "rsync prints summary statistics on request, also in a dry run."
+        - "Combine `-n` with `--stats`, then pick the line with `grep`."
+      explanation: "`rsync -an --stats /srv/r/src20/ /srv/r/none20/ | grep '^Number of files' > /root/r/20.txt`. A dry run does not create `none20`. Verify with `cat /root/r/20.txt` and `ls /srv/r/none20` (should fail)."
     checks:
       - {"type": "output_file", "path": "/root/r/20.txt", "reference": "rsync -an --stats /srv/r/src20/ /srv/r/none20/ | grep '^Number of files'", "sort": false}
       - {"type": "path_absent", "path": "/srv/r/none20"}

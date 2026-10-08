@@ -30,6 +30,11 @@ tasks:
     title: "A journal that survives reboots"
     description: "The system journal must be kept on disk across reboots."
     skills: ["logs"]
+    help:
+      hints:
+        - "The journal stays on disk when journald has a place to put it. See `man journald.conf` for `Storage=`."
+        - "The simplest ways are to create the directory it looks for, or to set the option in a drop-in."
+      explanation: "`mkdir -p /var/log/journal` and `systemctl restart systemd-journald` (or `Storage=persistent` in a drop-in). With `Storage=auto`, the directory's existence decides. Verify with `ls /var/log/journal` and `journalctl --disk-usage`."
     checks:
       - {"type": "journal_persistent"}
 
@@ -37,6 +42,11 @@ tasks:
     title: "Cap the journal size"
     description: "The journal may use at most **200M** of disk space (`SystemMaxUse`). Use a drop-in file under `/etc/systemd/journald.conf.d`."
     skills: ["logs"]
+    help:
+      hints:
+        - "Do not edit `/etc/systemd/journald.conf` directly; the ticket asks for a drop-in."
+        - "The drop-in directory is `/etc/systemd/journald.conf.d` and the section is `[Journal]`."
+      explanation: "Create a `.conf` file such as `/etc/systemd/journald.conf.d/90-lab.conf` with `[Journal]` and `SystemMaxUse=200M`, then `systemctl restart systemd-journald`. Verify with `systemd-analyze cat-config systemd/journald.conf`."
     checks:
       - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^SystemMaxUse=200M\\s*$'", "label": "SystemMaxUse=200M is configured"}
       - {"type": "command", "run": "ls /etc/systemd/journald.conf.d/*.conf >/dev/null", "label": "A drop-in file exists"}
@@ -45,6 +55,10 @@ tasks:
     title: "Cap one journal file"
     description: "Each individual journal file may be at most **20M** (`SystemMaxFileSize`)."
     skills: ["logs"]
+    help:
+      hints:
+        - "Same drop-in as before; this is another `[Journal]` option about the size of one file, see `man journald.conf`."
+      explanation: "Add `SystemMaxFileSize=20M` in the `[Journal]` section of a drop-in, and restart `systemd-journald`. It may share the file with the other options. Verify with `systemd-analyze cat-config systemd/journald.conf`."
     checks:
       - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^SystemMaxFileSize=20M\\s*$'", "label": "SystemMaxFileSize=20M is configured"}
 
@@ -52,6 +66,10 @@ tasks:
     title: "Do not compress"
     description: "Turn compression of journal entries off (`Compress=no`)."
     skills: ["logs"]
+    help:
+      hints:
+        - "There is a `Compress=` option in `man journald.conf`."
+      explanation: "Add `Compress=no` in the `[Journal]` section of the drop-in and restart `systemd-journald`. Verify with `systemd-analyze cat-config systemd/journald.conf`."
     checks:
       - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^Compress=no\\s*$'", "label": "Compress=no is configured"}
 
@@ -59,6 +77,10 @@ tasks:
     title: "No forwarding to syslog"
     description: "Journal messages must not be forwarded to a syslog daemon (`ForwardToSyslog=no`)."
     skills: ["logs"]
+    help:
+      hints:
+        - "Look for the option that begins with `ForwardTo` in `man journald.conf`."
+      explanation: "Add `ForwardToSyslog=no` in the `[Journal]` section and restart `systemd-journald`. Verify with `systemd-analyze cat-config systemd/journald.conf`."
     checks:
       - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^ForwardToSyslog=no\\s*$'", "label": "ForwardToSyslog=no is configured"}
 
@@ -66,6 +88,10 @@ tasks:
     title: "Rate limit"
     description: "Allow up to **2000** messages per service in each rate-limit interval (`RateLimitBurst=2000`)."
     skills: ["logs"]
+    help:
+      hints:
+        - "The rate limit has an interval option and a burst option; this ticket needs the burst one."
+      explanation: "Add `RateLimitBurst=2000` in the `[Journal]` section and restart `systemd-journald`. Verify with `systemd-analyze cat-config systemd/journald.conf`."
     checks:
       - {"type": "command", "run": "systemd-analyze cat-config systemd/journald.conf | grep -Eq '^RateLimitBurst=2000\\s*$'", "label": "RateLimitBurst=2000 is configured"}
 
@@ -73,6 +99,11 @@ tasks:
     title: "Write a warning"
     description: "Write the message `disk quota nearly used` to the journal with the tag `labtag` and the priority `warning`."
     skills: ["logs"]
+    help:
+      hints:
+        - "`logger` writes a message to the journal. Check its options for a tag and a priority."
+        - "The priority takes a facility.level form, such as `user.warning`."
+      explanation: "`logger -t labtag -p user.warning 'disk quota nearly used'`. Verify with `journalctl -t labtag -p warning --no-pager`."
     checks:
       - {"type": "command", "run": "journalctl -t labtag -p warning -o cat --no-pager | grep -qx 'disk quota nearly used'", "label": "The warning is in the journal", "persistent": false}
 
@@ -80,6 +111,10 @@ tasks:
     title: "Write an error"
     description: "Write the message `backup job failed` to the journal with the tag `labtag2` and the priority `err`."
     skills: ["logs"]
+    help:
+      hints:
+        - "Same tool as the previous ticket, with another tag and priority."
+      explanation: "`logger -t labtag2 -p user.err 'backup job failed'`. Verify with `journalctl -t labtag2 --no-pager`."
     checks:
       - {"type": "command", "run": "journalctl -t labtag2 -p err -o cat --no-pager | grep -qx 'backup job failed'", "label": "The error is in the journal", "persistent": false}
 
@@ -87,6 +122,10 @@ tasks:
     title: "Pipe output into the journal"
     description: "Run `echo hello from the pipe` through `systemd-cat` with the identifier `labcat`, so that the journal holds it."
     skills: ["logs"]
+    help:
+      hints:
+        - "`systemd-cat` connects the output of a command to the journal. See its identifier option."
+      explanation: "`echo 'hello from the pipe' | systemd-cat -t labcat`. `-t` sets the identifier. Verify with `journalctl -t labcat --no-pager`."
     checks:
       - {"type": "command", "run": "journalctl -t labcat -o cat --no-pager | grep -qx 'hello from the pipe'", "label": "The message is in the journal", "persistent": false}
 
@@ -94,6 +133,11 @@ tasks:
     title: "Messages of one tag"
     description: "Write the messages (message text only, `-o cat`) of the tag `lab-app` into **`/root/l/09.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "`journalctl` filters by syslog identifier with `-t`. There is an output mode that prints only the message text."
+        - "Remember `--no-pager` when redirecting; redirection already disables it, but it does no harm."
+      explanation: "`mkdir -p /root/l` and `journalctl -t lab-app -o cat --no-pager > /root/l/09.txt`. `-o cat` prints message text only. Check with `cat /root/l/09.txt`."
     checks:
       - {"type": "output_file", "path": "/root/l/09.txt", "reference": "journalctl -t lab-app -o cat --no-pager", "sort": false, "persistent": false}
 
@@ -101,6 +145,10 @@ tasks:
     title: "Only errors"
     description: "Write the messages (text only) of the tag `lab-app` that have the priority `err` or worse into **`/root/l/10.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "`journalctl -p` selects by priority and includes the more severe levels as well."
+      explanation: "`journalctl -t lab-app -p err -o cat --no-pager > /root/l/10.txt`. `-p err` includes err, crit, alert and emerg. Check with `cat /root/l/10.txt`."
     checks:
       - {"type": "output_file", "path": "/root/l/10.txt", "reference": "journalctl -t lab-app -p err -o cat --no-pager", "sort": false, "persistent": false}
 
@@ -108,6 +156,10 @@ tasks:
     title: "How many messages?"
     description: "Write the number of journal entries with the tag `lab-app` (only the number) into **`/root/l/11.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "Count the entries by counting the lines of a text-only output."
+      explanation: "`journalctl -t lab-app -o cat --no-pager | wc -l > /root/l/11.txt`. With `-o cat` each entry is one line unless the message contains a newline. Check with `cat /root/l/11.txt`."
     checks:
       - {"type": "output_file", "path": "/root/l/11.txt", "reference": "journalctl -t lab-app -o cat --no-pager | wc -l", "sort": false, "persistent": false}
 
@@ -115,6 +167,10 @@ tasks:
     title: "Newest first"
     description: "Write the messages (text only) of the tag `lab-app` with the newest first into **`/root/l/12.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "`journalctl` can reverse the order; look for a short option in `man journalctl`."
+      explanation: "`journalctl -t lab-app -r -o cat --no-pager > /root/l/12.txt`. `-r` shows the newest entries first. Check with `head -n 2 /root/l/12.txt`."
     checks:
       - {"type": "output_file", "path": "/root/l/12.txt", "reference": "journalctl -t lab-app -r -o cat --no-pager", "sort": false, "persistent": false}
 
@@ -122,6 +178,11 @@ tasks:
     title: "Journal integrity"
     description: "Run the journal verification and write its exit status (only the number) into **`/root/l/13.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "`journalctl` has a verification option. The exit status of the last command is in `$?`."
+        - "Do not let the verification output into the file; you want only the number."
+      explanation: "`journalctl --verify >/dev/null 2>&1; echo $? > /root/l/13.txt`. The exit status is 0 when everything is consistent. Check with `cat /root/l/13.txt`."
     checks:
       - {"type": "output_file", "path": "/root/l/13.txt", "reference": "journalctl --verify >/dev/null 2>&1; echo $?", "sort": false, "persistent": false}
 
@@ -129,6 +190,11 @@ tasks:
     title: "A rotation rule"
     description: "Create `/etc/logrotate.d/lab` for `/var/log/lab/app.log`: rotate **weekly**, keep **4** old logs, compress them, do not fail if the log is missing, and skip it when it is empty."
     skills: ["logs"]
+    help:
+      hints:
+        - "Rules live in `/etc/logrotate.d`. A rule starts with the log path and a block in braces; see `man logrotate` for the directives."
+        - "You need: weekly, rotate, compress, missingok and notifempty."
+      explanation: "Create `/etc/logrotate.d/lab` with a block for `/var/log/lab/app.log` containing `weekly`, `rotate 4`, `compress`, `missingok` and `notifempty`. Verify the syntax with `logrotate -d /etc/logrotate.d/lab`, which is a dry run."
     checks:
       - {"type": "file_contains", "path": "/etc/logrotate.d/lab", "pattern": "/var/log/lab/app\\.log"}
       - {"type": "file_contains", "path": "/etc/logrotate.d/lab", "pattern": "^\\s*weekly\\s*$"}
@@ -142,6 +208,10 @@ tasks:
     title: "Rotate right now"
     description: "The rule `/etc/logrotate.d/lab2` exists. Force a rotation of `/var/log/lab2/app.log` now, so that an old copy exists next to a fresh log file."
     skills: ["logs"]
+    help:
+      hints:
+        - "`logrotate` normally acts only when a rule is due. Look for the option that overrides that."
+      explanation: "`logrotate -f /etc/logrotate.d/lab2`. `-f` forces rotation, creating an old copy and a new log. Verify with `ls -l /var/log/lab2`. The rotated file name depends on the rule (`dateext`), so verify it on your VM."
     checks:
       - {"type": "command", "run": "ls /var/log/lab2/app.log-* /var/log/lab2/app.log.1 2>/dev/null | grep -q .", "label": "A rotated copy exists"}
       - {"type": "path_exists", "path": "/var/log/lab2/app.log", "kind": "file"}
@@ -150,6 +220,10 @@ tasks:
     title: "Count errors in a log file"
     description: "Write the number of lines containing `ERROR` in `/var/log/lab/app.log` into **`/root/l/17.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "`grep` can count matching lines with an option."
+      explanation: "`grep -c ERROR /var/log/lab/app.log > /root/l/17.txt`. `-c` counts lines, not occurrences. Check with `cat /root/l/17.txt`."
     checks:
       - {"type": "output_file", "path": "/root/l/17.txt", "reference": "grep -c ERROR /var/log/lab/app.log", "sort": false}
 
@@ -157,6 +231,10 @@ tasks:
     title: "Distinct days in a log"
     description: "Write the distinct dates (first column) of `/var/log/lab/app.log`, sorted, into **`/root/l/18.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "Take the first column with `awk`, then remove duplicates after sorting."
+      explanation: "`awk '{print $1}' /var/log/lab/app.log | sort -u > /root/l/18.txt`. `sort -u` sorts and removes duplicate lines. Check with `cat /root/l/18.txt`."
     checks:
       - {"type": "output_file", "path": "/root/l/18.txt", "reference": "awk '{print $1}' /var/log/lab/app.log | sort -u", "sort": false}
 
@@ -164,6 +242,10 @@ tasks:
     title: "Journal location"
     description: "Write the name of the directory that holds the persistent journal (`/var/log/journal`) and then the name of the volatile one (`/run/log/journal`), in that order, one per line, into **`/root/l/19.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "The two directories are named in the ticket. Write them as lines in the stated order."
+      explanation: "`printf '/var/log/journal\\n/run/log/journal\\n' > /root/l/19.txt`. The first holds the persistent journal and the second the volatile one. Check with `cat /root/l/19.txt`."
     checks:
       - {"type": "file_contains", "path": "/root/l/19.txt", "pattern": "^/var/log/journal$"}
       - {"type": "file_contains", "path": "/root/l/19.txt", "pattern": "^/run/log/journal$"}
@@ -172,6 +254,10 @@ tasks:
     title: "Boot records"
     description: "Write the number of boots the journal knows about (`journalctl --list-boots` line count, only the number) into **`/root/l/20.txt`**."
     skills: ["logs"]
+    help:
+      hints:
+        - "`journalctl` has an option that lists the boots. Count its lines."
+      explanation: "`journalctl --list-boots --no-pager | wc -l > /root/l/20.txt`. Each boot is one line. Check with `cat /root/l/20.txt`."
     checks:
       - {"type": "output_file", "path": "/root/l/20.txt", "reference": "journalctl --list-boots --no-pager | wc -l", "sort": false, "persistent": false}
 

@@ -71,6 +71,7 @@ function TaskCard({ t, n, isExam, isGuided, hints, onHint, mark, onMark, result,
   result?: number; open: boolean; toggle: () => void; busy: boolean;
 }) {
   const remaining = t.hintCount - hints.length;
+  const [showHelp, setShowHelp] = useState(false);
   const status = result === undefined ? '' : result >= 1 ? ' done' : ' fail';
   return (
     <div className={`task${status}`}>
@@ -104,6 +105,25 @@ function TaskCard({ t, n, isExam, isGuided, hints, onHint, mark, onMark, result,
             <button className="btn sm" style={{ marginTop: 8 }} disabled={remaining <= 0 || busy} onClick={onHint}>
               <Icon name="bulb" /> {remaining > 0 ? `Arată un indiciu (mai sunt ${remaining})` : 'Toate indiciile sunt afișate'}
             </button>
+          )}
+          {!isExam && t.help && (
+            <div className="help-box">
+              <button className="btn sm" aria-expanded={showHelp} onClick={() => setShowHelp((v) => !v)}>
+                <Icon name="bulb" /> {showHelp ? 'Ascunde ajutorul' : 'Arată ajutorul'}
+              </button>
+              {showHelp && (
+                <div className="help-panel">
+                  {t.help.hints.length > 0 && (
+                    <>
+                      <div className="help-title">Indicii</div>
+                      <ol className="help-hints">{t.help.hints.map((h, i) => <li key={i}><Markdown source={h} /></li>)}</ol>
+                    </>
+                  )}
+                  <div className="help-title">Explicație</div>
+                  <Markdown source={t.help.explanation} />
+                </div>
+              )}
+            </div>
           )}
           {isExam && (
             <div className="marks" style={{ marginTop: 10 }}>

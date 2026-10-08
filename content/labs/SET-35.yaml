@@ -33,6 +33,11 @@ tasks:
     title: "The static host name"
     description: "Set the static host name to **`app01.lab.example`**, permanently."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`hostnamectl` is the tool for host names."
+        - "The plain `set-hostname` form changes the static name; permanent means it is written to `/etc/hostname`."
+      explanation: "`hostnamectl set-hostname app01.lab.example`. This writes `/etc/hostname`, so the name survives a reboot. Verify with `hostnamectl --static` or `cat /etc/hostname`."
     checks:
       - {"type": "command", "run": "hostnamectl --static | grep -qx app01.lab.example", "label": "The static host name is app01.lab.example"}
       - {"type": "file_contains", "path": "/etc/hostname", "pattern": "^app01.lab.example$"}
@@ -41,6 +46,11 @@ tasks:
     title: "The pretty host name"
     description: "Set the pretty host name to **`Contoso App Server 01`**. The static host name stays as it is."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "The pretty name is free text and has its own option of `set-hostname`."
+        - "It contains spaces, so quote it."
+      explanation: "`hostnamectl set-hostname --pretty \"Contoso App Server 01\"`. The static name is not changed by the `--pretty` form. Verify with `hostnamectl --pretty` and `hostnamectl --static`."
     checks:
       - {"type": "command", "run": "hostnamectl --pretty | grep -qx 'Contoso App Server 01'", "label": "The pretty host name is set"}
 
@@ -48,6 +58,11 @@ tasks:
     title: "The machine chassis"
     description: "Set the chassis type of the machine to **`server`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`hostnamectl` has a subcommand named after this property."
+        - "The value is a word."
+      explanation: "`hostnamectl chassis server`. Verify in `hostnamectl status` (the `Chassis:` line); check on the VM how the line is worded."
     checks:
       - {"type": "command", "run": "hostnamectl status | grep -E '^ *Chassis:' | grep -qw server", "label": "The chassis is server"}
 
@@ -55,6 +70,11 @@ tasks:
     title: "The machine location"
     description: "Set the location of the machine to **`Rack 7`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`hostnamectl` has a subcommand for this as well."
+        - "Quote values with a space."
+      explanation: "`hostnamectl location \"Rack 7\"`. Verify with `hostnamectl status` (the `Location:` line)."
     checks:
       - {"type": "command", "run": "hostnamectl status | grep -E '^ *Location:' | grep -q 'Rack 7'", "label": "The location is Rack 7"}
 
@@ -62,6 +82,11 @@ tasks:
     title: "A local name"
     description: "The name **`db1.lab.example`** (short name `db1`) must resolve to **10.50.0.11** through `/etc/hosts`."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "Edit `/etc/hosts`; a line is address, canonical name, then aliases."
+        - "The short name is simply an alias on the same line."
+      explanation: "Append `10.50.0.11 db1.lab.example db1` to `/etc/hosts`. The first name is the canonical one, the rest are aliases. Verify with `getent hosts db1` and `getent hosts db1.lab.example`."
     checks:
       - {"type": "resolves", "name": "db1", "address": "10.50.0.11"}
       - {"type": "resolves", "name": "db1.lab.example", "address": "10.50.0.11"}
@@ -70,6 +95,11 @@ tasks:
     title: "Several names for one address"
     description: "The names `cache1`, `cache` and `cache1.lab.example` must all resolve to **10.50.0.12**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "One line can hold any number of names."
+        - "Keep the three names on a single line with the address."
+      explanation: "Append `10.50.0.12 cache1.lab.example cache1 cache` to `/etc/hosts`. Any name on the line resolves to the address. Verify with `getent hosts cache` and `getent hosts cache1`."
     checks:
       - {"type": "resolves", "name": "cache1", "address": "10.50.0.12"}
       - {"type": "resolves", "name": "cache", "address": "10.50.0.12"}
@@ -79,6 +109,11 @@ tasks:
     title: "Correct an entry"
     description: "The name `old` resolves to the wrong address. It must resolve to **10.50.0.21**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "Find the existing line first with `grep`."
+        - "Change only the address, not the name."
+      explanation: "Edit the line of `old` so that it starts with `10.50.0.21`, e.g. `sed -i 's/^10.50.0.20 /10.50.0.21 /' /etc/hosts`, after checking the real line with `grep old /etc/hosts`. Verify with `getent hosts old`."
     checks:
       - {"type": "resolves", "name": "old", "address": "10.50.0.21"}
 
@@ -86,6 +121,11 @@ tasks:
     title: "Remove an entry"
     description: "The name `gone` still resolves although the machine was decommissioned. Remove the entry so that `getent hosts gone` finds nothing."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "The entry is a whole line in `/etc/hosts`."
+        - "Delete that line and nothing else; leave the block of platform names alone."
+      explanation: "Delete the line of `gone` (find it with `grep gone /etc/hosts`; `sed -i '/^10.50.0.30 /d' /etc/hosts` if that is its address). Verify that `getent hosts gone` prints nothing."
     checks:
       - {"type": "command", "run": "! getent hosts gone >/dev/null", "label": "gone no longer resolves"}
 
@@ -93,6 +133,11 @@ tasks:
     title: "An IPv6 entry"
     description: "The name **`v6host`** must resolve to the IPv6 address **fd00:50::13**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "An IPv6 address goes into `/etc/hosts` exactly like an IPv4 address."
+        - "Same format: address, then name."
+      explanation: "Append `fd00:50::13 v6host` to `/etc/hosts`. Verify with `getent hosts v6host` (or `getent ahostsv6 v6host`)."
     checks:
       - {"type": "command", "run": "getent ahostsv6 v6host | awk '{print $1}' | grep -qx fd00:50::13", "label": "v6host resolves to fd00:50::13"}
 
@@ -100,6 +145,11 @@ tasks:
     title: "A canonical name first"
     description: "The address **10.50.0.14** must be reported by `getent hosts` with the canonical name **`mail.lab.example`**, and the short name `mail` must also resolve to it."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`getent hosts` reports the first name on the line as canonical."
+        - "The short name goes after the full name, as an alias."
+      explanation: "Append `10.50.0.14 mail.lab.example mail` to `/etc/hosts`, with the fully qualified name first. Verify with `getent hosts 10.50.0.14` (shows `mail.lab.example`) and `getent hosts mail`."
     checks:
       - {"type": "command", "run": "getent hosts 10.50.0.14 | awk '{print $2}' | grep -qx mail.lab.example", "label": "The canonical name of 10.50.0.14 is mail.lab.example"}
       - {"type": "resolves", "name": "mail", "address": "10.50.0.14"}
@@ -108,6 +158,11 @@ tasks:
     title: "Where are names looked up?"
     description: "Write the `hosts:` line of `/etc/nsswitch.conf` (the whole line) into **`/root/h/11.txt`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "The lookup order for host names is configured in `/etc/nsswitch.conf`."
+        - "Select the line that starts with `hosts:`."
+      explanation: "`grep '^hosts:' /etc/nsswitch.conf > /root/h/11.txt`. The whole line is written, including the order of sources. Verify with `cat /root/h/11.txt`."
     checks:
       - {"type": "output_file", "path": "/root/h/11.txt", "reference": "grep '^hosts:' /etc/nsswitch.conf", "sort": false}
 
@@ -115,6 +170,11 @@ tasks:
     title: "What is localhost?"
     description: "Write the first field of the answer to `getent hosts localhost` (only the address) into **`/root/h/12.txt`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`getent hosts` prints address first, then names."
+        - "Keep only the first field."
+      explanation: "`getent hosts localhost | awk '{print $1}' > /root/h/12.txt`. Verify with `cat /root/h/12.txt` (one address, whatever your system returns)."
     checks:
       - {"type": "output_file", "path": "/root/h/12.txt", "reference": "getent hosts localhost | awk '{print $1}'", "sort": false}
 
@@ -122,6 +182,11 @@ tasks:
     title: "The canonical name"
     description: "Write the canonical (first) name that `getent hosts ref1` reports into **`/root/h/13.txt`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "Look at the answer of `getent hosts ref1`."
+        - "The canonical name is the first name after the address."
+      explanation: "`getent hosts ref1 | awk '{print $2}' > /root/h/13.txt`. The second column is the first name, which is the canonical one. Verify with `cat /root/h/13.txt`."
     checks:
       - {"type": "output_file", "path": "/root/h/13.txt", "reference": "getent hosts ref1 | awk '{print $2}'", "sort": false}
 
@@ -129,6 +194,11 @@ tasks:
     title: "A reverse lookup"
     description: "Write the name that `getent hosts 10.50.0.50` returns (only the first name) into **`/root/h/14.txt`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`getent hosts` also accepts an address."
+        - "Take the first name after the address."
+      explanation: "`getent hosts 10.50.0.50 | awk '{print $2}' > /root/h/14.txt`. This is a reverse lookup through `/etc/hosts`. Verify with `cat /root/h/14.txt`."
     checks:
       - {"type": "output_file", "path": "/root/h/14.txt", "reference": "getent hosts 10.50.0.50 | awk '{print $2}'", "sort": false}
 
@@ -136,6 +206,11 @@ tasks:
     title: "How many DNS servers?"
     description: "Write the number of `nameserver` lines in `/etc/resolv.conf` (only the number) into **`/root/h/15.txt`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`grep` can count matching lines."
+        - "Count lines that start with `nameserver`."
+      explanation: "`grep -c '^nameserver' /etc/resolv.conf > /root/h/15.txt`. Verify with `cat /root/h/15.txt`; a count of 0 is a valid answer if there are none."
     checks:
       - {"type": "output_file", "path": "/root/h/15.txt", "reference": "grep -c '^nameserver' /etc/resolv.conf", "sort": false}
 
@@ -143,6 +218,11 @@ tasks:
     title: "A search domain"
     description: "Add the search domain **`corp.example`** to the profile `dns-p` (`ipv4.dns-search`) and activate it again."
     skills: ["networkmanager", "name-resolution"]
+    help:
+      hints:
+        - "The search domain is a property of the IPv4 group of the profile."
+        - "Look for `dns-search` in `nmcli` property names."
+      explanation: "`nmcli connection modify dns-p ipv4.dns-search corp.example` followed by `nmcli connection up dns-p`. Re-activation applies it to the running system. Verify with `nmcli -g ipv4.dns-search connection show dns-p`."
     checks:
       - {"type": "command", "run": "nmcli -g ipv4.dns-search connection show dns-p | grep -qw corp.example", "label": "dns-p has the search domain corp.example"}
 
@@ -150,6 +230,11 @@ tasks:
     title: "Two DNS servers"
     description: "Give the profile `dns-q` the DNS servers **10.77.21.53** and **10.77.21.54** (in this order) and activate it again."
     skills: ["networkmanager", "name-resolution"]
+    help:
+      hints:
+        - "The DNS property takes a list; the order matters."
+        - "Give both addresses in one value, separated by a comma."
+      explanation: "`nmcli connection modify dns-q ipv4.dns 10.77.21.53,10.77.21.54` then `nmcli connection up dns-q`. Setting the property replaces older servers and keeps the given order. Verify with `nmcli -g ipv4.dns connection show dns-q`."
     checks:
       - {"type": "nm_connection", "name": "dns-q", "device": "dummy21", "dns4": ["10.77.21.53", "10.77.21.54"]}
 
@@ -157,6 +242,11 @@ tasks:
     title: "Ignore automatic DNS"
     description: "Make the profile `dns-r` ignore DNS servers that come from DHCP (`ipv4.ignore-auto-dns`) and activate it again."
     skills: ["networkmanager", "name-resolution"]
+    help:
+      hints:
+        - "The property name contains `ignore-auto-dns`."
+        - "It is a yes/no switch in the IPv4 group."
+      explanation: "`nmcli connection modify dns-r ipv4.ignore-auto-dns yes` then `nmcli connection up dns-r`. NetworkManager then ignores DNS servers offered by DHCP. Verify with `nmcli -g ipv4.ignore-auto-dns connection show dns-r`."
     checks:
       - {"type": "command", "run": "nmcli -g ipv4.ignore-auto-dns connection show dns-r | grep -qx yes", "label": "dns-r ignores automatic DNS"}
 
@@ -164,6 +254,11 @@ tasks:
     title: "The first IPv4 address"
     description: "Write the first IPv4 address of `getent ahostsv4 ref1` (only the address) into **`/root/h/19.txt`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`getent ahostsv4` prints one line per address and socket type."
+        - "Take the first field of the first line."
+      explanation: "`getent ahostsv4 ref1 | awk 'NR==1 {print $1}' > /root/h/19.txt`. Verify with `cat /root/h/19.txt`."
     checks:
       - {"type": "output_file", "path": "/root/h/19.txt", "reference": "getent ahostsv4 ref1 | awk 'NR==1 {print $1}'", "sort": false}
 
@@ -171,6 +266,11 @@ tasks:
     title: "The short host name"
     description: "Write the short host name of the machine (`hostname -s`) into **`/root/h/20.txt`**."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "`hostname` has an option for the short form."
+        - "The output is just the first label of the name."
+      explanation: "`hostname -s > /root/h/20.txt`. After ticket `static` is done this is `app01`. Verify with `cat /root/h/20.txt`."
     checks:
       - {"type": "output_file", "path": "/root/h/20.txt", "reference": "hostname -s", "sort": false}
 

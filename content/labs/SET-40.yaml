@@ -38,6 +38,11 @@ tasks:
     title: "A service account"
     description: "Create the user **`marco`** with UID **2501**, the login shell `/sbin/nologin` and the comment `Marco Report`."
     skills: ["users"]
+    help:
+      hints:
+        - "Creating an account is `useradd`; each property has its own option."
+        - "Look in `man useradd` for the options for UID, shell and comment."
+      explanation: "`useradd -u 2501 -s /sbin/nologin -c \"Marco Report\" marco`. Quote the comment since it has a space. Verify with `getent passwd marco`."
     checks:
       - {"type": "user_exists", "user": "marco", "uid": 2501, "shell": "/sbin/nologin", "comment": "Marco Report"}
 
@@ -45,6 +50,11 @@ tasks:
     title: "A group with a member"
     description: "Create the group **`ops26`** with GID **3100** and make `sara` a member (keep her other groups)."
     skills: ["groups"]
+    help:
+      hints:
+        - "Create the group with an explicit GID, then add `sara` without dropping her other groups."
+        - "`usermod` needs the append flag together with `-G`."
+      explanation: "`groupadd -g 3100 ops26; usermod -aG ops26 sara`. `-a` appends, so her other groups stay. Check with `id sara`."
     checks:
       - {"type": "group_exists", "group": "ops26", "gid": 3100}
       - {"type": "group_member", "user": "sara", "group": "ops26"}
@@ -54,6 +64,11 @@ tasks:
     title: "Password aging"
     description: "For the user `tom` set the maximum password age to **60** days and the warning period to **7** days."
     skills: ["passwords"]
+    help:
+      hints:
+        - "Password age settings belong to `chage`."
+        - "Maximum age is `-M`; the warning period is `-W`."
+      explanation: "`chage -M 60 -W 7 tom`. Verify with `chage -l tom`."
     checks:
       - {"type": "password_aging", "user": "tom", "max_days": 60, "warn_days": 7}
 
@@ -61,6 +76,11 @@ tasks:
     title: "A restricted sudo rule"
     description: "Let `sara` run **only** `/usr/bin/systemctl restart sshd` as root without a password (a file under `/etc/sudoers.d`, valid syntax)."
     skills: ["sudo"]
+    help:
+      hints:
+        - "Put the rule in its own file in `/etc/sudoers.d` and check it with `visudo`."
+        - "The rule must name the exact command with its argument, and use the `NOPASSWD:` tag."
+      explanation: "`echo 'sara ALL=(root) NOPASSWD: /usr/bin/systemctl restart sshd' > /etc/sudoers.d/sara; chmod 440 /etc/sudoers.d/sara; visudo -c`. Because the rule lists only that one command line, nothing else is allowed. Verify with `sudo -l -U sara`."
     checks:
       - {"type": "sudo_privilege", "user": "sara", "command": "/usr/bin/systemctl restart sshd", "nopasswd": true}
       - {"type": "sudo_privilege", "user": "sara", "all": false}
@@ -70,6 +90,11 @@ tasks:
     title: "A shared directory"
     description: "Make `/srv/team` belong to the group `team26` with the mode **2770** (group members work together; others have no access)."
     skills: ["permissions"]
+    help:
+      hints:
+        - "Two changes: the group owner and the mode."
+        - "The leading `2` in a four-digit mode is the setgid bit."
+      explanation: "`chgrp team26 /srv/team; chmod 2770 /srv/team`. The setgid bit makes new files inherit the group; `770` denies others. Verify with `ls -ld /srv/team`: `drwxrws---` and group `team26`."
     checks:
       - {"type": "owner", "path": "/srv/team", "group": "team26"}
       - {"type": "mode", "path": "/srv/team", "mode": "2770"}
@@ -78,6 +103,11 @@ tasks:
     title: "A read-only ACL"
     description: "Give the user `tom` **read-only** access to `/srv/report.txt` with an ACL, without changing the owner, group or mode bits for others."
     skills: ["permissions"]
+    help:
+      hints:
+        - "POSIX ACLs are set with `setfacl`."
+        - "Use the modify option with a `u:USER:PERMS` entry."
+      explanation: "`setfacl -m u:tom:r /srv/report.txt`. The owner, group and other bits stay as they are. Verify with `getfacl /srv/report.txt`."
     checks:
       - {"type": "command", "run": "getfacl -p /srv/report.txt 2>/dev/null | grep -qx 'user:tom:r--'", "label": "tom has an ACL entry with r--"}
       - {"type": "command", "run": "[ \"$(stat -c %U /srv/report.txt)\" = root ]", "label": "The owner is still root"}
@@ -86,6 +116,11 @@ tasks:
     title: "A symbolic link to a tool"
     description: "Create the executable script `/opt/tool40/run.sh` (any content, mode 0755) and a symbolic link **`/usr/local/bin/tool40`** that points to it."
     skills: ["files"]
+    help:
+      hints:
+        - "First the script with the right mode, then the link."
+        - "`ln -s` takes the target first and the link name second."
+      explanation: "`mkdir -p /opt/tool40`, write the script (for example with a `#!/bin/bash` first line), `chmod 755 /opt/tool40/run.sh`, then `ln -s /opt/tool40/run.sh /usr/local/bin/tool40`. Verify with `ls -l /usr/local/bin/tool40`."
     checks:
       - {"type": "path_exists", "path": "/opt/tool40/run.sh", "kind": "file"}
       - {"type": "mode", "path": "/opt/tool40/run.sh", "mode": "0755"}
@@ -95,6 +130,11 @@ tasks:
     title: "An xz archive"
     description: "Create the archive **`/root/backup40.tar.xz`** (compressed with xz) that contains `/etc/hosts` and `/etc/hostname`."
     skills: ["archives"]
+    help:
+      hints:
+        - "`tar` has one option letter for xz compression."
+        - "Create (`c`), xz (`J`), file (`f`), then the archive name and the two files."
+      explanation: "`tar -cJf /root/backup40.tar.xz /etc/hosts /etc/hostname`. Verify with `tar -tf /root/backup40.tar.xz`; tar strips the leading slash from member names."
     checks:
       - {"type": "archive", "path": "/root/backup40.tar.xz", "compression": "xz", "contains": ["etc/hosts", "etc/hostname"]}
 
@@ -102,6 +142,11 @@ tasks:
     title: "Find a user's files"
     description: "Write the paths of all regular files below `/srv/findme` that are owned by `tom` (one per line) into **`/root/m/09.txt`**."
     skills: ["files"]
+    help:
+      hints:
+        - "`find` can filter by file type and owner."
+        - "Look at `-type` and `-user` in `man find`."
+      explanation: "`find /srv/findme -type f -user tom > /root/m/09.txt`. `-type f` limits it to regular files. Check with `cat /root/m/09.txt`."
     checks:
       - {"type": "output_file", "path": "/root/m/09.txt", "reference": "find /srv/findme -type f -user tom"}
 
@@ -109,6 +154,11 @@ tasks:
     title: "A tuned profile"
     description: "Make **`throughput-performance`** the active tuned profile."
     skills: ["tuning"]
+    help:
+      hints:
+        - "Tuned profiles are managed with `tuned-adm`."
+        - "List the available profiles first; then select one."
+      explanation: "`tuned-adm profile throughput-performance`. Verify with `tuned-adm active`. If the profile is missing, `tuned-adm list` shows what exists."
     checks:
       - {"type": "tuned_profile", "profile": "throughput-performance"}
 
@@ -116,6 +166,11 @@ tasks:
     title: "A weekly job"
     description: "Create the script `/usr/local/bin/cleanup40.sh` (executable, any harmless content) and a crontab entry for **root** that runs it every **Monday at 03:30**."
     skills: ["scheduling"]
+    help:
+      hints:
+        - "Write the script first and make it executable; then edit root's crontab."
+        - "A crontab line has five time fields: minute, hour, day of month, month, day of week."
+      explanation: "Create `/usr/local/bin/cleanup40.sh` with some harmless content and `chmod 755` it, then run `crontab -e` as root and add `30 3 * * 1 /usr/local/bin/cleanup40.sh`. Monday is `1` in the last field. Verify with `crontab -l`."
     checks:
       - {"type": "cron", "user": "root", "pattern": "^30 3 \\* \\* (1|mon|Mon) /usr/local/bin/cleanup40.sh"}
       - {"type": "mode", "path": "/usr/local/bin/cleanup40.sh", "mode": "0755"}
@@ -124,6 +179,11 @@ tasks:
     title: "The default target"
     description: "Make **`multi-user.target`** the default boot target."
     skills: ["boot"]
+    help:
+      hints:
+        - "`systemctl` can set the default boot target."
+        - "The subcommand is `set-default`."
+      explanation: "`systemctl set-default multi-user.target`. Verify with `systemctl get-default`."
     checks:
       - {"type": "default_target", "target": "multi-user.target"}
 
@@ -131,6 +191,11 @@ tasks:
     title: "A service that is down"
     description: "The `atd` service is stopped and disabled. Start it and make it start at boot."
     skills: ["systemd"]
+    help:
+      hints:
+        - "One `systemctl` subcommand can both start and enable a service."
+        - "Combine `enable` with the option for starting it immediately."
+      explanation: "`systemctl enable --now atd`. Verify with `systemctl is-active atd` and `systemctl is-enabled atd`."
     checks:
       - {"type": "service", "unit": "atd", "active": true, "enabled": true}
 
@@ -138,6 +203,11 @@ tasks:
     title: "A mounted data partition"
     description: "Create an XFS file system on **{{servera.disk1}}1** and mount it at **`/mnt/m14`** by UUID, permanently."
     skills: ["filesystems", "fstab"]
+    help:
+      hints:
+        - "The partition is empty, so you need a file system, a mount point and an fstab entry."
+        - "Use the UUID in `/etc/fstab`, which you can read with `blkid`."
+      explanation: "`mkfs.xfs {{servera.disk1}}1; mkdir /mnt/m14`, then add `UUID=<uuid> /mnt/m14 xfs defaults 0 0` to `/etc/fstab` (UUID from `blkid -s UUID -o value {{servera.disk1}}1`). Run `systemctl daemon-reload; mount -a` and verify with `findmnt /mnt/m14`."
     checks:
       - {"type": "filesystem", "device": "{{servera.disk1}}1", "fstype": "xfs"}
       - {"type": "fstab", "mountpoint": "/mnt/m14", "by": "uuid", "fstype": "xfs"}
@@ -147,6 +217,11 @@ tasks:
     title: "Swap space"
     description: "Make **{{servera.disk1}}2** a swap area, active now and at every boot."
     skills: ["swap"]
+    help:
+      hints:
+        - "Swap needs a signature before it can be used, and an fstab line to survive a reboot."
+        - "The tools are `mkswap` and `swapon`; the fstab type is `swap` and the mount point is `none`."
+      explanation: "`mkswap {{servera.disk1}}2`, then add `UUID=<uuid> none swap defaults 0 0` to `/etc/fstab` and run `swapon -a`. Verify with `swapon --show` and `findmnt --verify`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}2"}
 
@@ -154,6 +229,11 @@ tasks:
     title: "A logical volume"
     description: "On **{{servera.disk1}}3** create the group **`vgm40`** and the volume **`lvm40`** (**120 MiB**) with ext4, mounted at **`/mnt/m40`** by UUID, permanently."
     skills: ["lvm", "fstab"]
+    help:
+      hints:
+        - "The chain is physical volume, volume group, logical volume, file system, mount."
+        - "`vgcreate` can create the PV for you; `lvcreate` takes the size with `-L` and the name with `-n`."
+      explanation: "`vgcreate vgm40 {{servera.disk1}}3; lvcreate -n lvm40 -L 120M vgm40; mkfs.ext4 /dev/vgm40/lvm40; mkdir /mnt/m40`, then add an fstab line `UUID=<uuid> /mnt/m40 ext4 defaults 0 0` and run `systemctl daemon-reload; mount -a`. Verify with `lvs` and `findmnt /mnt/m40`."
     checks:
       - {"type": "lv", "vg": "vgm40", "lv": "lvm40", "size_mib": 120}
       - {"type": "filesystem", "device": "/dev/vgm40/lvm40", "fstype": "ext4"}
@@ -164,6 +244,11 @@ tasks:
     title: "Grow a mounted volume"
     description: "Make the volume `lvr40` (XFS, mounted at `/mnt/r40`) **200 MiB** in size, with its file system. The data stays."
     skills: ["lvm"]
+    help:
+      hints:
+        - "Find which volume group holds `lvr40` first (`lvs`)."
+        - "`lvextend` can grow the file system in the same step; look for the `-r` option."
+      explanation: "`lvextend -r -L 200M /dev/<vg>/lvr40` (the solution's volume group name is `vgr40`; confirm with `lvs`). XFS can only grow, so the target must be larger than the current size. Verify with `lvs` and `df -h /mnt/r40`."
     checks:
       - {"type": "lv", "vg": "vgr40", "lv": "lvr40", "size_mib": 200}
       - {"type": "fs_size", "mountpoint": "/mnt/r40", "min_mib": 185}
@@ -173,6 +258,11 @@ tasks:
     title: "A virtual network profile"
     description: "Create the profile **`net-40`** for the interface **`dummy40`** (type dummy) with IPv4 **10.77.40.1/24** and DNS server **10.77.40.53**, and activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "Use `nmcli connection add` with a connection type for a virtual interface."
+        - "You need the interface name, a profile name, a manual IPv4 address and a DNS server."
+      explanation: "`nmcli connection add type dummy ifname dummy40 con-name net-40 ipv4.method manual ipv4.addresses 10.77.40.1/24 ipv4.dns 10.77.40.53`, then `nmcli connection up net-40`. Verify with `ip -4 addr show dummy40` and `nmcli connection show net-40`."
     checks:
       - {"type": "nm_connection", "name": "net-40", "device": "dummy40", "method4": "manual", "address4": "10.77.40.1/24", "dns4": ["10.77.40.53"]}
       - {"type": "ip_address", "device": "dummy40", "cidr": "10.77.40.1/24"}
@@ -181,6 +271,11 @@ tasks:
     title: "A local name"
     description: "The name **`app40.lab.example`** (short name `app40`) must resolve to **10.50.40.1** through `/etc/hosts`."
     skills: ["name-resolution"]
+    help:
+      hints:
+        - "Static name resolution comes from `/etc/hosts`."
+        - "One line holds the address followed by the full name and the aliases."
+      explanation: "`echo '10.50.40.1 app40.lab.example app40' >> /etc/hosts`. Verify with `getent hosts app40`."
     checks:
       - {"type": "resolves", "name": "app40.lab.example", "address": "10.50.40.1"}
       - {"type": "resolves", "name": "app40", "address": "10.50.40.1"}
@@ -189,6 +284,11 @@ tasks:
     title: "Firewall rules"
     description: "In the zone `public` allow the service **`https`** and the port **4040/tcp**, now and permanently."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Both an HTTPS service and a custom port go into the public zone."
+        - "Use `--permanent` and reload; `firewall-cmd` has `--add-service` and `--add-port` options."
+      explanation: "`firewall-cmd --permanent --zone=public --add-service=https --add-port=4040/tcp; firewall-cmd --reload`. Verify with `firewall-cmd --zone=public --list-all`."
     checks:
       - {"type": "firewall_service", "service": "https", "zone": "public"}
       - {"type": "firewall_port", "port": 4040, "protocol": "tcp", "zone": "public"}
@@ -197,6 +297,11 @@ tasks:
     title: "A persistent web label"
     description: "Make `/srv/web40` and everything below it `httpd_sys_content_t` with a policy rule that survives a relabel, and apply it."
     skills: ["selinux"]
+    help:
+      hints:
+        - "A label that survives a relabel needs a policy rule, then you apply it."
+        - "The pattern covers the directory and everything below it, e.g. `(/.*)?`."
+      explanation: "`semanage fcontext -a -t httpd_sys_content_t '/srv/web40(/.*)?'; restorecon -Rv /srv/web40`. Verify with `ls -ZR /srv/web40`."
     checks:
       - {"type": "selinux_default_type", "path": "/srv/web40/index.html", "setype": "httpd_sys_content_t"}
       - {"type": "selinux_file_type", "path": "/srv/web40", "setype": "httpd_sys_content_t", "recursive": true}
@@ -205,6 +310,11 @@ tasks:
     title: "A persistent boolean"
     description: "Turn the SELinux boolean **`httpd_can_network_connect_db`** on, now and permanently."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Use `setsebool` with the persistent option."
+        - "The option is `-P`."
+      explanation: "`setsebool -P httpd_can_network_connect_db on`. Verify with `getsebool httpd_can_network_connect_db`."
     checks:
       - {"type": "selinux_boolean", "name": "httpd_can_network_connect_db", "value": true}
 
@@ -212,6 +322,11 @@ tasks:
     title: "A port label"
     description: "Label the TCP port **4041** as **`http_port_t`**, persistently."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Port labels are managed with `semanage port`."
+        - "Use add, type `http_port_t`, protocol tcp, and the port number."
+      explanation: "`semanage port -a -t http_port_t -p tcp 4041`. Verify with `semanage port -l -C`."
     checks:
       - {"type": "selinux_port", "port": 4041, "protocol": "tcp", "setype": "http_port_t"}
 
@@ -219,6 +334,11 @@ tasks:
     title: "Install a package"
     description: "Install the packages **`tree`** and **`lsof`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Packages are installed with `dnf`."
+        - "Several names can go in one command."
+      explanation: "`dnf install -y tree lsof`. The repositories are the lab mirror. Verify with `rpm -q tree lsof`."
     checks:
       - {"type": "package", "name": "tree", "installed": true}
       - {"type": "package", "name": "lsof", "installed": true}

@@ -33,6 +33,11 @@ tasks:
     title: A user with fixed values
     description: Create the user **`ana`** with UID **2101**, the comment `Ana Pop` and the login shell `/bin/bash`.
     skills: [users]
+    help:
+      hints:
+        - "Creating an account is `useradd`; every property in the ticket has its own option."
+        - "UID, comment and shell are three separate options: look in `man useradd` for `-u`, `-c` and `-s`."
+      explanation: "`useradd -u 2101 -c \"Ana Pop\" -s /bin/bash ana`. Quote the comment because it contains a space. Check with `getent passwd ana`: the fields are name:x:UID:GID:comment:home:shell."
     checks:
       - { type: user_exists, user: ana, uid: 2101, comment: Ana Pop, shell: /bin/bash }
 
@@ -40,6 +45,11 @@ tasks:
     title: A home directory somewhere else
     description: Create the user **`bob`** with the home directory **`/srv/homes/bob`**. The directory must exist and belong to bob.
     skills: [users]
+    help:
+      hints:
+        - "The default home is `/home/NAME`; a different path needs an option that names it."
+        - "Naming the path with `-d` does not create it by itself. Look for the option that creates the home directory."
+      explanation: "`useradd -m -d /srv/homes/bob bob`. `-d` sets the path, `-m` creates it and copies `/etc/skel`; the new directory is owned by bob. Missing parent directories are created as well."
     checks:
       - { type: user_exists, user: bob, home: /srv/homes/bob }
       - { type: path_exists, path: /srv/homes/bob, kind: dir }
@@ -49,6 +59,11 @@ tasks:
     title: A system account that cannot log in
     description: Create the system account **`svc-backup`** (UID below 1000, no home directory, no interactive login shell).
     skills: [users]
+    help:
+      hints:
+        - "Service accounts are *system* accounts: they get a UID below `SYS_UID_MAX` in `/etc/login.defs` and normally no home."
+        - "There is one option for the system range, one for \"no home directory\" and one for the shell."
+      explanation: "`useradd -r -M -s /usr/sbin/nologin svc-backup`. `-r` picks a system UID, `-M` skips the home directory and `nologin` refuses interactive logins. Verify the UID with `id svc-backup`."
     checks:
       - { type: user_exists, user: svc-backup }
       - { type: command, run: "[ \"$(id -u svc-backup)\" -lt 1000 ]", label: "svc-backup has a system UID" }
@@ -59,6 +74,11 @@ tasks:
     title: Two groups
     description: Create the group **`dev`** with GID **2200** and the group **`ops`** (any free GID).
     skills: [groups]
+    help:
+      hints:
+        - "Groups are created with `groupadd`, not `useradd`."
+        - "Only `dev` needs an explicit GID; the option is `-g`."
+      explanation: "`groupadd -g 2200 dev` and `groupadd ops`. Without `-g` the next free GID is used. See the result with `getent group dev ops`."
     checks:
       - { type: group_exists, group: dev, gid: 2200 }
       - { type: group_exists, group: ops }
@@ -67,6 +87,11 @@ tasks:
     title: A user whose primary group is chosen
     description: Create the group **`engineers`** with GID **2210** and the user **`carl`** whose primary group is `engineers`.
     skills: [users, groups]
+    help:
+      hints:
+        - "The group must exist before a user can name it as primary group."
+        - "The primary group is set with `-g` (lowercase); `-G` would only add supplementary groups."
+      explanation: "`groupadd -g 2210 engineers` then `useradd -g engineers carl`. Without `-g` useradd creates a private group named after the user, so the explicit option is what makes `engineers` primary."
     checks:
       - { type: group_exists, group: engineers, gid: 2210 }
       - { type: user_exists, user: carl, primary_group: engineers }
@@ -75,6 +100,11 @@ tasks:
     title: Add existing users to a new group
     description: Create the group **`reviewers`** and make `dina` and `eli` members of it. `fay` must not be a member. Do not change their other groups.
     skills: [groups]
+    help:
+      hints:
+        - "Create the group first, then change the two users."
+        - "Adding a user to a group without losing their other groups needs the *append* flag together with `-G`."
+      explanation: "`groupadd reviewers; usermod -aG reviewers dina; usermod -aG reviewers eli`. Plain `-G` without `-a` would replace all supplementary groups and break the \"other groups stay\" rule. `fay` is simply never touched."
     checks:
       - { type: group_member, user: dina, group: reviewers }
       - { type: group_member, user: eli, group: reviewers }
@@ -85,6 +115,11 @@ tasks:
     title: Remove one member from a group
     description: The group `staging` has two members. Remove **`gus`** from it. `hal` stays a member and the group stays.
     skills: [groups]
+    help:
+      hints:
+        - "Look for a tool that removes one member from one group instead of rewriting the user's group list."
+        - "`gpasswd` can add and delete members of a group."
+      explanation: "`gpasswd -d gus staging`. Check with `getent group staging`: only `hal` remains. Editing `/etc/group` by hand would work too but is easy to get wrong."
     checks:
       - { type: group_member, user: gus, group: staging, member: false }
       - { type: group_member, user: hal, group: staging }
@@ -93,6 +128,11 @@ tasks:
     title: An account with an end date
     description: Create the user **`ivy`** and make the account expire on **2027-12-31**.
     skills: [users]
+    help:
+      hints:
+        - "The expiry of an *account* (not of the password) can be set when creating the user."
+        - "The date format is `YYYY-MM-DD`."
+      explanation: "`useradd -e 2027-12-31 ivy`. Verify with `chage -l ivy`: \"Account expires\" shows the date. The same setting can be changed later with `chage -E`."
     checks:
       - { type: user_exists, user: ivy }
       - { type: password_aging, user: ivy, expire_date: "2027-12-31" }
@@ -101,6 +141,11 @@ tasks:
     title: Change a login shell
     description: Change the login shell of the existing user `jon` to `/usr/sbin/nologin`.
     skills: [users]
+    help:
+      hints:
+        - "Changing a property of an existing user is `usermod`, not `useradd`."
+        - "The shell option is the same letter as in `useradd`."
+      explanation: "`usermod -s /usr/sbin/nologin jon`. The last field of `getent passwd jon` is the shell; `nologin` prints a polite refusal and exits."
     checks:
       - { type: command, run: "getent passwd jon | cut -d: -f7 | grep -Eq '/nologin$'", label: "jon's shell is nologin" }
 
@@ -108,6 +153,11 @@ tasks:
     title: Rename a login together with its home
     description: Rename the user `kim` to **`kimberly`**. The home directory becomes `/home/kimberly` with its content, the UID is unchanged, and `kim` no longer exists.
     skills: [users]
+    help:
+      hints:
+        - "Renaming has two parts: the login name and the home directory with its content."
+        - "`usermod -l` renames the login; another pair of options sets the new home and moves the old one."
+      explanation: "`usermod -l kimberly -d /home/kimberly -m kim`. `-l` alone would leave the home at `/home/kim`. The UID does not change, so file ownership stays correct."
     checks:
       - { type: user_absent, user: kim }
       - { type: user_exists, user: kimberly, home: /home/kimberly }
@@ -118,6 +168,11 @@ tasks:
     title: Delete an account and its home
     description: Remove the user `mel` completely, including the home directory and mail spool.
     skills: [users]
+    help:
+      hints:
+        - "`userdel` removes only the account entry by default."
+        - "One option also removes the home directory and the mail spool."
+      explanation: "`userdel -r mel`. Without `-r` the files stay behind as orphans owned by a numeric UID."
     checks:
       - { type: user_absent, user: mel, home_removed: true }
 
@@ -125,6 +180,11 @@ tasks:
     title: Delete an account but keep the files
     description: Remove the user `ned` but leave `/home/ned` and its content in place.
     skills: [users]
+    help:
+      hints:
+        - "This is the default behaviour of the removal command."
+        - "Do not add the option that removes the home."
+      explanation: "`userdel ned` (no `-r`). `/home/ned` stays and now belongs to a UID with no name: `ls -ld /home/ned` shows the number."
     checks:
       - { type: user_absent, user: ned }
       - { type: path_exists, path: /home/ned, kind: dir }
@@ -133,6 +193,11 @@ tasks:
     title: Rename a group
     description: Rename the group `oldteam` to **`newteam`**. Its GID and its member `zed` stay as they are.
     skills: [groups]
+    help:
+      hints:
+        - "Groups have their own modify command, `groupmod`."
+        - "The option that sets a new name is `-n`."
+      explanation: "`groupmod -n newteam oldteam`. GID and members are unchanged because only the name field changes."
     checks:
       - { type: group_absent, group: oldteam }
       - { type: group_exists, group: newteam }
@@ -142,6 +207,11 @@ tasks:
     title: Change a primary group
     description: Make `labs` the primary group of the existing user `opal`. `pete` is not touched.
     skills: [users, groups]
+    help:
+      hints:
+        - "The primary group is changed with `usermod` and a lowercase option."
+        - "`usermod -G` (uppercase) edits the *supplementary* list; you want the other one."
+      explanation: "`usermod -g labs opal`. Check with `id opal`: the first `gid=` is now `labs`. `pete` is not mentioned in the command, so he is untouched."
     checks:
       - { type: user_exists, user: opal, primary_group: labs }
       - { type: user_exists, user: pete, primary_group: pete }
@@ -150,6 +220,11 @@ tasks:
     title: Lock an account
     description: Lock the password of `quinn` so that password logins fail, without deleting the account or changing the password hash beyond what locking does.
     skills: [users, passwords]
+    help:
+      hints:
+        - "Both `passwd` and `usermod` can lock a password."
+        - "Locking puts a marker in front of the stored hash; it does not delete it."
+      explanation: "`usermod -L quinn` or `passwd -l quinn`. A `!` is added before the hash in `/etc/shadow`, so password logins fail. `usermod -U` reverses it."
     checks:
       - { type: command, run: "[ \"$(passwd -S quinn | awk '{print $2}')\" = LK ] || [ \"$(passwd -S quinn | awk '{print $2}')\" = L ]", label: "quinn's password is locked" }
       - { type: user_exists, user: quinn }
@@ -158,6 +233,11 @@ tasks:
     title: Set a password
     description: Set the password of `sam` to **`Sam-Pass-2026`**.
     skills: [passwords]
+    help:
+      hints:
+        - "A script-friendly way to set a password reads `user:password` lines."
+        - "The tool is `chpasswd`; give it the pair on standard input."
+      explanation: "`echo 'sam:Sam-Pass-2026' | chpasswd`. Plain `passwd sam` would prompt interactively. The password is stored as a hash in `/etc/shadow`."
     checks:
       - { type: password_matches, user: sam, password: Sam-Pass-2026 }
 
@@ -165,6 +245,11 @@ tasks:
     title: A user without a home directory
     description: Create the user **`tina`** without creating a home directory for her.
     skills: [users]
+    help:
+      hints:
+        - "`useradd` honours `CREATE_HOME` from `/etc/login.defs`; an option overrides it for one user."
+        - "The option is a capital `-M`."
+      explanation: "`useradd -M tina`. The home path is still recorded in `/etc/passwd`, but the directory does not exist."
     checks:
       - { type: user_exists, user: tina }
       - { type: path_absent, path: /home/tina }
@@ -173,6 +258,11 @@ tasks:
     title: Create accounts from a list
     description: The file `/root/newusers.txt` holds one login name per line. Create all of those users with the shell `/bin/bash`.
     skills: [users]
+    help:
+      hints:
+        - "Read the file line by line in a shell loop."
+        - "Each iteration runs `useradd` with the shell option."
+      explanation: "`while read -r u; do useradd -s /bin/bash \"$u\"; done < /root/newusers.txt`. A `for u in $(cat ...)` loop also works; `newusers` is a different tool that needs full passwd-style lines."
     checks:
       - { type: user_exists, user: uma, shell: /bin/bash }
       - { type: user_exists, user: vic, shell: /bin/bash }
@@ -182,6 +272,11 @@ tasks:
     title: Two supplementary groups at creation
     description: Create the groups **`grpx`** and **`grpy`**, then the user **`xena`** with both as supplementary groups. Her primary group stays the default one.
     skills: [users, groups]
+    help:
+      hints:
+        - "Two groups first, then a user that is a member of both as *supplementary* groups."
+        - "The supplementary list is `-G` with comma-separated names and no spaces."
+      explanation: "`groupadd grpx; groupadd grpy; useradd -G grpx,grpy xena`. Her primary group stays the default private group `xena`."
     checks:
       - { type: user_exists, user: xena, primary_group: xena }
       - { type: group_member, user: xena, group: grpx }
@@ -191,6 +286,11 @@ tasks:
     title: List the human accounts
     description: Write the login names of all accounts with a UID of 1000 or more (but not the `nobody` account at 65534) into **`/root/humans.txt`**, one per line, sorted alphabetically.
     skills: [users]
+    help:
+      hints:
+        - "Regular users have UIDs from 1000; `nobody` is a special high UID. Work on `/etc/passwd`."
+        - "`awk -F:` can compare the third field; then sort and redirect."
+      explanation: "`awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd | sort > /root/humans.txt`. The upper bound removes `nobody` (65534). `getent passwd` instead of the file would also list network accounts."
     checks:
       - { type: output_file, path: /root/humans.txt, reference: "awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd | sort", sort: false }
 
@@ -198,6 +298,11 @@ tasks:
     title: Save an identity report
     description: Save the output of the `id` command for the user `yara` into **`/root/yara-id.txt`**.
     skills: [users, groups]
+    help:
+      hints:
+        - "The command already has the right name."
+        - "Redirect its output into the file."
+      explanation: "`id yara > /root/yara-id.txt`. The checker runs `id yara` itself and compares, so the file must hold exactly that output."
     checks:
       - { type: output_file, path: /root/yara-id.txt, reference: "id yara", sort: false }
 grading: { reboot: true, pass_score: 90 }

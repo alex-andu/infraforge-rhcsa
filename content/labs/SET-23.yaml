@@ -30,6 +30,11 @@ tasks:
     title: "Install a package"
     description: "Install `tree`."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Installing software is a `dnf` subcommand."
+        - "Use `-y` to skip the confirmation prompt."
+      explanation: "`dnf install -y tree`. Verify with `rpm -q tree` or `command -v tree`."
     checks:
       - {"type": "package", "name": "tree", "installed": true}
 
@@ -37,6 +42,11 @@ tasks:
     title: "Two packages at once"
     description: "Install `tmux` and `zsh` with one command."
     skills: ["dnf"]
+    help:
+      hints:
+        - "dnf accepts several package names in one command."
+        - "Separate them with spaces."
+      explanation: "`dnf install -y tmux zsh`. One transaction installs both. Verify with `rpm -q tmux zsh`."
     checks:
       - {"type": "package", "name": "tmux", "installed": true}
       - {"type": "package", "name": "zsh", "installed": true}
@@ -45,6 +55,10 @@ tasks:
     title: "Install a debugging tool"
     description: "Install `strace`."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A plain `dnf install` is enough."
+      explanation: "`dnf install -y strace`. Verify with `rpm -q strace`."
     checks:
       - {"type": "package", "name": "strace", "installed": true}
 
@@ -52,6 +66,11 @@ tasks:
     title: "Monitoring tools"
     description: "Install `tcpdump` and `sysstat`."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Two packages in one command."
+        - "The package names are the same as the command names."
+      explanation: "`dnf install -y tcpdump sysstat`. Verify with `rpm -q tcpdump sysstat`."
     checks:
       - {"type": "package", "name": "tcpdump", "installed": true}
       - {"type": "package", "name": "sysstat", "installed": true}
@@ -60,6 +79,10 @@ tasks:
     title: "Install nmap"
     description: "Install `nmap`."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A plain `dnf install` is enough."
+      explanation: "`dnf install -y nmap`. Verify with `rpm -q nmap`."
     checks:
       - {"type": "package", "name": "nmap", "installed": true}
 
@@ -67,6 +90,10 @@ tasks:
     title: "Install lsof"
     description: "Install `lsof`."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A plain `dnf install` is enough."
+      explanation: "`dnf install -y lsof`. Verify with `rpm -q lsof`. It may already be present, in which case dnf says nothing to do, which is fine."
     checks:
       - {"type": "package", "name": "lsof", "installed": true}
 
@@ -74,6 +101,11 @@ tasks:
     title: "Name-server query tools"
     description: "Install the package that provides the `dig` command. Find out which package it is."
     skills: ["dnf"]
+    help:
+      hints:
+        - "The package name differs from the command name; dnf can tell you which package provides a file."
+        - "Use `dnf provides` with a path pattern such as `*/bin/dig`."
+      explanation: "`dnf provides '*/bin/dig'` shows `bind-utils`, then `dnf install -y bind-utils`. Verify with `command -v dig`. Quote the pattern so the shell does not expand the asterisk."
     checks:
       - {"type": "package", "name": "bind-utils", "installed": true}
       - {"type": "command", "run": "command -v dig >/dev/null", "label": "dig is available"}
@@ -82,6 +114,10 @@ tasks:
     title: "Archive tools"
     description: "Install `zip` and `unzip`."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Two packages, one command."
+      explanation: "`dnf install -y zip unzip`. Verify with `rpm -q zip unzip`."
     checks:
       - {"type": "package", "name": "zip", "installed": true}
       - {"type": "package", "name": "unzip", "installed": true}
@@ -90,6 +126,10 @@ tasks:
     title: "Install wget"
     description: "Install `wget`."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A plain `dnf install` is enough."
+      explanation: "`dnf install -y wget`. Verify with `rpm -q wget`."
     checks:
       - {"type": "package", "name": "wget", "installed": true}
 
@@ -97,6 +137,11 @@ tasks:
     title: "Which package provides a file?"
     description: "Write the name of the package that provides `/usr/bin/dig` (only the package name without version, as `dnf provides` reports it first) into **`/root/k/10.txt`**. You may query the repositories."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`dnf provides` answers this; the first line of its output starts with the package name-version."
+        - "You only want the name, so cut off the version part (the first dash followed by a digit) and keep the quiet output."
+      explanation: "`dnf -q provides /usr/bin/dig | head -n 1 | awk '{print $1}' | sed 's/-[0-9].*//' > /root/k/10.txt`. The first output field is `name-epoch:version.arch`, and `sed` strips everything from the first `-digit`. Verify with `cat /root/k/10.txt`: it must be a single bare name. Check the exact output format of `dnf provides` on the VM."
     checks:
       - {"type": "output_file", "path": "/root/k/10.txt", "reference": "dnf -q provides /usr/bin/dig 2>/dev/null | head -n 1 | awk '{print $1}' | sed 's/-[0-9].*//'", "sort": false}
 
@@ -104,6 +149,11 @@ tasks:
     title: "Version of an installed package"
     description: "Write the full package name of the installed `bash` (as `rpm -q bash` prints it) into **`/root/k/11.txt`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`rpm -q` queries the installed package database."
+        - "Redirect the plain output into the file."
+      explanation: "`rpm -q bash > /root/k/11.txt`. The output is the name-version-release.arch string of the installed package. Verify with `cat /root/k/11.txt`."
     checks:
       - {"type": "output_file", "path": "/root/k/11.txt", "reference": "rpm -q bash", "sort": false}
 
@@ -111,6 +161,11 @@ tasks:
     title: "Files of a package"
     description: "Write the first five files of the package `bash` (as `rpm -ql bash` lists them) into **`/root/k/12.txt`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`rpm -ql` lists the files of an installed package."
+        - "Cut the list to five lines with `head`."
+      explanation: "`rpm -ql bash | head -n 5 > /root/k/12.txt`. The order is the one rpm prints, so do not sort it. Verify with `cat /root/k/12.txt`."
     checks:
       - {"type": "output_file", "path": "/root/k/12.txt", "reference": "rpm -ql bash | head -n 5", "sort": false}
 
@@ -118,6 +173,11 @@ tasks:
     title: "Who owns this file?"
     description: "Write the package that owns `/etc/passwd` (as `rpm -qf` prints it) into **`/root/k/13.txt`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`rpm -q` has a variant that starts from a file and finds the package."
+        - "The option is `-f`."
+      explanation: "`rpm -qf /etc/passwd > /root/k/13.txt`. It prints the owning package, which is `setup` with its version on a typical system. Verify with `cat /root/k/13.txt`."
     checks:
       - {"type": "output_file", "path": "/root/k/13.txt", "reference": "rpm -qf /etc/passwd", "sort": false}
 
@@ -125,6 +185,11 @@ tasks:
     title: "One-line summary"
     description: "Write the one-line summary of the package `bash` (only the summary text) into **`/root/k/14.txt`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "rpm can print any header tag with a query format."
+        - "The option is `--qf`; the tag is SUMMARY and you need a newline at the end."
+      explanation: "`rpm -q --qf '%{SUMMARY}\\n' bash > /root/k/14.txt`. Only the tag text is printed, without name or version. Verify with `cat /root/k/14.txt`; `rpm -qi bash` shows the same text in the Summary line."
     checks:
       - {"type": "output_file", "path": "/root/k/14.txt", "reference": "rpm -q --qf '%{SUMMARY}\\n' bash", "sort": false}
 
@@ -132,6 +197,11 @@ tasks:
     title: "Verify an installed package"
     description: "Run the package verification for `bash` and write the output followed by a line with its exit status (`echo $?`) into **`/root/k/15.txt`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`rpm -V` compares installed files with the package database."
+        - "Group the verify command and `echo $?` so that both write into the same redirect."
+      explanation: "`{ rpm -V bash; echo $?; } > /root/k/15.txt`. Silence from `rpm -V` means all files match, and the last line holds its exit status (0 for no differences). The braces send both commands to one file."
     checks:
       - {"type": "output_file", "path": "/root/k/15.txt", "reference": "rpm -V bash; echo $?", "sort": false}
 
@@ -139,6 +209,11 @@ tasks:
     title: "Enabled repositories"
     description: "Write the ids of the enabled repositories, one per line and sorted, into **`/root/k/16.txt`**. Ids only, no header, no names."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`dnf repolist` lists the enabled repositories by default; use quiet mode to avoid extra messages."
+        - "Drop the header line, keep the first column and sort."
+      explanation: "`dnf repolist --enabled -q | tail -n +2 | awk '{print $1}' | sort > /root/k/16.txt`. The first column is the repository id. Check the column layout on the VM and look at the file with `cat /root/k/16.txt`."
     checks:
       - {"type": "output_file", "path": "/root/k/16.txt", "reference": "dnf repolist --enabled -q | tail -n +2 | awk '{print $1}' | sort", "sort": false}
 
@@ -146,6 +221,11 @@ tasks:
     title: "Version from dnf"
     description: "Write the version number (the value of the `Version` field, only that) of the package `bash` as `dnf info bash` shows it into **`/root/k/17.txt`**. Use the first record."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`dnf info` prints several records; the field you need is labelled `Version`."
+        - "`awk` can print the third word of the first line that starts with `Version` and then stop."
+      explanation: "`dnf info bash | awk '/^Version/ {print $3; exit}' > /root/k/17.txt`. `exit` makes it stop after the first record. Verify with `cat /root/k/17.txt`."
     checks:
       - {"type": "output_file", "path": "/root/k/17.txt", "reference": "dnf info bash 2>/dev/null | awk '/^Version/ {print $3; exit}'", "sort": false}
 
@@ -153,6 +233,11 @@ tasks:
     title: "Download without installing"
     description: "Download the RPM file of `lsof` into the new directory `/root/dl` without installing or changing the installed software for this ticket (the package may already be installed by another ticket)."
     skills: ["dnf"]
+    help:
+      hints:
+        - "dnf can fetch an RPM without installing it."
+        - "It is a `dnf download` subcommand and needs a destination option; make the directory first."
+      explanation: "`mkdir -p /root/dl && dnf download --destdir /root/dl lsof`. Only the `.rpm` file is saved, nothing is installed or removed. Verify with `ls /root/dl`. If `dnf download` is not available, check whether the dnf plugins package is needed."
     checks:
       - {"type": "command", "run": "ls /root/dl/lsof-*.rpm >/dev/null", "label": "The lsof RPM file is in /root/dl"}
       - {"type": "command", "run": "rpm -K --nosignature /root/dl/lsof-*.rpm >/dev/null 2>&1 || rpm -qp /root/dl/lsof-*.rpm >/dev/null", "label": "The file is a valid RPM"}
@@ -161,6 +246,11 @@ tasks:
     title: "What does bash need?"
     description: "Write the first three requirements printed by `rpm -qR bash` into **`/root/k/19.txt`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`rpm -q` has an option that lists what a package requires."
+        - "It is a capital `R`; cut to three lines."
+      explanation: "`rpm -qR bash | head -n 3 > /root/k/19.txt`. Keep rpm's order. Verify with `cat /root/k/19.txt`."
     checks:
       - {"type": "output_file", "path": "/root/k/19.txt", "reference": "rpm -qR bash | head -n 3", "sort": false}
 
@@ -168,6 +258,11 @@ tasks:
     title: "Keep a package out"
     description: "Configure dnf so that the package `telnet` is never installed or updated (the `exclude` option in `/etc/dnf/dnf.conf`)."
     skills: ["dnf"]
+    help:
+      hints:
+        - "The setting lives in the `[main]` section of the dnf configuration file named in the task."
+        - "The option is spelled `exclude` and takes a package name."
+      explanation: "Add `exclude=telnet` below `[main]` in `/etc/dnf/dnf.conf` (for example `echo 'exclude=telnet' >> /etc/dnf/dnf.conf` if the file ends inside `[main]`). dnf then ignores that package in every transaction. Verify with `dnf install telnet`: it should report nothing to install, or no match."
     checks:
       - {"type": "file_contains", "path": "/etc/dnf/dnf.conf", "pattern": "^exclude\\s*=.*\\btelnet\\b"}
       - {"type": "package", "name": "telnet", "installed": false}

@@ -46,6 +46,11 @@ tasks:
     title: "Start and enable"
     description: "Start `lab-s01.service` now and make it start at boot."
     skills: ["systemd"]
+    help:
+      hints:
+        - "Services have two separate states: running now, and started at boot. Look at what `systemctl` offers for each."
+        - "One `systemctl` subcommand has a flag that does both at once; see `man systemctl`."
+      explanation: "`systemctl enable --now lab-s01.service`. `enable` covers the next boot and `--now` also starts it immediately. Verify with `systemctl is-active lab-s01` and `systemctl is-enabled lab-s01`."
     checks:
       - {"type": "service", "unit": "lab-s01.service", "active": true, "enabled": true}
 
@@ -53,6 +58,11 @@ tasks:
     title: "Stop and disable"
     description: "Stop `lab-s02.service` now and make sure it does not start at boot."
     skills: ["systemd"]
+    help:
+      hints:
+        - "This is the reverse of enabling and starting: stop it now, and stop it from coming back at boot."
+        - "The same flag that combines both actions on `enable` also exists on `disable`."
+      explanation: "`systemctl disable --now lab-s02.service`. `disable` removes the boot symlink and `--now` stops the running instance. Verify that `is-active` prints `inactive` and `is-enabled` prints `disabled`."
     checks:
       - {"type": "service", "unit": "lab-s02.service", "active": false, "enabled": false}
 
@@ -60,6 +70,10 @@ tasks:
     title: "Start a service that is already enabled"
     description: "`lab-s03.service` starts at boot but is not running. Start it now; leave its boot setting alone."
     skills: ["systemd"]
+    help:
+      hints:
+        - "The ticket says to leave the boot setting alone, so use only the half of the job that touches the running system."
+      explanation: "`systemctl start lab-s03.service`. `start` does not change the enablement, so it stays enabled for boot. Check with `systemctl is-active lab-s03` and `systemctl is-enabled lab-s03`."
     checks:
       - {"type": "service", "unit": "lab-s03.service", "active": true, "enabled": true}
 
@@ -67,6 +81,11 @@ tasks:
     title: "Enable a running service"
     description: "`lab-s04.service` is running but will not come back after a reboot. Fix that without stopping it."
     skills: ["systemd"]
+    help:
+      hints:
+        - "The service already runs, so it only misses the boot setting."
+        - "Use the subcommand that changes the next boot only, without `--now` or a restart."
+      explanation: "`systemctl enable lab-s04.service`. It creates the boot symlink and leaves the running process untouched. Verify that `is-enabled` prints `enabled` and `is-active` still prints `active`."
     checks:
       - {"type": "service", "unit": "lab-s04.service", "active": true, "enabled": true}
 
@@ -74,6 +93,11 @@ tasks:
     title: "Make a service impossible to start"
     description: "`lab-s05.service` must be stopped and masked, so that nothing can start it, by hand or as a dependency."
     skills: ["systemd"]
+    help:
+      hints:
+        - "Masking is stronger than disabling: the unit file is replaced by a link to `/dev/null`."
+        - "A masked service cannot be started even by hand, so stop it before (or together with) masking."
+      explanation: "`systemctl stop lab-s05.service` (or `disable --now`), then `systemctl mask lab-s05.service`. A masked unit refuses `start` and cannot be pulled in as a dependency. Verify that `systemctl is-enabled lab-s05` prints `masked` and `is-active` prints `inactive`."
     checks:
       - {"type": "service", "unit": "lab-s05.service", "active": false}
       - {"type": "command", "run": "systemctl is-enabled lab-s05.service | grep -qx masked", "label": "lab-s05 is masked"}
@@ -82,6 +106,11 @@ tasks:
     title: "Bring a masked service back"
     description: "`lab-s06.service` is masked. Unmask it, start it now and enable it for boot."
     skills: ["systemd"]
+    help:
+      hints:
+        - "Undo the mask first; until then nothing else will work on this unit."
+        - "After unmasking you still need to start it and enable it, which can be one command."
+      explanation: "`systemctl unmask lab-s06.service` followed by `systemctl enable --now lab-s06.service`. Unmask removes the `/dev/null` link; `enable --now` then handles boot and the running state. Verify with `is-enabled` and `is-active`."
     checks:
       - {"type": "service", "unit": "lab-s06.service", "active": true, "enabled": true}
       - {"type": "command", "run": "! systemctl is-enabled lab-s06.service | grep -qx masked", "label": "lab-s06 is not masked"}
@@ -90,6 +119,11 @@ tasks:
     title: "Restart on failure"
     description: "Through a drop-in override (not by editing the vendor file), make `lab-s07.service` restart automatically when it fails (`Restart=on-failure`)."
     skills: ["systemd"]
+    help:
+      hints:
+        - "Do not edit the vendor unit in `/usr/lib/systemd/system`; systemd supports drop-in files for exactly this."
+        - "`systemctl edit UNIT` opens an editor on an override file. Think about which section the restart directive belongs in."
+      explanation: "`systemctl edit lab-s07.service` and enter `[Service]` with `Restart=on-failure`, then save. systemd writes `/etc/systemd/system/lab-s07.service.d/override.conf` and reloads itself. Verify with `systemctl show -p Restart lab-s07`."
     checks:
       - {"type": "command", "run": "systemctl show -p Restart --value lab-s07.service | grep -qx on-failure", "label": "lab-s07 has Restart=on-failure"}
       - {"type": "command", "run": "ls /etc/systemd/system/lab-s07.service.d/*.conf >/dev/null", "label": "The change is a drop-in file"}
@@ -98,6 +132,11 @@ tasks:
     title: "Change the description"
     description: "Through a drop-in override, change the description of `lab-s08.service` to `Ledger synchroniser`."
     skills: ["systemd"]
+    help:
+      hints:
+        - "Same technique as the restart ticket: a drop-in override, not the vendor file."
+        - "The description is a `Description=` directive; check which section it lives in."
+      explanation: "`systemctl edit lab-s08.service` and enter `[Unit]` with `Description=Ledger synchroniser`. Verify with `systemctl show -p Description lab-s08`, or read the merged unit with `systemctl cat lab-s08`."
     checks:
       - {"type": "command", "run": "systemctl show -p Description --value lab-s08.service | grep -qx 'Ledger synchroniser'", "label": "lab-s08 has the new description"}
       - {"type": "command", "run": "ls /etc/systemd/system/lab-s08.service.d/*.conf >/dev/null", "label": "The change is a drop-in file"}
@@ -106,6 +145,11 @@ tasks:
     title: "Run as another user"
     description: "Make `lab-s09.service` run as the user `svcuser` instead of root, and keep it running."
     skills: ["systemd"]
+    help:
+      hints:
+        - "The user a service runs as is a directive in the `[Service]` section; use a drop-in again."
+        - "A change to the unit does not affect the process that is already running."
+      explanation: "`systemctl edit lab-s09.service` with `[Service]` and `User=svcuser`, then `systemctl restart lab-s09.service`. The restart is what moves the process to the new user. Verify with `ps -o user= -p $(systemctl show -p MainPID --value lab-s09)`, and check that `is-active` stays `active`."
     checks:
       - {"type": "command", "run": "systemctl show -p User --value lab-s09.service | grep -qx svcuser", "label": "lab-s09 is configured for svcuser"}
       - {"type": "service", "unit": "lab-s09.service", "active": true, "enabled": true}
@@ -115,6 +159,10 @@ tasks:
     title: "Record a state"
     description: "Write the output of `systemctl is-active lab-s10.service` into **`/root/state-s10.txt`**."
     skills: ["systemd"]
+    help:
+      hints:
+        - "The ticket wants the output of one command saved to a file. Which shell feature sends output into a file?"
+      explanation: "`systemctl is-active lab-s10.service > /root/state-s10.txt`. The command prints a single word such as `active` and exits, so redirection captures exactly what is required. Check with `cat /root/state-s10.txt`."
     checks:
       - {"type": "output_file", "path": "/root/state-s10.txt", "reference": "systemctl is-active lab-s10.service", "sort": false}
 
@@ -122,6 +170,11 @@ tasks:
     title: "Find out why a service fails"
     description: "`inventory-agent.service` does not start. Find the cause, fix the cause (not the symptom), start it and make it start at boot."
     skills: ["systemd"]
+    help:
+      hints:
+        - "Start by asking systemd why it failed: `systemctl status` and `journalctl -u` show the reason."
+        - "Look at the exit status in the status output. An `exec` problem (status 203) means the program itself could not be run."
+      explanation: "`systemctl status inventory-agent` shows `status=203/EXEC`, meaning the program file is not executable. Fix the cause with `chmod +x /usr/local/bin/inventory-agent`, then `systemctl enable --now inventory-agent.service`. Verify that it is `active` and `enabled`."
     checks:
       - {"type": "service", "unit": "inventory-agent.service", "active": true, "enabled": true}
 
@@ -129,6 +182,11 @@ tasks:
     title: "Record the boot setting"
     description: "Write the output of `systemctl is-enabled lab-s12.service` into **`/root/enabled-s12.txt`**, and start the service now."
     skills: ["systemd"]
+    help:
+      hints:
+        - "Two things are asked: record the enablement state, and start the service."
+        - "Record the state before starting. A plain `start` does not change what `is-enabled` prints."
+      explanation: "`systemctl is-enabled lab-s12.service > /root/enabled-s12.txt` and then `systemctl start lab-s12.service`. The file holds whatever `is-enabled` printed (for example `disabled`); starting the service does not change that word. Check the file with `cat` and the service with `systemctl is-active lab-s12`."
     checks:
       - {"type": "output_file", "path": "/root/enabled-s12.txt", "reference": "systemctl is-enabled lab-s12.service", "sort": false}
       - {"type": "service", "unit": "lab-s12.service", "active": true}
@@ -137,6 +195,11 @@ tasks:
     title: "Disable the autostart, keep it running"
     description: "`lab-s13.service` must stay running now but must not start at the next boot."
     skills: ["systemd"]
+    help:
+      hints:
+        - "You want the opposite of `enable --now`: only change the boot behavior."
+        - "Do not use the flag that stops the service as well."
+      explanation: "`systemctl disable lab-s13.service` without `--now`. It removes the boot symlink but leaves the process running. Verify with `systemctl is-enabled lab-s13` (disabled) and `systemctl is-active lab-s13` (active)."
     checks:
       - {"type": "service", "unit": "lab-s13.service", "active": true, "enabled": false}
 
@@ -144,6 +207,11 @@ tasks:
     title: "Where is the unit file?"
     description: "Write the line that `systemctl show -p FragmentPath lab-s14.service` prints into **`/root/path-s14.txt`**."
     skills: ["systemd"]
+    help:
+      hints:
+        - "`systemctl show` can print a single property; look for the `-p` option."
+        - "The ticket asks for the line exactly as the command prints it, with the property name."
+      explanation: "`systemctl show -p FragmentPath lab-s14.service > /root/path-s14.txt`. The file contains one line of the form `FragmentPath=/path/to/unit`. Verify with `cat /root/path-s14.txt`."
     checks:
       - {"type": "output_file", "path": "/root/path-s14.txt", "reference": "systemctl show -p FragmentPath lab-s14.service", "sort": false}
 
@@ -151,6 +219,11 @@ tasks:
     title: "Write a new unit"
     description: "Create the unit `hello.service` that runs `/usr/bin/sleep infinity` (type simple), is wanted by `multi-user.target`, is enabled and is running. Put the file in `/etc/systemd/system`."
     skills: ["systemd"]
+    help:
+      hints:
+        - "A unit file needs up to three sections. Which ones are needed to run a command and to be started by a target?"
+        - "The file goes in `/etc/systemd/system`. After creating it systemd has to re-read its unit files."
+      explanation: "Create `/etc/systemd/system/hello.service` with `[Unit]` and a `Description=`, `[Service]` with `ExecStart=/usr/bin/sleep infinity`, and `[Install]` with `WantedBy=multi-user.target`. Run `systemctl daemon-reload` and then `systemctl enable --now hello.service`. Verify with `systemctl status hello`."
     checks:
       - {"type": "service", "unit": "hello.service", "active": true, "enabled": true}
       - {"type": "path_exists", "path": "/etc/systemd/system/hello.service", "kind": "file"}
@@ -159,6 +232,11 @@ tasks:
     title: "A restart delay"
     description: "Through a drop-in override make `lab-s16.service` restart `always`, waiting `3` seconds between attempts."
     skills: ["systemd"]
+    help:
+      hints:
+        - "This is another drop-in override, with two directives in the `[Service]` section."
+        - "Look in `man systemd.service` for the directive that sets the delay between restarts."
+      explanation: "`systemctl edit lab-s16.service` and enter `[Service]`, `Restart=always` and `RestartSec=3`. Verify with `systemctl show -p Restart -p RestartUSec lab-s16` (the value is printed as `3s`; verify the format)."
     checks:
       - {"type": "command", "run": "systemctl show -p Restart --value lab-s16.service | grep -qx always", "label": "Restart=always"}
       - {"type": "command", "run": "systemctl show -p RestartUSec --value lab-s16.service | grep -Eqx '3s|3000ms'", "label": "RestartSec is 3 seconds"}
@@ -167,6 +245,11 @@ tasks:
     title: "Record the process id"
     description: "Write the main process ID of `lab-s17.service` (only the number) into **`/root/pid-s17.txt`**. Do not restart the service."
     skills: ["systemd"]
+    help:
+      hints:
+        - "`systemctl show` can print a single property, and has an option to print the value without the name."
+        - "The service must not be restarted, so only read the PID, do not change anything."
+      explanation: "`systemctl show -p MainPID --value lab-s17.service > /root/pid-s17.txt`. `--value` drops the `MainPID=` prefix so only the number is written. Compare with `systemctl status lab-s17`."
     checks:
       - {"type": "output_file", "path": "/root/pid-s17.txt", "reference": "systemctl show -p MainPID --value lab-s17.service", "sort": false, "persistent": false}
 
@@ -174,6 +257,11 @@ tasks:
     title: "Record the dependencies"
     description: "Write the list of units that `multi-user.target` depends on, in the plain format of `systemctl list-dependencies`, sorted, into **`/root/deps.txt`**."
     skills: ["systemd"]
+    help:
+      hints:
+        - "`systemctl list-dependencies` prints a tree by default; read its man page for a way to get a flat list."
+        - "Then sort the output and redirect it to the file."
+      explanation: "`systemctl list-dependencies --plain multi-user.target | sort > /root/deps.txt`. `--plain` removes the tree drawing characters so each line is a unit name. Check with `head /root/deps.txt`."
     checks:
       - {"type": "output_file", "path": "/root/deps.txt", "reference": "systemctl list-dependencies --plain multi-user.target | sort", "sort": false}
 
@@ -181,6 +269,11 @@ tasks:
     title: "The first lines of a unit"
     description: "Write the first three lines printed by `systemctl cat lab-s19.service` into **`/root/cat-s19.txt`**."
     skills: ["systemd"]
+    help:
+      hints:
+        - "`systemctl cat` prints the unit file(s), including drop-ins. Only a part of the output is needed."
+        - "A tool exists that keeps just the first N lines of its input."
+      explanation: "`systemctl cat lab-s19.service | head -n 3 > /root/cat-s19.txt`. `head -n 3` keeps the first three lines, which include the comment line with the unit file path. Verify with `cat /root/cat-s19.txt`."
     checks:
       - {"type": "output_file", "path": "/root/cat-s19.txt", "reference": "systemctl cat lab-s19.service | head -n 3", "sort": false}
 
@@ -188,6 +281,11 @@ tasks:
     title: "Start after the network is online"
     description: "Through a drop-in override make `lab-s20.service` start after `network-online.target`, keeping it running and enabled."
     skills: ["systemd"]
+    help:
+      hints:
+        - "Ordering is set with a directive in the `[Unit]` section; use a drop-in override."
+        - "The unit has to stay running and enabled, so do not stop or disable it while changing it."
+      explanation: "`systemctl edit lab-s20.service` and enter `[Unit]` with `After=network-online.target`. Verify with `systemctl show -p After lab-s20` and check that `is-active` and `is-enabled` have not changed. A restart is not needed for the ordering to be recorded."
     checks:
       - {"type": "command", "run": "systemctl show -p After --value lab-s20.service | tr ' ' '\\n' | grep -qx network-online.target", "label": "lab-s20 is ordered after network-online.target"}
       - {"type": "service", "unit": "lab-s20.service", "active": true, "enabled": true}

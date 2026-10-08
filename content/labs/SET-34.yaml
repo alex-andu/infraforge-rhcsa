@@ -36,6 +36,11 @@ tasks:
     title: "Static IPv4"
     description: "Create the profile **`net-a`** for the interface **`dummy1`** of type **dummy** with the IPv4 address **10.77.1.1/24** (method manual) and activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "`nmcli connection add` needs the type, the interface name and a connection name."
+        - "Give the address together with the method; a static address needs method `manual`."
+      explanation: "`nmcli connection add type dummy ifname dummy1 con-name net-a ipv4.method manual ipv4.addresses 10.77.1.1/24`, then `nmcli connection up net-a`. The profile is stored as a keyfile and is activated again at boot. Verify with `ip -br addr show dummy1`."
     checks:
       - {"type": "nm_connection", "name": "net-a", "device": "dummy1", "method4": "manual", "address4": "10.77.1.1/24", "autoconnect": true}
       - {"type": "ip_address", "device": "dummy1", "cidr": "10.77.1.1/24"}
@@ -44,6 +49,11 @@ tasks:
     title: "A DNS server"
     description: "Create the profile **`net-b`** for **`dummy2`** (type dummy) with the address **10.77.2.2/24** and the DNS server **10.77.2.53**, and activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "The DNS server is a property of the IPv4 settings of the profile."
+        - "You can set it in the same `add` command as the address."
+      explanation: "`nmcli connection add type dummy ifname dummy2 con-name net-b ipv4.method manual ipv4.addresses 10.77.2.2/24 ipv4.dns 10.77.2.53`, then `nmcli connection up net-b`. Verify with `nmcli -g ipv4.dns connection show net-b`."
     checks:
       - {"type": "nm_connection", "name": "net-b", "device": "dummy2", "method4": "manual", "address4": "10.77.2.2/24", "dns4": ["10.77.2.53"]}
       - {"type": "ip_address", "device": "dummy2", "cidr": "10.77.2.2/24"}
@@ -52,6 +62,11 @@ tasks:
     title: "Static IPv6"
     description: "Create the profile **`net-c`** for **`dummy3`** (type dummy) with the IPv6 address **fd00:77:3::1/64** (method manual) and IPv4 **disabled**, and activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "IPv4 and IPv6 have separate `method` properties."
+        - "One of them has to be switched off, the other one set to manual."
+      explanation: "`nmcli connection add type dummy ifname dummy3 con-name net-c ipv4.method disabled ipv6.method manual ipv6.addresses fd00:77:3::1/64`, then `nmcli connection up net-c`. Verify with `ip -br addr show dummy3`: only the IPv6 address (plus a link-local one) appears."
     checks:
       - {"type": "nm_connection", "name": "net-c", "device": "dummy3", "method6": "manual", "address6": "fd00:77:3::1/64"}
       - {"type": "ip_address", "device": "dummy3", "cidr": "fd00:77:3::1/64"}
@@ -60,6 +75,11 @@ tasks:
     title: "Dual stack"
     description: "Create the profile **`net-d`** for **`dummy4`** (type dummy) with IPv4 **10.77.4.1/24** and IPv6 **fd00:77:4::1/64**, both manual, and activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "Both address families can be set in one `add` command."
+        - "Each family needs its own method and its own address property."
+      explanation: "`nmcli connection add type dummy ifname dummy4 con-name net-d ipv4.method manual ipv4.addresses 10.77.4.1/24 ipv6.method manual ipv6.addresses fd00:77:4::1/64`, then `nmcli connection up net-d`. Verify with `ip -br addr show dummy4`."
     checks:
       - {"type": "nm_connection", "name": "net-d", "device": "dummy4", "method4": "manual", "address4": "10.77.4.1/24", "method6": "manual", "address6": "fd00:77:4::1/64"}
       - {"type": "ip_address", "device": "dummy4", "cidr": "10.77.4.1/24"}
@@ -69,6 +89,11 @@ tasks:
     title: "Two IPv4 addresses"
     description: "Create the profile **`net-e`** for **`dummy5`** (type dummy) with **two** IPv4 addresses, **10.77.5.1/24** and **10.77.5.2/24**, and activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "The address property accepts a list."
+        - "Separate the entries with a comma in one value."
+      explanation: "`nmcli connection add type dummy ifname dummy5 con-name net-e ipv4.method manual ipv4.addresses 10.77.5.1/24,10.77.5.2/24`, then `nmcli connection up net-e`. Verify that `ip -br addr show dummy5` lists both addresses."
     checks:
       - {"type": "nm_connection", "name": "net-e", "device": "dummy5", "method4": "manual"}
       - {"type": "ip_address", "device": "dummy5", "cidr": "10.77.5.1/24"}
@@ -78,6 +103,11 @@ tasks:
     title: "Do not connect automatically"
     description: "Create the profile **`net-f`** for **`dummy6`** (type dummy) with the address **10.77.6.1/24** that does **not** connect automatically. You do not have to activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "Look for the property in the `connection.` group that controls automatic start."
+        - "Activation is not required; the stored setting is what counts."
+      explanation: "`nmcli connection add type dummy ifname dummy6 con-name net-f ipv4.method manual ipv4.addresses 10.77.6.1/24 connection.autoconnect no`. Verify with `nmcli -g connection.autoconnect connection show net-f` (`no`)."
     checks:
       - {"type": "nm_connection", "name": "net-f", "device": "dummy6", "method4": "manual", "address4": "10.77.6.1/24", "autoconnect": false}
 
@@ -85,6 +115,11 @@ tasks:
     title: "Change the address"
     description: "The profile `net-g` (interface `dummy7`) has the address 10.77.7.1/24. Change it to **10.77.7.9/24** and make it active; the old address must be gone from the interface."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "`nmcli connection modify` changes the stored profile; it does not touch the running interface."
+        - "Setting the property replaces the whole address list. Then the profile has to be brought up again."
+      explanation: "`nmcli connection modify net-g ipv4.addresses 10.77.7.9/24` followed by `nmcli connection up net-g`. Setting (not appending) replaces the old address, and re-activating applies it so the old one disappears. Verify with `ip -br addr show dummy7`."
     checks:
       - {"type": "nm_connection", "name": "net-g", "device": "dummy7", "method4": "manual", "address4": "10.77.7.9/24"}
       - {"type": "ip_address", "device": "dummy7", "cidr": "10.77.7.9/24"}
@@ -94,6 +129,11 @@ tasks:
     title: "Add a DNS server"
     description: "Give the existing profile `net-h` the DNS server **10.77.8.53**."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "The existing DNS list should stay; you only want to add one server."
+        - "A plus sign in front of the property name appends to a list."
+      explanation: "`nmcli connection modify net-h +ipv4.dns 10.77.8.53`. Without the `+` the value would replace the list. Verify with `nmcli -g ipv4.dns connection show net-h`; re-activating the profile applies it to the running system if you want that too."
     checks:
       - {"type": "nm_connection", "name": "net-h", "device": "dummy8", "dns4": ["10.77.8.53"], "method4": "manual", "address4": "10.77.8.1/24"}
 
@@ -101,6 +141,11 @@ tasks:
     title: "Stop connecting automatically"
     description: "Make the existing profile `net-i` stop connecting automatically. Its address and method stay the same."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "Automatic start is a property of the `connection` group."
+        - "Only that property changes; address and method stay."
+      explanation: "`nmcli connection modify net-i connection.autoconnect no`. Verify with `nmcli -g connection.autoconnect connection show net-i`."
     checks:
       - {"type": "nm_connection", "name": "net-i", "device": "dummy9", "autoconnect": false, "method4": "manual", "address4": "10.77.9.1/24"}
 
@@ -108,6 +153,11 @@ tasks:
     title: "Delete a profile"
     description: "Delete the profile `net-j`."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "`nmcli connection` has a subcommand to remove a profile."
+        - "List the profiles first to be sure of the name."
+      explanation: "`nmcli connection delete net-j`. This removes the stored profile (the keyfile) and brings the device down. Verify with `nmcli connection show` (no `net-j`)."
     checks:
       - {"type": "command", "run": "! nmcli -g NAME connection show | grep -qx net-j", "label": "The profile net-j no longer exists"}
 
@@ -115,6 +165,11 @@ tasks:
     title: "Rename a profile"
     description: "Rename the profile `net-k` to **`net-kk`**. Interface and address stay the same."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "The profile name is itself a property of the profile."
+        - "It is in the `connection` group and is called `id`."
+      explanation: "`nmcli connection modify net-k connection.id net-kk`. Interface and address stay because only the name changes. Verify with `nmcli connection show`."
     checks:
       - {"type": "nm_connection", "name": "net-kk", "device": "dummy11", "method4": "manual", "address4": "10.77.11.1/24"}
       - {"type": "command", "run": "! nmcli -g NAME connection show | grep -qx net-k", "label": "The old name net-k is gone"}
@@ -123,6 +178,11 @@ tasks:
     title: "Record the IPv4 address"
     description: "Write the IPv4 address setting of the profile `net-ref` (`nmcli -g ipv4.addresses`, nothing else) into **`/root/n/12.txt`**."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "`nmcli` can print a single field without labels."
+        - "Combine the terse `-g` option with the field name and `connection show NAME`."
+      explanation: "`nmcli -g ipv4.addresses connection show net-ref > /root/n/12.txt`. The `-g` option prints only the value. Verify with `cat /root/n/12.txt`."
     checks:
       - {"type": "output_file", "path": "/root/n/12.txt", "reference": "nmcli -g ipv4.addresses connection show net-ref", "sort": false}
 
@@ -130,6 +190,11 @@ tasks:
     title: "Record the IPv6 address"
     description: "Write the IPv6 address setting of `net-ref` (`nmcli -g ipv6.addresses`) into **`/root/n/13.txt`**."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "It is the same command as for IPv4, only for the other family."
+        - "Mind the field name."
+      explanation: "`nmcli -g ipv6.addresses connection show net-ref > /root/n/13.txt`. Verify with `cat /root/n/13.txt`."
     checks:
       - {"type": "output_file", "path": "/root/n/13.txt", "reference": "nmcli -g ipv6.addresses connection show net-ref", "sort": false}
 
@@ -137,6 +202,11 @@ tasks:
     title: "Record the method"
     description: "Write the IPv4 method of `net-ref` (`nmcli -g ipv4.method`) into **`/root/n/14.txt`**."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "Same pattern again: one field, no decoration."
+        - "The field is the `method` of the IPv4 group."
+      explanation: "`nmcli -g ipv4.method connection show net-ref > /root/n/14.txt`. It prints a word such as `manual` or `auto`. Verify with `cat /root/n/14.txt`."
     checks:
       - {"type": "output_file", "path": "/root/n/14.txt", "reference": "nmcli -g ipv4.method connection show net-ref", "sort": false}
 
@@ -144,6 +214,11 @@ tasks:
     title: "Record the DNS server"
     description: "Write the DNS server setting of `net-ref` (`nmcli -g ipv4.dns`) into **`/root/n/15.txt`**."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "Same pattern; the field is the DNS server list of the IPv4 group."
+        - "Use the stored setting of the profile, not `/etc/resolv.conf`."
+      explanation: "`nmcli -g ipv4.dns connection show net-ref > /root/n/15.txt`. Verify with `cat /root/n/15.txt`."
     checks:
       - {"type": "output_file", "path": "/root/n/15.txt", "reference": "nmcli -g ipv4.dns connection show net-ref", "sort": false}
 
@@ -151,6 +226,11 @@ tasks:
     title: "Record the link state"
     description: "Write the operational state of the interface `dummy12` (the second column of `ip -br link show dummy12`) into **`/root/n/16.txt`**."
     skills: ["ip-addressing"]
+    help:
+      hints:
+        - "`ip` has a brief mode for links."
+        - "The state is the second column; use `awk` or `cut` to keep only it."
+      explanation: "`ip -br link show dummy12 | awk '{print $2}' > /root/n/16.txt`. A dummy link typically reports `UNKNOWN` instead of `UP`; write whatever your system prints. Verify with `cat /root/n/16.txt`."
     checks:
       - {"type": "output_file", "path": "/root/n/16.txt", "reference": "ip -br link show dummy12 | awk '{print $2}'", "sort": false}
 
@@ -158,6 +238,11 @@ tasks:
     title: "A static route"
     description: "Give the profile `net-m` (interface `dummy13`) a static route to **10.99.0.0/24** via **10.77.13.254** and activate it again so that the route is installed."
     skills: ["networkmanager", "ip-addressing"]
+    help:
+      hints:
+        - "Static routes are a property of the IPv4 group; the value is network and gateway."
+        - "Append to the route list and re-activate, otherwise the kernel does not get the route."
+      explanation: "`nmcli connection modify net-m +ipv4.routes \"10.99.0.0/24 10.77.13.254\"` then `nmcli connection up net-m`. The gateway must be reachable on the connected network of the interface. Verify with `ip route show 10.99.0.0/24`."
     checks:
       - {"type": "route", "destination": "10.99.0.0/24", "via": "10.77.13.254"}
       - {"type": "command", "run": "nmcli -g ipv4.routes connection show net-m | grep -q '10.99.0.0/24'", "label": "The route is stored in the profile"}
@@ -166,6 +251,11 @@ tasks:
     title: "A route metric"
     description: "Set the route metric of the profile `net-n` to **500** (`ipv4.route-metric`) and re-activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "The metric is a property of the IPv4 group; the name contains `route-metric`."
+        - "A modified profile is applied only when activated again."
+      explanation: "`nmcli connection modify net-n ipv4.route-metric 500` then `nmcli connection up net-n`. Verify with `nmcli -g ipv4.route-metric connection show net-n` and `ip route show dev dummy14`."
     checks:
       - {"type": "command", "run": "nmcli -g ipv4.route-metric connection show net-n | grep -qx 500", "label": "ipv4.route-metric is 500"}
       - {"type": "nm_connection", "name": "net-n", "device": "dummy14", "method4": "manual", "address4": "10.77.14.1/24"}
@@ -174,6 +264,11 @@ tasks:
     title: "Switch IPv6 off"
     description: "The profile `net-o` has the IPv6 address fd00:77:15::1/64. Disable IPv6 in the profile (method `disabled`) and re-activate it; the address must be gone from the interface."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "Switching IPv6 off is a matter of the method of the IPv6 group."
+        - "Re-activate the profile, otherwise the kernel keeps the address."
+      explanation: "`nmcli connection modify net-o ipv6.method disabled` then `nmcli connection up net-o`. Re-activation removes the address from the interface. Verify with `ip -br addr show dummy15`."
     checks:
       - {"type": "nm_connection", "name": "net-o", "device": "dummy15", "method6": "disabled"}
       - {"type": "command", "run": "! ip -6 -o addr show dev dummy15 | grep -q fd00:77:15", "label": "The IPv6 address is gone"}
@@ -182,6 +277,11 @@ tasks:
     title: "Back to automatic addressing"
     description: "Change the IPv4 method of the profile `net-p` to **automatic** (DHCP) and remove its static address. You do not have to activate it."
     skills: ["networkmanager"]
+    help:
+      hints:
+        - "Two things change: the method and the static address."
+        - "An empty value clears an address list."
+      explanation: "`nmcli connection modify net-p ipv4.method auto ipv4.addresses \"\"`. Clear the address in the same command so no stale static address stays. Verify with `nmcli -g ipv4.method,ipv4.addresses connection show net-p`."
     checks:
       - {"type": "nm_connection", "name": "net-p", "device": "dummy16", "method4": "auto"}
       - {"type": "command", "run": "[ -z \"$(nmcli -g ipv4.addresses connection show net-p)\" ]", "label": "No static IPv4 address is stored"}

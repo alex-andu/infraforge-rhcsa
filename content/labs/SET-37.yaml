@@ -56,6 +56,11 @@ tasks:
     title: "A temporary label"
     description: "Give the directory `/srv/s01` the type **`httpd_sys_content_t`** with `chcon` (the directory itself, not its contents)."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Changing a label directly on the file or directory is done with `chcon`."
+        - "You want the type only, so look for the option that sets a type; do not add the recursive option."
+      explanation: "`chcon -t httpd_sys_content_t /srv/s01`. Without `-R` only the directory itself changes, not its contents. Check with `ls -Zd /srv/s01`; remember that a relabel would revert it."
     checks:
       - {"type": "selinux_file_type", "path": "/srv/s01", "setype": "httpd_sys_content_t"}
 
@@ -63,6 +68,11 @@ tasks:
     title: "Label a whole tree"
     description: "Give `/srv/s02` and everything below it the type **`httpd_sys_content_t`** with `chcon`."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Same tool as for a single directory, but the change must reach everything below."
+        - "`man chcon` has a recursive option, `-R`, that goes with the type option."
+      explanation: "`chcon -R -t httpd_sys_content_t /srv/s02`. Verify with `ls -ZR /srv/s02`: every entry shows the new type. This is still only a temporary label."
     checks:
       - {"type": "selinux_file_type", "path": "/srv/s02", "setype": "httpd_sys_content_t", "recursive": true}
 
@@ -70,6 +80,11 @@ tasks:
     title: "A persistent web rule"
     description: "Make `/srv/s03` and everything below it **`httpd_sys_content_t`** with a **policy rule** that survives a relabel, and apply it to the existing files."
     skills: ["selinux"]
+    help:
+      hints:
+        - "A label that survives a relabel has to be a policy rule, so think `semanage fcontext`, followed by a second command that applies it."
+        - "The path in the rule is a regular expression: it must match the directory and everything below it, e.g. a trailing group like `(/.*)?`. Applying the rule is the job of `restorecon`."
+      explanation: "`semanage fcontext -a -t httpd_sys_content_t '/srv/s03(/.*)?'` and then `restorecon -Rv /srv/s03`. The rule only stores the policy default; `restorecon` writes it onto the existing files. Verify with `ls -ZR /srv/s03` and `semanage fcontext -l -C`."
     checks:
       - {"type": "selinux_default_type", "path": "/srv/s03/data.txt", "setype": "httpd_sys_content_t"}
       - {"type": "selinux_file_type", "path": "/srv/s03", "setype": "httpd_sys_content_t", "recursive": true}
@@ -78,6 +93,11 @@ tasks:
     title: "A persistent Samba rule"
     description: "Make `/srv/s04` and everything below it **`samba_share_t`** with a policy rule, and apply it to the existing files."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Same pattern as the other persistent-label tickets: a rule first, then apply it."
+        - "The type name for Samba shares is `samba_share_t`; remember the regular expression for \"directory plus everything below\"."
+      explanation: "`semanage fcontext -a -t samba_share_t '/srv/s04(/.*)?'` then `restorecon -Rv /srv/s04`. Verify with `ls -ZR /srv/s04`; the rule itself shows in `semanage fcontext -l -C`."
     checks:
       - {"type": "selinux_default_type", "path": "/srv/s04/sub/more.txt", "setype": "samba_share_t"}
       - {"type": "selinux_file_type", "path": "/srv/s04", "setype": "samba_share_t", "recursive": true}
@@ -86,6 +106,11 @@ tasks:
     title: "Put the default label back"
     description: "The files below `/srv/s05` carry the wrong type `user_home_t`. Restore the default types (the policy default there is `var_t`)."
     skills: ["selinux"]
+    help:
+      hints:
+        - "You do not need to name the type: the policy already knows the right one for this path."
+        - "`restorecon` resets labels to the policy default; it needs a recursive option for the files below the directory."
+      explanation: "`restorecon -Rv /srv/s05`. The `-v` flag prints each change from `user_home_t` to the default type. Verify with `ls -ZR /srv/s05`."
     checks:
       - {"type": "selinux_file_type", "path": "/srv/s05", "setype": "var_t", "recursive": true}
 
@@ -93,6 +118,11 @@ tasks:
     title: "A file moved into the web root"
     description: "Move `/root/s/page6.html` to **`/var/www/html/page6.html`** (it must no longer be in `/root/s`) and make sure it has the type `httpd_sys_content_t`."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Think about what a move does to the label of a file."
+        - "After moving, the file keeps the label it had in `/root/s`. Let the policy decide the label for the new location."
+      explanation: "`mv /root/s/page6.html /var/www/html/` and then `restorecon -v /var/www/html/page6.html`. `mv` keeps the old label, `restorecon` applies the default for `/var/www/html`, which is `httpd_sys_content_t`. Check with `ls -Z /var/www/html/page6.html`."
     checks:
       - {"type": "selinux_file_type", "path": "/var/www/html/page6.html", "setype": "httpd_sys_content_t"}
       - {"type": "path_absent", "path": "/root/s/page6.html"}
@@ -101,6 +131,11 @@ tasks:
     title: "Copy and keep the label"
     description: "`/srv/s07/src.txt` has the type `httpd_sys_content_t`. Copy it to **`/srv/s07b/src.txt`** so that the copy has the **same** type."
     skills: ["selinux"]
+    help:
+      hints:
+        - "A plain `cp` gives the new file the default label of the target location, not the label of the source."
+        - "`cp` has an option to preserve attributes such as the SELinux context; see `man cp`."
+      explanation: "`cp --preserve=context /srv/s07/src.txt /srv/s07b/`. Without the option the copy would get the default label of `/srv/s07b`. Compare both with `ls -Z /srv/s07/src.txt /srv/s07b/src.txt`."
     checks:
       - {"type": "selinux_file_type", "path": "/srv/s07b/src.txt", "setype": "httpd_sys_content_t"}
       - {"type": "selinux_file_type", "path": "/srv/s07/src.txt", "setype": "httpd_sys_content_t"}
@@ -109,6 +144,11 @@ tasks:
     title: "Remove a local rule"
     description: "A local rule gives `/srv/s08` and below the type `httpd_sys_content_t`. Delete the rule and put the default type (`var_t`) back on the files."
     skills: ["selinux"]
+    help:
+      hints:
+        - "There are two parts: remove the rule from the policy, then fix the labels on disk."
+        - "`semanage fcontext` has a delete option, `-d`; deleting the rule alone does not change files that are already labelled."
+      explanation: "`semanage fcontext -d '/srv/s08(/.*)?'` and then `restorecon -Rv /srv/s08`. The expression must match the stored rule exactly; find it with `semanage fcontext -l -C`. Afterwards `ls -ZR /srv/s08` shows `var_t`."
     checks:
       - {"type": "selinux_default_type", "path": "/srv/s08/data.txt", "setype": "var_t"}
       - {"type": "selinux_file_type", "path": "/srv/s08", "setype": "var_t", "recursive": true}
@@ -117,6 +157,11 @@ tasks:
     title: "Change a local rule"
     description: "A local rule gives `/srv/s09` and below the type `httpd_sys_content_t`. Change the **rule** to `httpd_sys_rw_content_t` and apply it to the files."
     skills: ["selinux"]
+    help:
+      hints:
+        - "The rule exists already; do not add a second one."
+        - "`semanage fcontext` has a modify option, `-m`, and the files need a second step to pick up the new type."
+      explanation: "`semanage fcontext -m -t httpd_sys_rw_content_t '/srv/s09(/.*)?'` then `restorecon -Rv /srv/s09`. Adding with `-a` would fail because the rule already exists. Verify with `semanage fcontext -l -C` and `ls -ZR /srv/s09`."
     checks:
       - {"type": "selinux_default_type", "path": "/srv/s09/data.txt", "setype": "httpd_sys_rw_content_t"}
       - {"type": "selinux_file_type", "path": "/srv/s09", "setype": "httpd_sys_rw_content_t", "recursive": true}
@@ -125,6 +170,11 @@ tasks:
     title: "Label like another tree"
     description: "Make `/srv/s10web` labelled exactly like `/var/www` with **one equivalence rule** (not one rule per type), and apply it, so that `/srv/s10web/html/index.html` gets `httpd_sys_content_t`."
     skills: ["selinux"]
+    help:
+      hints:
+        - "One rule can say \"label this tree like that tree\"; look at the options of `semanage fcontext` for the word equivalence."
+        - "The option is `-e`, followed by the source path and then the target path. Apply it afterwards."
+      explanation: "`semanage fcontext -a -e /var/www /srv/s10web` and then `restorecon -Rv /srv/s10web`. Every rule for `/var/www` now also applies below `/srv/s10web`, so `html/index.html` becomes `httpd_sys_content_t`. Verify with `ls -Z /srv/s10web/html/index.html`."
     checks:
       - {"type": "selinux_default_type", "path": "/srv/s10web/html/index.html", "setype": "httpd_sys_content_t"}
       - {"type": "selinux_file_type", "path": "/srv/s10web/html/index.html", "setype": "httpd_sys_content_t"}
@@ -133,6 +183,11 @@ tasks:
     title: "The type of /etc/passwd"
     description: "Write only the **type** of `/etc/passwd` (third field of its context) into **`/root/r/11.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "`ls -Z` or `stat` shows the context, which has four colon-separated fields."
+        - "The type is the third field; cut it out with `awk -F:` or `cut -d:`."
+      explanation: "`ls -Zd /etc/passwd | awk '{print $1}' | awk -F: '{print $3}' > /root/r/11.txt`. The context is user:role:type:level, so field 3 is the type (`passwd_file_t`, to be confirmed on the VM). `cat /root/r/11.txt` should show one word."
     checks:
       - {"type": "output_file", "path": "/root/r/11.txt", "reference": "ls -Zd /etc/passwd | awk '{print $1}' | awk -F: '{print $3}'", "sort": false}
 
@@ -140,6 +195,11 @@ tasks:
     title: "A whole context"
     description: "Write the complete SELinux context of `/etc/hosts` (as `stat -c %C` prints it) into **`/root/r/12.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "`stat` can print the context directly with a format option."
+        - "The format letter is `%C`; redirect the output into the file."
+      explanation: "`stat -c %C /etc/hosts > /root/r/12.txt`. `%C` prints the complete context (user, role, type, level). Check with `cat /root/r/12.txt`."
     checks:
       - {"type": "output_file", "path": "/root/r/12.txt", "reference": "stat -c %C /etc/hosts", "sort": false}
 
@@ -147,6 +207,11 @@ tasks:
     title: "The context of a daemon"
     description: "Write the SELinux context of the main process of the `sshd` service (`ps -o label=` for its main PID) into **`/root/r/13.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "First find the main PID of the service; `systemctl show` can print a single property."
+        - "`ps` can print just the security label of a process; the property is `MainPID`."
+      explanation: "`ps -o label= -p $(systemctl show -p MainPID --value sshd) | tr -d ' ' > /root/r/13.txt`. The `=` after `label` suppresses the header and `tr` removes padding. Expect something like `system_u:system_r:sshd_t:s0-s0:c0.c1023`; verify on the VM."
     checks:
       - {"type": "output_file", "path": "/root/r/13.txt", "reference": "ps -o label= -p $(systemctl show -p MainPID --value sshd) | tr -d ' '", "sort": false}
 
@@ -154,6 +219,11 @@ tasks:
     title: "The type of /home"
     description: "Write only the type of the directory `/home` into **`/root/r/14.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Use `ls -Zd` so the directory itself is listed, not its content."
+        - "The type is the third colon-separated field of the context."
+      explanation: "`ls -Zd /home | awk '{print $1}' | awk -F: '{print $3}' > /root/r/14.txt`. `-d` lists `/home` itself. The file should contain a single type name."
     checks:
       - {"type": "output_file", "path": "/root/r/14.txt", "reference": "ls -Zd /home | awk '{print $1}' | awk -F: '{print $3}'", "sort": false}
 
@@ -161,6 +231,11 @@ tasks:
     title: "My own context"
     description: "Write the output of `id -Z` into **`/root/r/15.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "`id` has an option that prints only the security context of the current process."
+        - "It is the uppercase letter `-Z`."
+      explanation: "`id -Z > /root/r/15.txt`. It prints the context of your login shell, e.g. `unconfined_u:unconfined_r:unconfined_t:...` on a default setup (verify on the VM)."
     checks:
       - {"type": "output_file", "path": "/root/r/15.txt", "reference": "id -Z", "sort": false}
 
@@ -168,6 +243,11 @@ tasks:
     title: "The running mode"
     description: "Write the output of `getenforce` into **`/root/r/16.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "A tiny command prints the current SELinux mode."
+        - "Redirect `getenforce` into the file."
+      explanation: "`getenforce > /root/r/16.txt`. It prints `Enforcing`, `Permissive` or `Disabled`; the task expects the file to contain exactly that output."
     checks:
       - {"type": "output_file", "path": "/root/r/16.txt", "reference": "getenforce", "sort": false}
 
@@ -175,6 +255,11 @@ tasks:
     title: "The type of /tmp"
     description: "Write only the type of the directory `/tmp` into **`/root/r/17.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Same approach as for `/home`: list the directory itself with its context."
+        - "Take only the third field of the context."
+      explanation: "`ls -Zd /tmp | awk '{print $1}' | awk -F: '{print $3}' > /root/r/17.txt`. Check with `cat /root/r/17.txt`; it should be one type name."
     checks:
       - {"type": "output_file", "path": "/root/r/17.txt", "reference": "ls -Zd /tmp | awk '{print $1}' | awk -F: '{print $3}'", "sort": false}
 
@@ -182,6 +267,11 @@ tasks:
     title: "Which SELinux user is root?"
     description: "Write the SELinux user that `semanage login -l` maps to the Linux user `root` (only the SELinux user name) into **`/root/r/18.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "`semanage login -l` maps Linux users to SELinux users; it prints a table."
+        - "Select the line whose first column is `root` and print the second column."
+      explanation: "`semanage login -l | awk '$1==\"root\" {print $2}' > /root/r/18.txt`. The first column is the Linux login, the second the SELinux user. Verify with `cat /root/r/18.txt`."
     checks:
       - {"type": "output_file", "path": "/root/r/18.txt", "reference": "semanage login -l | awk '$1==\"root\" {print $2}'", "sort": false}
 
@@ -189,6 +279,11 @@ tasks:
     title: "Restore a web site"
     description: "The files below `/var/www/html/site19` have the wrong type `var_t`, so the web server cannot read them. Restore the default types."
     skills: ["selinux"]
+    help:
+      hints:
+        - "The wrong type is the problem, and the policy knows the right one for this path."
+        - "Use the relabelling tool recursively on the site directory."
+      explanation: "`restorecon -Rv /var/www/html/site19`. The built-in rule for `/var/www` gives the files `httpd_sys_content_t` in place of `var_t`. Verify with `ls -ZR /var/www/html/site19`."
     checks:
       - {"type": "selinux_file_type", "path": "/var/www/html/site19", "setype": "httpd_sys_content_t", "recursive": true}
 
@@ -196,6 +291,11 @@ tasks:
     title: "A rule for one subdirectory only"
     description: "Make **only** `/srv/s20/pub` and everything below it **`public_content_t`** (policy rule, applied). `/srv/s20` itself and `/srv/s20/data.txt` keep the default type `var_t`."
     skills: ["selinux"]
+    help:
+      hints:
+        - "The rule must cover only the `pub` subdirectory, not its parent."
+        - "Put `/srv/s20/pub` in the expression, then run `restorecon` on `/srv/s20` so you can check that the other entries are unchanged."
+      explanation: "`semanage fcontext -a -t public_content_t '/srv/s20/pub(/.*)?'` and then `restorecon -Rv /srv/s20`. Because the expression starts at `pub`, `/srv/s20` and `data.txt` keep `var_t`. Verify with `ls -ZR /srv/s20`."
     checks:
       - {"type": "selinux_default_type", "path": "/srv/s20/pub/pubfile.txt", "setype": "public_content_t"}
       - {"type": "selinux_file_type", "path": "/srv/s20/pub/pubfile.txt", "setype": "public_content_t"}

@@ -31,6 +31,11 @@ tasks:
     title: "Swap for now"
     description: "Make **{{servera.disk1}}1** a swap area and activate it. It does not have to come back after a reboot."
     skills: ["swap"]
+    help:
+      hints:
+        - "Swap needs a signature written first and then an activation step."
+        - "Two tools: one starting with `mk`, one named after switching swap on."
+      explanation: "`mkswap {{servera.disk1}}1` then `swapon {{servera.disk1}}1`. Without an fstab line it is gone after a reboot, as the ticket allows. Verify with `swapon --show`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}1", "in_fstab": false, "persistent": false}
 
@@ -38,6 +43,11 @@ tasks:
     title: "Persistent swap by UUID"
     description: "Make **{{servera.disk1}}2** a swap area, activate it and add it to `/etc/fstab` by **UUID** so that it is used after every boot."
     skills: ["swap"]
+    help:
+      hints:
+        - "After activating, the fstab line needs the UUID that `mkswap` wrote."
+        - "A swap line has `none` as mount point and `swap` as type."
+      explanation: "`mkswap {{servera.disk1}}2; swapon {{servera.disk1}}2`, then append `UUID=<uuid> none swap defaults 0 0` to `/etc/fstab` (UUID from `blkid -s UUID -o value {{servera.disk1}}2`). Verify with `swapon --show` and `findmnt --verify`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}2"}
       - {"type": "command", "run": "grep -E '^UUID=' /etc/fstab | awk '$3==\"swap\"' | grep -q \"$(blkid -s UUID -o value {{servera.disk1}}2)\"", "label": "fstab names the partition by UUID"}
@@ -46,6 +56,11 @@ tasks:
     title: "Persistent swap by label"
     description: "Make **{{servera.disk1}}3** a swap area with the label **`SWP03`**, activate it and add it to `/etc/fstab` by **label**."
     skills: ["swap"]
+    help:
+      hints:
+        - "`mkswap` has an option to set a label."
+        - "Reference it in fstab as `LABEL=...`."
+      explanation: "`mkswap -L SWP03 {{servera.disk1}}3; swapon {{servera.disk1}}3`, then add `LABEL=SWP03 none swap defaults 0 0` to `/etc/fstab`. `blkid {{servera.disk1}}3` shows the label."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}3"}
       - {"type": "command", "run": "blkid -s LABEL -o value {{servera.disk1}}3 | grep -qx SWP03", "label": "The label is SWP03"}
@@ -55,6 +70,11 @@ tasks:
     title: "A swap priority"
     description: "Make **{{servera.disk1}}4** a swap area with the priority **7**, persistent (by UUID in `/etc/fstab`, option `pri=7`) and active now."
     skills: ["swap"]
+    help:
+      hints:
+        - "Swap priority is an option in the fstab options field."
+        - "The option is written `pri=` followed by the number."
+      explanation: "`mkswap {{servera.disk1}}4`, add `UUID=<uuid> none swap pri=7 0 0` to `/etc/fstab`, then `systemctl daemon-reload; swapon -a` (or `swapon -p 7 {{servera.disk1}}4`). `swapon --show` lists priority 7."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}4"}
       - {"type": "command", "run": "swapon --show=NAME,PRIO --noheadings --raw | awk -v d=$(readlink -f {{servera.disk1}}4) '$1==d && $2==7 {f=1} END{exit !f}'", "label": "The priority in use is 7"}
@@ -64,6 +84,11 @@ tasks:
     title: "A priority at runtime"
     description: "Make **{{servera.disk1}}5** a swap area and activate it with the priority **5** (runtime only)."
     skills: ["swap"]
+    help:
+      hints:
+        - "`swapon` itself accepts a priority option, so no fstab is needed."
+        - "Check `man swapon` for `-p`."
+      explanation: "`mkswap {{servera.disk1}}5; swapon -p 5 {{servera.disk1}}5`. Verify with `swapon --show` (column PRIO). It is not persistent, which is what the ticket wants."
     checks:
       - {"type": "command", "run": "swapon --show=NAME,PRIO --noheadings --raw | awk -v d=$(readlink -f {{servera.disk1}}5) '$1==d && $2==5 {f=1} END{exit !f}'", "label": "The area is active with priority 5", "persistent": false}
 
@@ -71,6 +96,11 @@ tasks:
     title: "A persistent swap file"
     description: "Create a swap **file** `/swapfile05` of **256 MiB** with mode `0600`, activate it and add it to `/etc/fstab`."
     skills: ["swap"]
+    help:
+      hints:
+        - "A swap file is a normal file with fixed size, mode 0600 and no holes."
+        - "`dd` or `fallocate` creates it; then the same `mkswap`/`swapon` steps as for a partition."
+      explanation: "`dd if=/dev/zero of=/swapfile05 bs=1M count=256`, `chmod 600 /swapfile05`, `mkswap /swapfile05`, `swapon /swapfile05`, and the fstab line `/swapfile05 none swap defaults 0 0`. Verify with `swapon --show` (TYPE file)."
     checks:
       - {"type": "swap", "device": "/swapfile05", "min_mib": 250}
       - {"type": "mode", "path": "/swapfile05", "mode": "0600"}
@@ -79,6 +109,11 @@ tasks:
     title: "A temporary swap file"
     description: "Create a swap file `/swapfile06` of **128 MiB** with mode `0600` and activate it (runtime only, no fstab entry)."
     skills: ["swap"]
+    help:
+      hints:
+        - "Same as the persistent swap file, minus the fstab line."
+        - "Do not skip `chmod`: `swapon` warns about unsafe permissions."
+      explanation: "`dd if=/dev/zero of=/swapfile06 bs=1M count=128`, `chmod 600 /swapfile06`, `mkswap /swapfile06`, `swapon /swapfile06`. Check with `swapon --show`; no `/etc/fstab` change."
     checks:
       - {"type": "swap", "device": "/swapfile06", "min_mib": 124, "in_fstab": false, "persistent": false}
       - {"type": "mode", "path": "/swapfile06", "mode": "0600"}
@@ -87,6 +122,11 @@ tasks:
     title: "Switch swap off"
     description: "**{{servera.disk1}}7** is active swap (not in fstab). Deactivate it; do not destroy its signature."
     skills: ["swap"]
+    help:
+      hints:
+        - "There is a command that is the opposite of `swapon`."
+        - "It only switches the area off; the signature on the partition stays."
+      explanation: "`swapoff {{servera.disk1}}7`. The area disappears from `swapon --show` while `blkid {{servera.disk1}}7` still reports `TYPE=\"swap\"`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}7", "active": false, "in_fstab": false}
       - {"type": "command", "run": "[ \"$(blkid -s TYPE -o value {{servera.disk1}}7)\" = swap ]", "label": "The swap signature is still there"}
@@ -95,6 +135,11 @@ tasks:
     title: "Remove a swap area for good"
     description: "**{{servera.disk1}}8** is a swap area configured in `/etc/fstab`. Deactivate it **and** remove its fstab line, so that it is not used after a reboot."
     skills: ["swap"]
+    help:
+      hints:
+        - "Two steps: stop using it now, and stop using it at the next boot."
+        - "Find the fstab line by the UUID of the partition and delete only that line."
+      explanation: "`swapoff {{servera.disk1}}8`, then delete the line with this partition's UUID from `/etc/fstab` (get it with `blkid -s UUID -o value {{servera.disk1}}8`, then edit the file or use `sed -i '/UUID=<uuid>/d'`), then `systemctl daemon-reload`. Verify with `swapon --show` and `grep swap /etc/fstab`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}8", "active": false, "in_fstab": false}
       - {"type": "command", "run": "! grep -v '^#' /etc/fstab | grep -q \"$(blkid -s UUID -o value {{servera.disk1}}8)\"", "label": "fstab no longer names the partition"}
@@ -103,6 +148,11 @@ tasks:
     title: "Record a priority"
     description: "Write the priority of the active swap area **{{servera.disk1}}6** (only the number) into **`/root/w/09.txt`**."
     skills: ["swap"]
+    help:
+      hints:
+        - "`swapon --show` can select its output columns; look for the priority column."
+        - "The output must contain only the number; use `--noheadings` and filter for the right device."
+      explanation: "`swapon --show=NAME,PRIO --noheadings --raw | awk '$1==\"{{servera.disk1}}6\" {print $2}' > /root/w/09.txt`. The device is shown by its real name, so match on that. Check the file content afterwards."
     checks:
       - {"type": "output_file", "path": "/root/w/09.txt", "reference": "swapon --show=NAME,PRIO --noheadings --raw | awk -v d=$(readlink -f {{servera.disk1}}6) '$1==d {print $2}'", "sort": false}
 
@@ -110,6 +160,11 @@ tasks:
     title: "Record a swap size"
     description: "Write the size in bytes of the active swap area **{{servera.disk1}}6** (only the number, as `swapon --bytes` reports it) into **`/root/w/10.txt`**."
     skills: ["swap"]
+    help:
+      hints:
+        - "`swapon --bytes` reports sizes in bytes."
+        - "Select the SIZE column and filter the row of the partition."
+      explanation: "`swapon --bytes --show=NAME,SIZE --noheadings --raw | awk '$1==\"{{servera.disk1}}6\" {print $2}' > /root/w/10.txt`. Verify with `cat /root/w/10.txt`: only digits."
     checks:
       - {"type": "output_file", "path": "/root/w/10.txt", "reference": "swapon --show=NAME,SIZE --bytes --noheadings --raw | awk -v d=$(readlink -f {{servera.disk1}}6) '$1==d {print $2}'", "sort": false}
 
@@ -117,6 +172,11 @@ tasks:
     title: "Record a swap type"
     description: "Write the type (`partition` or `file`) of the swap area **{{servera.disk1}}6** as `swapon` reports it into **`/root/w/11.txt`**."
     skills: ["swap"]
+    help:
+      hints:
+        - "`swapon --show` has a TYPE column."
+        - "The value is either `partition` or `file`."
+      explanation: "`swapon --show=NAME,TYPE --noheadings --raw | awk '$1==\"{{servera.disk1}}6\" {print $2}' > /root/w/11.txt`. Expect `partition`."
     checks:
       - {"type": "output_file", "path": "/root/w/11.txt", "reference": "swapon --show=NAME,TYPE --noheadings --raw | awk -v d=$(readlink -f {{servera.disk1}}6) '$1==d {print $2}'", "sort": false}
 
@@ -124,6 +184,11 @@ tasks:
     title: "Format without activating"
     description: "Turn **{{servera.disk1}}9** into a swap area labeled **`SWP09`** but leave it **inactive** and out of `/etc/fstab`."
     skills: ["swap"]
+    help:
+      hints:
+        - "Only prepare it: write the signature with a label and stop there."
+        - "Do not run `swapon` and do not edit fstab."
+      explanation: "`mkswap -L SWP09 {{servera.disk1}}9`. Verify with `blkid {{servera.disk1}}9` (LABEL and TYPE swap) and that `swapon --show` does not list it."
     checks:
       - {"type": "command", "run": "[ \"$(blkid -s TYPE -o value {{servera.disk1}}9)\" = swap ] && blkid -s LABEL -o value {{servera.disk1}}9 | grep -qx SWP09", "label": "The partition is swap labeled SWP09"}
       - {"type": "swap", "device": "{{servera.disk1}}9", "active": false, "in_fstab": false}
@@ -132,6 +197,11 @@ tasks:
     title: "A chosen swap UUID"
     description: "Turn **{{servera.disk1}}10** into a swap area with the UUID **`22222222-3333-4444-5555-666666666666`**. It does not have to be activated."
     skills: ["swap"]
+    help:
+      hints:
+        - "`mkswap` can be told which UUID to use."
+        - "Look at `man mkswap` for the uppercase `-U` option."
+      explanation: "`mkswap -U 22222222-3333-4444-5555-666666666666 {{servera.disk1}}10`. Verify with `blkid {{servera.disk1}}10`; no activation is needed."
     checks:
       - {"type": "command", "run": "blkid -s UUID -o value {{servera.disk1}}10 | grep -qx 22222222-3333-4444-5555-666666666666", "label": "The UUID is the requested one"}
       - {"type": "command", "run": "[ \"$(blkid -s TYPE -o value {{servera.disk1}}10)\" = swap ]", "label": "The partition is swap"}
@@ -140,6 +210,11 @@ tasks:
     title: "Two swap areas"
     description: "Make both **{{servera.disk1}}11** and **{{servera.disk1}}12** swap areas, active now and at every boot (fstab by UUID)."
     skills: ["swap"]
+    help:
+      hints:
+        - "Do the single-partition recipe twice, once per partition."
+        - "One fstab line per area, each by its own UUID."
+      explanation: "`mkswap` both `{{servera.disk1}}11` and `{{servera.disk1}}12`, add a `UUID=<uuid> none swap defaults 0 0` line for each, then `systemctl daemon-reload; swapon -a`. Verify with `swapon --show`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}11"}
       - {"type": "swap", "device": "{{servera.disk1}}12"}
@@ -148,6 +223,11 @@ tasks:
     title: "Activate what fstab lists"
     description: "**{{servera.disk1}}13** is listed in `/etc/fstab` as swap but is not active. Activate it now (not by rebooting)."
     skills: ["swap"]
+    help:
+      hints:
+        - "The fstab line is already there; you only have to switch the area on."
+        - "There is a swapon mode that activates everything listed in fstab."
+      explanation: "`swapon {{servera.disk1}}13` or `swapon -a` after `systemctl daemon-reload`. Verify with `swapon --show`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}13"}
 
@@ -155,6 +235,11 @@ tasks:
     title: "Swap by device name"
     description: "Make **{{servera.disk1}}14** a swap area and add it to `/etc/fstab` using the **device name** `{{servera.disk1}}14` (not UUID or label). Activate it."
     skills: ["swap"]
+    help:
+      hints:
+        - "The first fstab field is the plain device path here."
+        - "Format and activate as usual."
+      explanation: "`mkswap {{servera.disk1}}14; swapon {{servera.disk1}}14`, then add `{{servera.disk1}}14 none swap defaults 0 0` to `/etc/fstab`. Verify with `swapon --show` and `findmnt --verify`."
     checks:
       - {"type": "swap", "device": "{{servera.disk1}}14"}
       - {"type": "command", "run": "awk '$1==\"{{servera.disk1}}14\" && $3==\"swap\"' /etc/fstab | grep -q .", "label": "fstab uses the device name"}
@@ -163,6 +248,11 @@ tasks:
     title: "A third swap file"
     description: "Create a swap file `/swapfile18` of **192 MiB** (mode `0600`), activate it and make it persistent."
     skills: ["swap"]
+    help:
+      hints:
+        - "`fallocate` can reserve the space instantly instead of writing zeros."
+        - "Permissions must be 0600 before `swapon`; and the file needs an fstab line to persist."
+      explanation: "`fallocate -l 192M /swapfile18`, `chmod 600 /swapfile18`, `mkswap /swapfile18`, `swapon /swapfile18`, and `/swapfile18 none swap defaults 0 0` in `/etc/fstab`. If `swapon` rejects the file (holes), recreate it with `dd` instead. Verify with `swapon --show`."
     checks:
       - {"type": "swap", "device": "/swapfile18", "min_mib": 188}
       - {"type": "mode", "path": "/swapfile18", "mode": "0600"}
@@ -171,6 +261,11 @@ tasks:
     title: "Tune the swappiness"
     description: "Set the kernel parameter `vm.swappiness` to **20**, now and permanently (in a file under `/etc/sysctl.d`)."
     skills: ["swap", "tuning"]
+    help:
+      hints:
+        - "Kernel parameters are changed with `sysctl`; permanent ones live in a file under `/etc/sysctl.d`."
+        - "One command applies a file immediately; look at `sysctl -p`."
+      explanation: "`echo 'vm.swappiness = 20' > /etc/sysctl.d/90-swappiness.conf; sysctl -p /etc/sysctl.d/90-swappiness.conf`. Verify with `sysctl vm.swappiness`."
     checks:
       - {"type": "command", "run": "[ \"$(sysctl -n vm.swappiness)\" = 20 ]", "label": "vm.swappiness is 20 now"}
       - {"type": "command", "run": "grep -rhEq '^[[:space:]]*vm\\.swappiness[[:space:]]*=[[:space:]]*20[[:space:]]*$' /etc/sysctl.d /etc/sysctl.conf", "label": "vm.swappiness = 20 is configured under /etc"}
@@ -179,6 +274,11 @@ tasks:
     title: "Record the RAM size"
     description: "Write the total physical memory in MiB (only the number, the `total` column of `free -m`) into **`/root/w/20.txt`**."
     skills: ["swap"]
+    help:
+      hints:
+        - "`free -m` shows memory in MiB; take the `total` column of the `Mem:` row."
+        - "Use `awk` to print just that field."
+      explanation: "`free -m | awk '/^Mem:/ {print $2}' > /root/w/20.txt`. Check that the file holds only the number."
     checks:
       - {"type": "output_file", "path": "/root/w/20.txt", "reference": "free -m | awk '/^Mem:/ {print $2}'", "sort": false}
 

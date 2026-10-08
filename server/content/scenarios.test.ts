@@ -68,6 +68,7 @@ describe.each(envs)('%s', (_id, env) => {
     for (const t of env.tasks) {
       resolveFacts(t.description, facts);
       for (const h of t.hints) resolveFacts(h, facts);
+      if (t.help) { for (const h of t.help.hints) resolveFacts(h, facts); resolveFacts(t.help.explanation, facts); }
       for (const s of t.steps) for (const v of [s.command, s.expected, s.verify, s.explain, s.why]) if (v) resolveFacts(v, facts);
     }
     resolveFacts(env.solution, facts);

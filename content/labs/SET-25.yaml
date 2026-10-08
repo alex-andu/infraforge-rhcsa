@@ -28,6 +28,11 @@ tasks:
     title: "A 500 MiB partition"
     description: "On **{{servera.disk1}}** create a partition of **500 MiB** named **`p-one`**. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "`parted` is the GPT-aware tool; start by looking at the existing layout and the free space."
+        - "`mkpart` takes a name, a start and an end. The end is the start plus the size."
+      explanation: "`parted -s {{servera.disk1}} print free` shows where free space begins; then `parted -s {{servera.disk1}} mkpart p-one START END` with END = START + 500MiB, for example `1MiB 501MiB` on an empty disk. Verify with `parted -s {{servera.disk1}} print`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk1}}", "name": "p-one", "min_mib": 483, "max_mib": 517, "parttype": "any"}
 
@@ -35,6 +40,11 @@ tasks:
     title: "A 300 MiB partition"
     description: "On **{{servera.disk1}}** create a partition of **300 MiB** named **`p-two`**. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Read the layout with `print free` first; earlier partitions on this disk may already use space."
+        - "The start of the new partition is where the previous one ends."
+      explanation: "Find the next free start with `parted -s {{servera.disk1}} print free`, then `parted -s {{servera.disk1}} mkpart p-two START END` with a 300 MiB span. The word after `mkpart` is the GPT name. Verify with `print`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk1}}", "name": "p-two", "min_mib": 289, "max_mib": 311, "parttype": "any"}
 
@@ -42,6 +52,11 @@ tasks:
     title: "A partition for LVM"
     description: "On **{{servera.disk1}}** create a partition of **1024 MiB** named **`p-lvm`**, flagged as **Linux LVM** (the `lvm` flag). Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Create the partition first, then set a flag on it."
+        - "The flag is named `lvm`; you set it with `parted set` on the partition number."
+      explanation: "Read the free space, then `parted -s {{servera.disk1}} mkpart p-lvm START END` (1024 MiB) and `parted -s {{servera.disk1}} set N lvm on`, N being the new partition's number. Verify with `parted -s {{servera.disk1}} print`: the Flags column shows `lvm`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk1}}", "name": "p-lvm", "min_mib": 991, "max_mib": 1056, "parttype": "lvm"}
 
@@ -49,6 +64,11 @@ tasks:
     title: "A swap partition"
     description: "On **{{servera.disk1}}** create a partition of **256 MiB** named **`p-swap`**, typed as **Linux swap**. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Same routine as for the LVM partition, with a different flag."
+        - "The flag that marks swap is called `swap`."
+      explanation: "`parted -s {{servera.disk1}} mkpart p-swap START END` (256 MiB), then `parted -s {{servera.disk1}} set N swap on`. On GPT this sets the Linux swap partition type. Verify with `print`; the file system is created later with `mkswap`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk1}}", "name": "p-swap", "min_mib": 246, "max_mib": 265, "parttype": "swap"}
 
@@ -56,6 +76,11 @@ tasks:
     title: "A Linux data partition"
     description: "On **{{servera.disk1}}** create a partition of **400 MiB** named **`p-linux`** of the plain **Linux** type. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "A partition created without any flag already has the ordinary Linux file system type on GPT."
+        - "Just create it with the right size and name."
+      explanation: "`parted -s {{servera.disk1}} mkpart p-linux START END` with a 400 MiB span. No flag is needed. Verify with `parted -s {{servera.disk1}} print`; `lsblk -o NAME,SIZE,PARTTYPENAME` shows the type."
     checks:
       - {"type": "partition", "disk": "{{servera.disk1}}", "name": "p-linux", "min_mib": 386, "max_mib": 414, "parttype": "linux"}
 
@@ -63,6 +88,11 @@ tasks:
     title: "A 2 GiB partition"
     description: "On **{{servera.disk2}}** create a partition of **2048 MiB** named **`p-big`**. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Check the free space on this disk before choosing a start."
+        - "2048 MiB is 2 GiB; end = start + 2048MiB."
+      explanation: "`parted -s {{servera.disk2}} print free`, then `parted -s {{servera.disk2}} mkpart p-big START END` with a 2048 MiB span. Verify with `print` and `lsblk`; size tolerance is a few MiB."
     checks:
       - {"type": "partition", "disk": "{{servera.disk2}}", "name": "p-big", "min_mib": 1984, "max_mib": 2111, "parttype": "any"}
 
@@ -70,6 +100,11 @@ tasks:
     title: "Another small partition"
     description: "On **{{servera.disk2}}** create a partition of **150 MiB** named **`p-boot`**. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Read `print free` first."
+        - "Start where free space starts, end 150 MiB later."
+      explanation: "`parted -s {{servera.disk2}} mkpart p-boot START END` with a 150 MiB span. Verify with `parted -s {{servera.disk2}} print`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk2}}", "name": "p-boot", "min_mib": 143, "max_mib": 156, "parttype": "any"}
 
@@ -77,6 +112,11 @@ tasks:
     title: "A data partition"
     description: "On **{{servera.disk2}}** create a partition of **250 MiB** named **`p-data`**. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Read `print free` first; the previous tickets on this disk may have used space."
+        - "250 MiB span."
+      explanation: "`parted -s {{servera.disk2}} mkpart p-data START END` with a 250 MiB span, START taken from the free-space listing. Verify with `parted -s {{servera.disk2}} print`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk2}}", "name": "p-data", "min_mib": 240, "max_mib": 259, "parttype": "any"}
 
@@ -84,6 +124,11 @@ tasks:
     title: "A logs partition"
     description: "On **{{servera.disk2}}** create a partition of **350 MiB** named **`p-logs`**. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Find the next free start with `print free`."
+        - "350 MiB span."
+      explanation: "`parted -s {{servera.disk2}} mkpart p-logs START END` with a 350 MiB span. Verify with `parted -s {{servera.disk2}} print`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk2}}", "name": "p-logs", "min_mib": 337, "max_mib": 362, "parttype": "any"}
 
@@ -91,6 +136,11 @@ tasks:
     title: "A cache partition"
     description: "On **{{servera.disk2}}** create a partition of **450 MiB** named **`p-cache`**. Do not change the existing partitions or the label."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Find the next free start with `print free`."
+        - "450 MiB span."
+      explanation: "`parted -s {{servera.disk2}} mkpart p-cache START END` with a 450 MiB span. Verify with `parted -s {{servera.disk2}} print`. Never recreate the label with `mklabel`: it would erase the other partitions."
     checks:
       - {"type": "partition", "disk": "{{servera.disk2}}", "name": "p-cache", "min_mib": 434, "max_mib": 465, "parttype": "any"}
 
@@ -98,6 +148,11 @@ tasks:
     title: "The partition at the end"
     description: "On **{{servera.disk1}}** create a partition named **`p-spare`** of about 128 MiB."
     skills: ["partitions"]
+    help:
+      hints:
+        - "Same as the other partitions, only the size is approximate."
+        - "The name is the first argument after `mkpart`."
+      explanation: "`parted -s {{servera.disk1}} mkpart p-spare START END` with a span of about 128 MiB. Verify with `parted -s {{servera.disk1}} print`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk1}}", "name": "p-spare", "min_mib": 124, "max_mib": 134}
 
@@ -105,6 +160,11 @@ tasks:
     title: "Delete one partition"
     description: "On **{{servera.disk3}}** delete the partition named `old2` only. `old1` and `old3` must stay untouched."
     skills: ["partitions"]
+    help:
+      hints:
+        - "`parted` removes a partition by number; find the number of `old2` first."
+        - "The subcommand is `rm`."
+      explanation: "`parted -s {{servera.disk3}} print` shows which number carries `old2` (normally 2), then `parted -s {{servera.disk3}} rm 2`. On GPT the other partitions keep their numbers. Verify with `print`: `old1` and `old3` remain."
     checks:
       - {"type": "partition", "disk": "{{servera.disk3}}", "name": "old1", "min_mib": 190, "max_mib": 210}
       - {"type": "partition", "disk": "{{servera.disk3}}", "name": "old3", "min_mib": 190, "max_mib": 210}
@@ -114,6 +174,11 @@ tasks:
     title: "Rename a partition"
     description: "On **{{servera.disk3}}** change the name of the partition `old3` to **`archive3`** (the size stays)."
     skills: ["partitions"]
+    help:
+      hints:
+        - "`parted` has a subcommand that changes a GPT partition's name."
+        - "You need the partition number of `old3` and the new name."
+      explanation: "`parted -s {{servera.disk3}} name 3 archive3` (check the number of `old3` with `print` first). Only the name changes, the size stays. Verify with `parted -s {{servera.disk3}} print`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk3}}", "name": "archive3", "min_mib": 190, "max_mib": 210}
       - {"type": "command", "run": "! parted -s {{servera.disk3}} print | grep -qw old3", "label": "old3 no longer exists under its old name"}
@@ -122,6 +187,11 @@ tasks:
     title: "Change the partition type"
     description: "On **{{servera.disk3}}** flag the partition `old1` as **Linux LVM** without changing its size."
     skills: ["partitions"]
+    help:
+      hints:
+        - "The same `set` subcommand as for creating an LVM partition, applied to an existing partition."
+        - "The partition is `old1`; check its number."
+      explanation: "`parted -s {{servera.disk3}} set 1 lvm on`. This changes only the type flag, so the size is untouched. Verify with `parted -s {{servera.disk3}} print`: Flags shows `lvm`."
     checks:
       - {"type": "partition", "disk": "{{servera.disk3}}", "name": "old1", "parttype": "lvm", "min_mib": 190, "max_mib": 210}
 
@@ -129,6 +199,11 @@ tasks:
     title: "Record the partition table type"
     description: "Write the partition table type of **{{servera.disk1}}** (only the word that `parted print` shows after `Partition Table:`) into **`/root/d/15.txt`**."
     skills: ["block-devices"]
+    help:
+      hints:
+        - "`parted print` shows a `Partition Table:` line."
+        - "`awk` can print its third word."
+      explanation: "`parted -s {{servera.disk1}} print | awk '/^Partition Table:/ {print $3}' > /root/d/15.txt`. The value should be `gpt`. Verify with `cat /root/d/15.txt`."
     checks:
       - {"type": "output_file", "path": "/root/d/15.txt", "reference": "parted -s {{servera.disk1}} print | awk '/^Partition Table:/ {print $3}'", "sort": false}
 
@@ -136,6 +211,11 @@ tasks:
     title: "Record a disk size"
     description: "Write the size of **{{servera.disk2}}** in bytes (only the number) into **`/root/d/16.txt`**."
     skills: ["block-devices"]
+    help:
+      hints:
+        - "`lsblk` can print exact byte counts."
+        - "Use options for bytes, no header, and the SIZE column; restrict to the whole disk."
+      explanation: "`lsblk -bdno SIZE {{servera.disk2}} > /root/d/16.txt`. `-b` gives bytes, `-d` suppresses partitions, `-n` removes the header. Verify with `cat /root/d/16.txt`."
     checks:
       - {"type": "output_file", "path": "/root/d/16.txt", "reference": "lsblk -bdno SIZE {{servera.disk2}}", "sort": false}
 
@@ -143,6 +223,11 @@ tasks:
     title: "Record the sector size"
     description: "Write the logical sector size of **{{servera.disk3}}** in bytes (only the number) into **`/root/d/17.txt`**."
     skills: ["block-devices"]
+    help:
+      hints:
+        - "`blockdev` can ask the kernel about a block device."
+        - "Look for the option that reports the logical sector size."
+      explanation: "`blockdev --getss {{servera.disk3}} > /root/d/17.txt`. The usual value is 512 (verify). Another source is `cat /sys/block/DISK/queue/logical_block_size`."
     checks:
       - {"type": "output_file", "path": "/root/d/17.txt", "reference": "blockdev --getss {{servera.disk3}}", "sort": false}
 
@@ -150,6 +235,11 @@ tasks:
     title: "List the disks"
     description: "Write the names and sizes of all whole disks (no partitions, no header, as `lsblk -dn -o NAME,SIZE` prints them), sorted, into **`/root/d/18.txt`**."
     skills: ["block-devices"]
+    help:
+      hints:
+        - "`lsblk` can be limited to whole disks and to chosen columns."
+        - "The task names the exact options; add `sort` and redirect."
+      explanation: "`lsblk -dn -o NAME,SIZE | sort > /root/d/18.txt`. `-d` leaves out partitions, `-n` the header. Verify with `cat /root/d/18.txt`; the output includes the system disk as well."
     checks:
       - {"type": "output_file", "path": "/root/d/18.txt", "reference": "lsblk -dn -o NAME,SIZE | sort", "sort": false}
 
@@ -157,6 +247,11 @@ tasks:
     title: "Which kind of device?"
     description: "Write the device type (`disk` or `part`) of **{{servera.disk1}}** as `lsblk -dno TYPE` prints it into **`/root/d/19.txt`**."
     skills: ["block-devices"]
+    help:
+      hints:
+        - "`lsblk -dno TYPE` is already named in the task."
+        - "Pass the device and redirect the output."
+      explanation: "`lsblk -dno TYPE {{servera.disk1}} > /root/d/19.txt`. For a whole disk the answer is `disk`. Verify with `cat /root/d/19.txt`."
     checks:
       - {"type": "output_file", "path": "/root/d/19.txt", "reference": "lsblk -dno TYPE {{servera.disk1}}", "sort": false}
 
@@ -164,6 +259,11 @@ tasks:
     title: "Is it rotational?"
     description: "Write the value of the kernel attribute `rotational` for **{{servera.disk2}}** (the file `/sys/block/<name>/queue/rotational`) into **`/root/d/20.txt`**."
     skills: ["block-devices"]
+    help:
+      hints:
+        - "The kernel exposes the value under `/sys/block/<name>/queue/`."
+        - "You need the disk's kernel name without `/dev/`; `basename` or `lsblk` can give it."
+      explanation: "`cat /sys/block/$(basename $(readlink -f {{servera.disk2}}))/queue/rotational > /root/d/20.txt`. The value is 0 for non-rotating and 1 for rotating media. Verify with `cat /root/d/20.txt`."
     checks:
       - {"type": "output_file", "path": "/root/d/20.txt", "reference": "cat /sys/block/$(basename $(readlink -f {{servera.disk2}}))/queue/rotational", "sort": false}
 

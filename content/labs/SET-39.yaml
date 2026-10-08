@@ -37,6 +37,12 @@ tasks:
     title: "A site on its own port"
     description: "Serve the content of **`/srv/w01`** on the TCP port **8001** (a new `Listen` and a virtual host in a file of its own). SELinux stays enforcing; the port must also be open in the firewall (public zone)."
     skills: ["web-server", "selinux", "firewalld"]
+    help:
+      hints:
+        - "You need three layers: Apache (a `Listen` and a virtual host), SELinux (content label and port label) and the firewall."
+        - "Put the Apache part in its own file in `/etc/httpd/conf.d`. Content outside `/var/www` also needs `Require all granted` in a `<Directory>` block."
+        - "Check the labels with `ls -Zd /srv/w01` and `semanage port -l | grep http_port_t`; the firewall needs the port in the public zone, permanent and then reloaded."
+      explanation: "Write `/etc/httpd/conf.d/w01.conf` with `Listen 8001` and a `<VirtualHost *:8001>` that has `DocumentRoot /srv/w01` and a `<Directory /srv/w01>` with `Require all granted`. Then `semanage fcontext -a -t httpd_sys_content_t '/srv/w01(/.*)?'; restorecon -R /srv/w01`, `semanage port -a -t http_port_t -p tcp 8001`, `firewall-cmd --permanent --add-port=8001/tcp; firewall-cmd --reload`, `apachectl configtest && systemctl reload httpd`. Test with `curl http://localhost:8001/`."
     checks:
       - {"type": "http", "url": "http://localhost:8001/", "status": 200, "body_regex": "Site 8001 root"}
       - {"type": "selinux_port", "port": 8001, "protocol": "tcp", "setype": "http_port_t"}
@@ -47,6 +53,11 @@ tasks:
     title: "A second site on its own port"
     description: "Serve the content of **`/srv/w02`** on the TCP port **8002**, with a persistent SELinux label for the content and the port and the firewall port open (public zone)."
     skills: ["web-server", "selinux", "firewalld"]
+    help:
+      hints:
+        - "Same layers as the other custom-port site: Apache config, SELinux labels and the firewall."
+        - "The task says persistent for both the content label and the port label, so both need `semanage` rules, not `chcon`."
+      explanation: "Create a config file with `Listen 8002` and a virtual host for `/srv/w02` (with `Require all granted` in a `<Directory>` block). Then `semanage fcontext -a -t httpd_sys_content_t '/srv/w02(/.*)?'; restorecon -R /srv/w02`, `semanage port -a -t http_port_t -p tcp 8002`, open the port with `firewall-cmd --permanent --add-port=8002/tcp` and `--reload`. Run `apachectl configtest && systemctl reload httpd` and test with `curl http://localhost:8002/`."
     checks:
       - {"type": "http", "url": "http://localhost:8002/", "status": 200, "body_regex": "Site 8002 root"}
       - {"type": "selinux_port", "port": 8002, "protocol": "tcp", "setype": "http_port_t"}
@@ -57,6 +68,11 @@ tasks:
     title: "A directory listing"
     description: "Serve **`/var/www/w03`** (it has no index file) on port **81** so that a request for `/` shows a **directory listing** that includes `report.txt`."
     skills: ["web-server"]
+    help:
+      hints:
+        - "A directory listing is produced by a mod_autoindex option; look at `Options` in the Apache manual."
+        - "Set `Options +Indexes` inside the `<Directory>` for the site, and remember `Require all granted` and a `Listen` for the port."
+      explanation: "Create `/etc/httpd/conf.d/w03.conf` with `Listen 81` and a virtual host on `*:81` for `/var/www/w03` whose `<Directory>` has `Options +Indexes` and `Require all granted`. Run `apachectl configtest && systemctl reload httpd`. Check with `curl http://localhost:81/`; the listing should contain `report.txt`. Port 81 should already be an allowed web port, but confirm with `semanage port -l | grep http_port_t`."
     checks:
       - {"type": "http", "url": "http://localhost:81/", "status": 200, "body_regex": "report.txt"}
 
@@ -64,6 +80,11 @@ tasks:
     title: "A different index file"
     description: "Serve **`/var/www/w04`** on port **488**. The page to show for `/` is `home.html` (there is no `index.html`)."
     skills: ["web-server"]
+    help:
+      hints:
+        - "Which file Apache serves for `/` is controlled by a directive with `Index` in its name."
+        - "It takes a list of file names; the default list does not contain `home.html`."
+      explanation: "In a new file in `/etc/httpd/conf.d` define `Listen 488` and a virtual host on `*:488` for `/var/www/w04` with `DirectoryIndex home.html`. Then `apachectl configtest && systemctl reload httpd` and test with `curl http://localhost:488/`."
     checks:
       - {"type": "http", "url": "http://localhost:488/", "status": 200, "body_regex": "Home w04"}
 
@@ -71,6 +92,11 @@ tasks:
     title: "A log of its own"
     description: "Serve **`/var/www/w05`** on port **8008** and write its requests to the access log **`/var/log/httpd/w05_access.log`**."
     skills: ["web-server"]
+    help:
+      hints:
+        - "A per-site access log is set inside the virtual host with a log directive."
+        - "The directive is `CustomLog` followed by the file and the name of a log format; `combined` is predefined."
+      explanation: "Use a virtual host on `*:8008` for `/var/www/w05` with `CustomLog /var/log/httpd/w05_access.log combined`, plus `Listen 8008` in the same file. Reload after `apachectl configtest`, then request the site with `curl http://localhost:8008/` and look at `/var/log/httpd/w05_access.log` to verify."
     checks:
       - {"type": "http", "url": "http://localhost:8008/", "status": 200, "body_regex": "Site w05"}
       - {"type": "command", "run": "curl -s -o /dev/null http://localhost:8008/; sleep 1; test -s /var/log/httpd/w05_access.log", "label": "The w05 access log has entries"}
@@ -79,6 +105,11 @@ tasks:
     title: "An alias outside the site"
     description: "On port **8009** the URL `/docs/guide.html` must show the file `/var/www/w06docs/guide.html` (an `Alias`). The port needs a virtual host of its own with any document root below `/var/www`."
     skills: ["web-server"]
+    help:
+      hints:
+        - "An `Alias` maps a URL path to a directory that is outside the document root."
+        - "Mind the matching `<Directory>` block with `Require all granted` for the aliased path if access is denied."
+      explanation: "In a file under `/etc/httpd/conf.d`: `Listen 8009`, a virtual host on `*:8009` with some `DocumentRoot` below `/var/www`, `Alias /docs /var/www/w06docs` and, if needed, a `<Directory /var/www/w06docs>` with `Require all granted`. After `apachectl configtest && systemctl reload httpd`, check `curl http://localhost:8009/docs/guide.html`."
     checks:
       - {"type": "http", "url": "http://localhost:8009/docs/guide.html", "status": 200, "body_regex": "Guide w06"}
 
@@ -86,6 +117,11 @@ tasks:
     title: "A permanent redirect"
     description: "Serve **`/var/www/w07`** on port **9000**. A request for `/old/` must be answered with **301** and send the browser to `/new/`; `/new/` must show `new page w07`."
     skills: ["web-server"]
+    help:
+      hints:
+        - "`mod_alias` also has a redirect directive; the status 301 means a permanent redirect."
+        - "The directive takes a status word, the old URL path and the new one."
+      explanation: "Virtual host on `*:9000` for `/var/www/w07` with `Redirect permanent /old/ /new/`, plus `Listen 9000`. Reload after `apachectl configtest`. Verify with `curl -i http://localhost:9000/old/` (301 and a `Location` header) and `curl http://localhost:9000/new/`."
     checks:
       - {"type": "command", "run": "[ \"$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9000/old/)\" = 301 ]", "label": "/old/ answers 301"}
       - {"type": "command", "run": "curl -s -L http://localhost:9000/old/ | grep -q 'new page w07'", "label": "Following the redirect shows the new page"}
@@ -94,6 +130,11 @@ tasks:
     title: "Only the local machine"
     description: "Serve **`/var/www/w08`** on port **8443** (plain HTTP) so that only requests from the local machine (127.0.0.1 and ::1) are allowed; requests that come from the machine's other address must get **403**."
     skills: ["web-server"]
+    help:
+      hints:
+        - "Access control in Apache 2.4 uses `Require` inside a `<Directory>` or `<Location>` block."
+        - "There is a `Require ip` form; give it both the IPv4 and IPv6 loopback addresses."
+      explanation: "Virtual host on `*:8443` (plain HTTP) for `/var/www/w08` with a `<Directory>` that contains `Require ip 127.0.0.1 ::1`, plus `Listen 8443`. Test `curl http://127.0.0.1:8443/` (works) and `curl -i http://<the machine's other IP>:8443/` (403)."
     checks:
       - {"type": "http", "url": "http://localhost:8443/", "status": 200, "body_regex": "local only"}
       - {"type": "http", "url": "http://{{servera.ip}}:8443/", "status": 403}
@@ -102,6 +143,11 @@ tasks:
     title: "A custom 404 page"
     description: "Serve **`/var/www/w09`** on port **8010** (it needs a persistent SELinux port label). A request for a page that does not exist must return **404** with the content of `/missing.html`."
     skills: ["web-server", "selinux"]
+    help:
+      hints:
+        - "This port needs a persistent SELinux label; check whether 8010 is already a web port with `semanage port -l | grep http_port_t`."
+        - "Custom error pages use the `ErrorDocument` directive, with the status code and the URL of the page."
+      explanation: "`semanage port -a -t http_port_t -p tcp 8010`. Then a virtual host on `*:8010` for `/var/www/w09` with `Listen 8010` and `ErrorDocument 404 /missing.html`. Run `apachectl configtest && systemctl reload httpd`; verify with `curl -i http://localhost:8010/nothing`, which must return 404 with the content of `missing.html`."
     checks:
       - {"type": "http", "url": "http://localhost:8010/nope", "status": 404, "body_regex": "custom missing page"}
       - {"type": "selinux_port", "port": 8010, "protocol": "tcp", "setype": "http_port_t"}
@@ -110,6 +156,11 @@ tasks:
     title: "Hide the version"
     description: "Make Apache report only `Server: Apache` in its response headers (without version and modules), through a file in `/etc/httpd/conf.d`."
     skills: ["web-server"]
+    help:
+      hints:
+        - "A global directive controls how much Apache says about itself in the `Server:` header."
+        - "The directive is `ServerTokens`; look for the value that prints only the product name."
+      explanation: "`echo 'ServerTokens Prod' > /etc/httpd/conf.d/tokens.conf`, then `apachectl configtest && systemctl reload httpd`. Verify with `curl -sI http://localhost/ | grep -i '^Server'`, which should read `Server: Apache`."
     checks:
       - {"type": "command", "run": "curl -sI http://localhost/ | tr -d '\\r' | grep -qix 'Server: Apache'", "label": "The Server header is just Apache"}
 
@@ -117,6 +168,11 @@ tasks:
     title: "A keep-alive timeout"
     description: "Set `KeepAliveTimeout` to **3** seconds in a file under `/etc/httpd/conf.d` and keep the configuration valid."
     skills: ["web-server"]
+    help:
+      hints:
+        - "Look for a directive with `KeepAlive` in its name in the Apache manual."
+        - "Put it in its own file under `/etc/httpd/conf.d` and test the configuration."
+      explanation: "`echo 'KeepAliveTimeout 3' > /etc/httpd/conf.d/keepalive.conf`, then `apachectl configtest && systemctl reload httpd`. If the directive also appears in `httpd.conf`, make sure the values do not conflict. Verify with `grep -r KeepAliveTimeout /etc/httpd/`."
     checks:
       - {"type": "command", "run": "grep -rhEq '^[[:space:]]*KeepAliveTimeout[[:space:]]+3([[:space:]]|$)' /etc/httpd/conf.d", "label": "KeepAliveTimeout 3 is configured"}
       - {"type": "command", "run": "apachectl configtest 2>&1 | grep -q 'Syntax OK'", "label": "The configuration is valid"}
@@ -125,6 +181,11 @@ tasks:
     title: "Change the default page"
     description: "The default site on port 80 must show the text **`Welcome Contoso`** on its front page (and nothing may break)."
     skills: ["web-server"]
+    help:
+      hints:
+        - "The front page of the default site comes from a file in the default document root."
+        - "It is `index.html` in `/var/www/html`."
+      explanation: "`echo 'Welcome Contoso' > /var/www/html/index.html`. The file is created by root in the default tree, so the SELinux label is usually right; check with `ls -Z` and `curl http://localhost/`."
     checks:
       - {"type": "http", "url": "http://localhost/", "status": 200, "body_regex": "Welcome Contoso"}
 
@@ -132,6 +193,11 @@ tasks:
     title: "Restart after a crash"
     description: "Give the `httpd` service a systemd **drop-in** (not a change to the unit file) so that it restarts on failure: `Restart=on-failure`."
     skills: ["web-server", "systemd"]
+    help:
+      hints:
+        - "Do not edit the unit file under `/usr/lib/systemd/system`; a drop-in directory belongs to the unit."
+        - "The directory is `/etc/systemd/system/httpd.service.d/`; the setting goes in a `[Service]` section. `systemctl edit` also creates one."
+      explanation: "`mkdir -p /etc/systemd/system/httpd.service.d` then a file `restart.conf` in it containing `[Service]` and `Restart=on-failure`, followed by `systemctl daemon-reload`. Verify with `systemctl show httpd -p Restart`."
     checks:
       - {"type": "command", "run": "[ \"$(systemctl show -p Restart --value httpd)\" = on-failure ]", "label": "httpd has Restart=on-failure"}
       - {"type": "command", "run": "ls /etc/systemd/system/httpd.service.d/*.conf >/dev/null 2>&1", "label": "A drop-in file exists"}
@@ -140,6 +206,11 @@ tasks:
     title: "The server version"
     description: "Write the first line of `httpd -v` (the `Server version:` line) into **`/root/q/14.txt`**."
     skills: ["web-server"]
+    help:
+      hints:
+        - "`httpd` has an option that prints its version."
+        - "The output has several lines; only the first one is wanted."
+      explanation: "`httpd -v | head -n 1 > /root/q/14.txt`. The first line begins with `Server version:`. Check with `cat /root/q/14.txt`."
     checks:
       - {"type": "output_file", "path": "/root/q/14.txt", "reference": "httpd -v | head -n 1", "sort": false}
 
@@ -147,6 +218,11 @@ tasks:
     title: "How many modules?"
     description: "Write the number of lines that `httpd -M` prints (only the number) into **`/root/q/15.txt`**."
     skills: ["web-server"]
+    help:
+      hints:
+        - "`httpd` can list the loaded modules."
+        - "Count the lines of that output; hide any warning on standard error."
+      explanation: "`httpd -M 2>/dev/null | wc -l > /root/q/15.txt`. The count includes the header line, as the task says to count the lines printed. Check with `cat /root/q/15.txt`."
     checks:
       - {"type": "output_file", "path": "/root/q/15.txt", "reference": "httpd -M 2>/dev/null | wc -l", "sort": false}
 
@@ -154,6 +230,11 @@ tasks:
     title: "Test the configuration"
     description: "Write the output of `apachectl configtest` (both streams) into **`/root/q/16.txt`**."
     skills: ["web-server"]
+    help:
+      hints:
+        - "`apachectl` can test the configuration."
+        - "It writes to standard error, so the redirect has to cover both streams."
+      explanation: "`apachectl configtest > /root/q/16.txt 2>&1`. `2>&1` sends the usual `Syntax OK` message into the file as well. Check with `cat /root/q/16.txt`."
     checks:
       - {"type": "output_file", "path": "/root/q/16.txt", "reference": "apachectl configtest 2>&1", "sort": false}
 
@@ -161,6 +242,11 @@ tasks:
     title: "Who listens on port 80?"
     description: "Write the number of TCP sockets in the listening state on port 80 (`ss -ltnH 'sport = :80' | wc -l`) into **`/root/q/17.txt`**."
     skills: ["web-server"]
+    help:
+      hints:
+        - "`ss` can list listening TCP sockets; the command is in the task."
+        - "Filter on the source port and count the output lines."
+      explanation: "`ss -ltnH 'sport = :80' | wc -l > /root/q/17.txt`. `-H` removes the header, so the number is the count of listening sockets (IPv4 and IPv6 may each be one). Check with `cat /root/q/17.txt`."
     checks:
       - {"type": "output_file", "path": "/root/q/17.txt", "reference": "ss -ltnH 'sport = :80' | wc -l", "sort": false}
 
@@ -168,6 +254,11 @@ tasks:
     title: "The main document root"
     description: "Write the `DocumentRoot` line of `/etc/httpd/conf/httpd.conf` (only the line that is not commented out) into **`/root/q/18.txt`**."
     skills: ["web-server"]
+    help:
+      hints:
+        - "Use `grep` on the main configuration file."
+        - "A pattern anchored at the start of the line skips commented-out lines."
+      explanation: "`grep -E '^DocumentRoot' /etc/httpd/conf/httpd.conf > /root/q/18.txt`. The `^` anchor keeps only the active directive. Check with `cat /root/q/18.txt`."
     checks:
       - {"type": "output_file", "path": "/root/q/18.txt", "reference": "grep -E '^DocumentRoot' /etc/httpd/conf/httpd.conf", "sort": false}
 
@@ -175,6 +266,11 @@ tasks:
     title: "Disable TRACE"
     description: "Make Apache refuse the HTTP `TRACE` method (`TraceEnable off`) through a file in `/etc/httpd/conf.d`."
     skills: ["web-server"]
+    help:
+      hints:
+        - "The HTTP `TRACE` method is controlled by a directive named after it."
+        - "The value is `off`; put the directive in a file under `/etc/httpd/conf.d`."
+      explanation: "`echo 'TraceEnable off' > /etc/httpd/conf.d/trace.conf`, then `apachectl configtest && systemctl reload httpd`. Verify with `curl -i -X TRACE http://localhost/`, which should be refused (the exact status code is worth checking on the VM)."
     checks:
       - {"type": "command", "run": "[ \"$(curl -s -o /dev/null -w '%{http_code}' -X TRACE http://localhost/)\" = 405 ]", "label": "TRACE is answered with 405"}
 
@@ -182,6 +278,11 @@ tasks:
     title: "The administrator contact"
     description: "Set `ServerAdmin` to **`webmaster@contoso.example`** through a file in `/etc/httpd/conf.d` (or the main file) and keep the configuration valid."
     skills: ["web-server"]
+    help:
+      hints:
+        - "A single directive holds the administrator address."
+        - "Name it `ServerAdmin`; a file in `/etc/httpd/conf.d` is enough."
+      explanation: "`echo 'ServerAdmin webmaster@contoso.example' > /etc/httpd/conf.d/admin.conf`, then `apachectl configtest && systemctl reload httpd`. Verify with `grep -r ServerAdmin /etc/httpd/`; if the main file already sets one, make sure the two do not conflict."
     checks:
       - {"type": "command", "run": "grep -rhE '^[[:space:]]*ServerAdmin[[:space:]]+webmaster@contoso.example' /etc/httpd/conf.d /etc/httpd/conf/httpd.conf | grep -q .", "label": "ServerAdmin is configured"}
       - {"type": "command", "run": "apachectl configtest 2>&1 | grep -q 'Syntax OK'", "label": "The configuration is valid"}

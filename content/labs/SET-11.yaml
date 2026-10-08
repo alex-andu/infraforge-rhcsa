@@ -26,6 +26,11 @@ tasks:
     title: "Positive, negative or zero"
     description: "Write `/usr/local/bin/sign`. With one integer argument it prints `positive`, `negative` or `zero` and exits 0. Without exactly one argument it prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Test the number with arithmetic comparison operators; also check the number of arguments first."
+        - "`$#` is the argument count; `[ \"$1\" -gt 0 ]` and `-lt` compare integers. Wrong count means `exit 2`."
+      explanation: "Script: `[ $# -eq 1 ] || exit 2`, then `if [ \"$1\" -gt 0 ]; then echo positive; elif [ \"$1\" -lt 0 ]; then echo negative; else echo zero; fi`, with `#!/bin/bash` on top and `chmod +x`. Test with `sign 5`, `sign -3`, `sign 0` and `sign` (check `echo $?`)."
     checks:
       - type: script
         path: /usr/local/bin/sign
@@ -40,6 +45,11 @@ tasks:
     title: "Even or odd"
     description: "Write `/usr/local/bin/evenodd`. With one non-negative integer it prints `even` or `odd` (exit 0). With no argument it exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Remainder of a division by two decides it."
+        - "The modulo operator is `%` inside `$(( ))`."
+      explanation: "Script: `[ $# -eq 1 ] || exit 2`, then `if [ $(( $1 % 2 )) -eq 0 ]; then echo even; else echo odd; fi`. Make it executable and try `evenodd 7`, `evenodd 0` and no arguments."
     checks:
       - type: script
         path: /usr/local/bin/evenodd
@@ -54,6 +64,11 @@ tasks:
     title: "File, directory or nothing"
     description: "Write `/usr/local/bin/kind`. For one path argument it prints `dir` if it is a directory (exit 0), `file` if it is a regular file (exit 0), and `missing` with exit 1 if it does not exist."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "`test` has operators for file types."
+        - "`-d` for a directory, `-f` for a regular file; the last branch must exit 1."
+      explanation: "Script: `if [ -d \"$1\" ]; then echo dir; elif [ -f \"$1\" ]; then echo file; else echo missing; exit 1; fi`. Quote `\"$1\"` so paths with spaces work. Try it on `/etc`, `/etc/hostname` and a nonexistent path."
     checks:
       - type: script
         path: /usr/local/bin/kind
@@ -67,6 +82,11 @@ tasks:
     title: "Letter grades"
     description: "Write `/usr/local/bin/grade`. For a score from 0 to 100 it prints `A` (90 and up), `B` (80-89), `C` (70-79) or `F` (below 70). A score outside 0-100 prints nothing and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "First reject values outside the range, then test from the highest limit downwards."
+        - "Use `-ge` in an `if/elif` chain, and `exit 1` before printing anything for bad scores."
+      explanation: "Script: `s=$1`, `if [ \"$s\" -lt 0 ] || [ \"$s\" -gt 100 ]; then exit 1; fi`, then `if [ \"$s\" -ge 90 ]; then echo A; elif [ \"$s\" -ge 80 ]; then echo B; elif [ \"$s\" -ge 70 ]; then echo C; else echo F; fi`. Test the borders 69, 70, 79, 80, 90, 100 and 101."
     checks:
       - type: script
         path: /usr/local/bin/grade
@@ -84,6 +104,11 @@ tasks:
     title: "Leap years"
     description: "Write `/usr/local/bin/leap`. For a year it prints `yes` if it is a leap year (divisible by 4, except centuries that are not divisible by 400) and `no` otherwise."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Write the rule as a condition: divisible by 400, or divisible by 4 but not by 100."
+        - "Combine tests with `||` and `&&` and use `$(( y % N ))`."
+      explanation: "Script: `y=$1`, `if [ $((y % 400)) -eq 0 ] || { [ $((y % 4)) -eq 0 ] && [ $((y % 100)) -ne 0 ]; }; then echo yes; else echo no; fi`. Try 1900 (no), 2000 (yes), 2024 (yes) and 2023 (no)."
     checks:
       - type: script
         path: /usr/local/bin/leap
@@ -98,6 +123,11 @@ tasks:
     title: "Compare two numbers"
     description: "Write `/usr/local/bin/bigger`. Given two integers it prints the larger one, or `equal` if they are the same. It exits 0."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Three outcomes: first larger, second larger, or equal."
+        - "Compare with `-gt` in an `if/elif/else`."
+      explanation: "Script: `if [ \"$1\" -gt \"$2\" ]; then echo \"$1\"; elif [ \"$2\" -gt \"$1\" ]; then echo \"$2\"; else echo equal; fi`. Negative numbers work with `-gt`. Try `bigger 3 9`, `bigger 5 5` and `bigger -1 -2`."
     checks:
       - type: script
         path: /usr/local/bin/bigger
@@ -112,6 +142,11 @@ tasks:
     title: "Classify by extension"
     description: "Write `/usr/local/bin/ftype`. For a file name it prints `text` for `.txt`, `script` for `.sh`, `archive` for `.tar` or `.gz`, and `other` for everything else. The comparison ignores capital letters (`A.TXT` is `text`). Use a `case` statement."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "The task names the construct: `case` with glob patterns."
+        - "Convert the name to lowercase with `${var,,}` first, and join patterns with `|`."
+      explanation: "Script: `n=${1,,}`, then `case \"$n\" in *.txt) echo text ;; *.sh) echo script ;; *.tar|*.gz) echo archive ;; *) echo other ;; esac`. The `,,` expansion makes `A.TXT` match `*.txt`. Test with several names."
     checks:
       - type: script
         path: /usr/local/bin/ftype
@@ -127,6 +162,11 @@ tasks:
     title: "Up or down"
     description: "Write `/usr/local/bin/svcstate`. For a unit name it prints `up` and exits 0 if `systemctl is-active` says the unit is active, otherwise `down` and exit 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "`systemctl` can answer with only an exit status."
+        - "`systemctl is-active --quiet UNIT` succeeds for an active unit; use it directly as the `if` condition."
+      explanation: "Script: `if systemctl is-active --quiet \"$1\"; then echo up; else echo down; exit 1; fi`. Test with `svcstate sshd` (up, status 0) and a stopped or unknown unit (down, status 1)."
     checks:
       - type: script
         path: /usr/local/bin/svcstate
@@ -139,6 +179,11 @@ tasks:
     title: "Exactly two arguments"
     description: "Write `/usr/local/bin/twoargs`. With exactly two arguments it prints them in reverse order, separated by one space (exit 0). With any other number it prints a line starting with `Usage:` to **standard error**, nothing to standard output, and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Check `$#` first; the error message must not go to standard output."
+        - "Redirect with `>&2` for the usage line, and `exit 2`."
+      explanation: "Script: `if [ $# -ne 2 ]; then echo \"Usage: $0 first second\" >&2; exit 2; fi`, then `echo \"$2 $1\"`. Verify that `twoargs a 2>/dev/null` prints nothing while `twoargs a` shows the message."
     checks:
       - type: script
         path: /usr/local/bin/twoargs
@@ -153,6 +198,11 @@ tasks:
     title: "The smallest of three"
     description: "Write `/usr/local/bin/smallest`. Given three integers it prints the smallest."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Keep a variable with the smallest value so far and compare each argument with it."
+        - "Start with `m=$1` and update it with `[ \"$2\" -lt \"$m\" ] && m=$2`."
+      explanation: "Script: `m=$1; [ \"$2\" -lt \"$m\" ] && m=$2; [ \"$3\" -lt \"$m\" ] && m=$3; echo \"$m\"`. Try permutations of the three values, including negatives and equal numbers."
     checks:
       - type: script
         path: /usr/local/bin/smallest
@@ -167,6 +217,11 @@ tasks:
     title: "Short or long word"
     description: "Write `/usr/local/bin/wordlen`. For one word it prints `short` if it has fewer than 5 characters and `long` otherwise."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "The length of a variable's value has its own expansion."
+        - "`${#1}` is the number of characters of the first argument; compare with 5."
+      explanation: "Script: `if [ ${#1} -lt 5 ]; then echo short; else echo long; fi`. A word with exactly five characters must give `long`. Test `wordlen abcd` and `wordlen abcde`."
     checks:
       - type: script
         path: /usr/local/bin/wordlen
@@ -181,6 +236,11 @@ tasks:
     title: "Does the account exist?"
     description: "Write `/usr/local/bin/hasuser`. For a login name it exits 0 if the account exists and 1 if not. It prints nothing."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Some command fails when an account does not exist; its exit status can be the script's status."
+        - "`id USER` does that. Hide its output with redirections."
+      explanation: "Script: `id \"$1\" >/dev/null 2>&1`. The exit status of the last command is the script's exit status, so no `exit` is needed. Verify with `hasuser root; echo $?` and `hasuser nobody123; echo $?`."
     checks:
       - type: script
         path: /usr/local/bin/hasuser
@@ -193,6 +253,11 @@ tasks:
     title: "Weekday or weekend"
     description: "Write `/usr/local/bin/daytype`. For a three-letter day name (any capitalisation) it prints `weekend` for `sat` and `sun`, `weekday` for `mon` to `fri`, and `unknown` with exit 1 for anything else."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Another job for `case`, after lowercasing the argument."
+        - "Use `${1,,}`, group `sat|sun` and `mon|tue|wed|thu|fri`, and exit 1 in the default branch."
+      explanation: "Script: `case \"${1,,}\" in sat|sun) echo weekend ;; mon|tue|wed|thu|fri) echo weekday ;; *) echo unknown; exit 1 ;; esac`. Test `daytype SAT`, `daytype Wed` and `daytype xyz`."
     checks:
       - type: script
         path: /usr/local/bin/daytype
@@ -207,6 +272,11 @@ tasks:
     title: "Size class of a file"
     description: "Write `/usr/local/bin/sizeclass`. For a file it prints `empty` (0 bytes), `small` (1-1023 bytes) or `large` (1024 or more). A path that is not a regular file prints nothing and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Reject non-files first, then get the size in bytes."
+        - "`stat -c %s FILE` prints the size; compare it with 0 and 1024."
+      explanation: "Script: `[ -f \"$1\" ] || exit 1`, `s=$(stat -c %s \"$1\")`, then `if [ \"$s\" -eq 0 ]; then echo empty; elif [ \"$s\" -lt 1024 ]; then echo small; else echo large; fi`. Make files of 0, 1023 and 1024 bytes to test the borders."
     checks:
       - type: script
         path: /usr/local/bin/sizeclass
@@ -221,6 +291,11 @@ tasks:
     title: "Are both arguments integers?"
     description: "Write `/usr/local/bin/bothnum`. If both arguments are (possibly negative) integers it prints `ok` and exits 0; otherwise it prints `bad` and exits 1. With fewer than two arguments it also prints `bad` and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "You need pattern matching for \"optional minus, then digits\"."
+        - "Use `[[ $x =~ ^-?[0-9]+$ ]]` (keep the regex in a variable), and check `$#` as well."
+      explanation: "Script: `re='^-?[0-9]+$'`, then `if [ $# -ge 2 ] && [[ $1 =~ $re ]] && [[ $2 =~ $re ]]; then echo ok; else echo bad; exit 1; fi`. Do not quote the regex variable on the right of `=~`. Test `bothnum 1 -2`, `bothnum 1 a` and `bothnum 1`."
     checks:
       - type: script
         path: /usr/local/bin/bothnum
@@ -235,6 +310,11 @@ tasks:
     title: "Is the directory empty?"
     description: "Write `/usr/local/bin/hasfiles`. For a directory it prints `yes` if it contains at least one entry (hidden ones included) and `no` if it is empty. A path that is not a directory prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "`ls` can show hidden entries too, with a short option, and an empty output means an empty directory."
+        - "`ls -A` skips only `.` and `..`; test the output with `[ -n \"...\" ]`. First check `-d` and exit 2."
+      explanation: "Script: `[ -d \"$1\" ] || exit 2`, then `if [ -n \"$(ls -A \"$1\")\" ]; then echo yes; else echo no; fi`. A directory that holds only a dotfile must print `yes`."
     checks:
       - type: script
         path: /usr/local/bin/hasfiles
@@ -248,6 +328,11 @@ tasks:
     title: "Read an answer from standard input"
     description: "Write `/usr/local/bin/confirm`. It reads one line from standard input: `y`, `Y` or `yes` (any capitalisation) prints `accepted`; `n`, `N` or `no` prints `declined`; anything else prints `unknown` and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Read one line from standard input into a variable, then use `case`."
+        - "`read -r ans`, lowercase with `${ans,,}`, and list `y|yes` and `n|no`."
+      explanation: "Script: `read -r ans`, then `case \"${ans,,}\" in y|yes) echo accepted ;; n|no) echo declined ;; *) echo unknown; exit 1 ;; esac`. Test with `echo YES | confirm`, `echo n | confirm` and `echo maybe | confirm`."
     checks:
       - type: script
         path: /usr/local/bin/confirm
@@ -262,6 +347,11 @@ tasks:
     title: "Inside 1 to 10?"
     description: "Write `/usr/local/bin/inrange`. For an integer it prints `in` if it is between 1 and 10 inclusive and `out` otherwise. If the argument is not an integer it prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Validate that the argument is an integer before comparing."
+        - "A regex test `[[ $1 =~ ^-?[0-9]+$ ]]` with `|| exit 2`, then compare with `-ge 1` and `-le 10`."
+      explanation: "Script: `[[ $1 =~ ^-?[0-9]+$ ]] || exit 2`, then `if [ \"$1\" -ge 1 ] && [ \"$1\" -le 10 ]; then echo in; else echo out; fi`. Without the regex a non-number would give an error message from `[`. Test 0, 1, 10, 11, `abc`."
     checks:
       - type: script
         path: /usr/local/bin/inrange
@@ -277,6 +367,11 @@ tasks:
     title: "Fizz and buzz"
     description: "Write `/usr/local/bin/fizz`. For a positive integer it prints `FizzBuzz` if divisible by both 3 and 5, `Fizz` if divisible by 3, `Buzz` if divisible by 5, and the number itself otherwise."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Test the combined case first, otherwise `Fizz` would match before it."
+        - "Divisible by both 3 and 5 means divisible by 15; use `$(( n % 15 ))`."
+      explanation: "Script: `n=$1`, then `if [ $((n % 15)) -eq 0 ]; then echo FizzBuzz; elif [ $((n % 3)) -eq 0 ]; then echo Fizz; elif [ $((n % 5)) -eq 0 ]; then echo Buzz; else echo \"$n\"; fi`. Check 3, 5, 15 and 7."
     checks:
       - type: script
         path: /usr/local/bin/fizz
@@ -291,6 +386,11 @@ tasks:
     title: "Normalise a yes/no word"
     description: "Write `/usr/local/bin/truthy`. For `true`, `yes`, `on` or `1` (any capitalisation) it prints `true`; for `false`, `no`, `off` or `0` it prints `false`; anything else prints nothing and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Use `case` on the lowercased argument; the default branch prints nothing."
+        - "Patterns `true|yes|on|1` and `false|no|off|0`; the fallback is just `exit 1`."
+      explanation: "Script: `case \"${1,,}\" in true|yes|on|1) echo true ;; false|no|off|0) echo false ;; *) exit 1 ;; esac`. Test with `truthy ON`, `truthy 0` and `truthy maybe`."
     checks:
       - type: script
         path: /usr/local/bin/truthy

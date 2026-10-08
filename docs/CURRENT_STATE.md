@@ -18,6 +18,12 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
   Nine new components in `content/components/sets.yaml` ([FAULTS](FAULTS.md)). Never run on a real VM: the items to
   confirm are collected in [VM_VERIFICATION_PENDING](VM_VERIFICATION_PENDING.md) under "Task sets".
+- **Help panel for task sets.** Every task of SET-01..40 (809) carries a static `help:` block (1-3 hints that do not
+  give the answer, plus an explanation that does). The lab page shows it behind a button, collapsed by default
+  ("Arată ajutorul" / "Ascunde ajutorul"). It is separate from the progressive hints: opening it is not counted in
+  `hints_used`, so mastery evidence is unchanged (counting it is an open choice). Not shown in mock exams. Schema
+  `TaskHelp` in `shared/schema.ts`, authoring notes in [LAB_AUTHORING](LAB_AUTHORING.md), loader rule: all tasks of a
+  lab have help or none. Tests: `server/views.test.ts`, fact resolution in `server/content/scenarios.test.ts`.
 - **Umask explanations** fixed (PR #10, merged): the six places that
   subtracted digits now describe the mask as clearing bits, and quiz question pm-09 (umask 0033) covers an odd digit.
 - **V1 platform** (PR #1): Fastify server, SQLite, auth, content loader with zod validation, Proxmox client, IPAM,
