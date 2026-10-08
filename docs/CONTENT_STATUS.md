@@ -60,6 +60,7 @@ The labs are built from 82 scenario components (setup and fault scripts) and gra
 
 - **Task sets:** SET-01..40 give 20 or more independent tasks each (809 tasks in total). Groups and mount points are
   per task, so one wrong task does not spoil the others. None has run on a real VM yet.
+  Each task also has a collapsible help block (hints and explanation), 1577 hints in total.
 - **Verified on a real VM:** USR-01, TRB-04 (console, root password recovery) and SW-03 (local repo).
 - **Next to verify:** one guided and one troubleshooting lab per chapter.
 - **Never run anywhere real:** every mock exam.

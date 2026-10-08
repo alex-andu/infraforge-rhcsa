@@ -45,6 +45,11 @@ tasks:
     title: An uncompressed archive
     description: Create the uncompressed tar archive **`/root/ar/01.tar`** containing the directory `/srv/ar/docs`.
     skills: [archives]
+    help:
+      hints:
+        - "`tar` has one letter for the operation (create, extract, list) and one for naming the archive file."
+        - "Creating is `c`, the archive file follows `f`. No compression letter is needed here."
+      explanation: "`tar -cf /root/ar/01.tar -C /srv/ar docs`. `-C` changes into `/srv/ar` first, so the members are stored as `docs/...` instead of with a long absolute prefix. Check with `tar -tf /root/ar/01.tar`. Create `/root/ar` first with `mkdir -p` if it is missing."
     checks:
       - { type: archive, path: /root/ar/01.tar, compression: none }
       - { type: command, run: "tar -tf /root/ar/01.tar | grep -q 'docs/sub/c.txt$'", label: "The archive holds docs/sub/c.txt" }
@@ -53,6 +58,11 @@ tasks:
     title: A gzip archive
     description: Create the gzip-compressed archive **`/root/ar/02.tar.gz`** containing `/srv/ar/docs`.
     skills: [archives]
+    help:
+      hints:
+        - "Same operation as an uncompressed archive, plus one letter that pipes the data through gzip."
+        - "The gzip letter is `z`; the usual extension is `.tar.gz`."
+      explanation: "`tar -czf /root/ar/02.tar.gz -C /srv/ar docs`. `z` filters the stream through gzip while writing. `file /root/ar/02.tar.gz` should report gzip compressed data."
     checks:
       - { type: archive, path: /root/ar/02.tar.gz, compression: gzip }
       - { type: command, run: "tar -tzf /root/ar/02.tar.gz | grep -q 'docs/a.txt$'", label: "The archive holds docs/a.txt" }
@@ -61,6 +71,11 @@ tasks:
     title: A bzip2 archive
     description: Create the bzip2-compressed archive **`/root/ar/03.tar.bz2`** containing `/srv/ar/logs`.
     skills: [archives]
+    help:
+      hints:
+        - "Each compression program has its own `tar` option letter; see the list in `man tar`."
+        - "For bzip2 it is a lowercase `j`."
+      explanation: "`tar -cjf /root/ar/03.tar.bz2 -C /srv/ar logs`. `j` selects bzip2. Verify with `tar -tf /root/ar/03.tar.bz2`: tar recognises the compression when reading."
     checks:
       - { type: archive, path: /root/ar/03.tar.bz2, compression: bzip2 }
       - { type: command, run: "tar -tjf /root/ar/03.tar.bz2 | grep -q 'logs/app.log$'", label: "The archive holds logs/app.log" }
@@ -69,6 +84,11 @@ tasks:
     title: An xz archive
     description: Create the xz-compressed archive **`/root/ar/04.tar.xz`** containing `/srv/ar/docs`.
     skills: [archives]
+    help:
+      hints:
+        - "Look for the `tar` letter for xz; it is not the same as the one for bzip2."
+        - "The xz letter is an uppercase `J`."
+      explanation: "`tar -cJf /root/ar/04.tar.xz -C /srv/ar docs`. Uppercase `J` selects xz, lowercase `j` is bzip2. `file /root/ar/04.tar.xz` should say XZ compressed data."
     checks:
       - { type: archive, path: /root/ar/04.tar.xz, compression: xz }
       - { type: command, run: "tar -tJf /root/ar/04.tar.xz | grep -q 'docs/b.txt$'", label: "The archive holds docs/b.txt" }
@@ -77,6 +97,11 @@ tasks:
     title: List an archive without extracting
     description: Save the list of member names of `/root/in/1.tar.gz` in **`/root/ar/05.txt`**. Nothing may be extracted.
     skills: [archives]
+    help:
+      hints:
+        - "One tar operation only lists the members without touching the disk."
+        - "The letter is `t`; the output goes into a file with a shell redirection."
+      explanation: "`tar -tf /root/in/1.tar.gz > /root/ar/05.txt`. `t` reads the archive and prints the member names without extracting; tar detects gzip by itself, so no `z` is needed. Check that `/root/ar/05.txt` has the names and that nothing new appeared in the current directory."
     checks:
       - { type: output_file, path: /root/ar/05.txt, reference: "tar -tf /root/in/1.tar.gz", sort: false }
 
@@ -84,6 +109,11 @@ tasks:
     title: Extract into a directory
     description: Extract `/root/in/1.tar.gz` into the new directory **`/opt/ex6`**.
     skills: [archives]
+    help:
+      hints:
+        - "Extracting is the third operation letter of `tar`; the target directory has to exist."
+        - "`-C DIR` tells tar where to extract. Create the directory first."
+      explanation: "`mkdir /opt/ex6; tar -xf /root/in/1.tar.gz -C /opt/ex6`. `x` extracts and `-C` changes into the target directory before writing. Look at the result with `ls -R /opt/ex6`."
     checks:
       - { type: path_exists, path: /opt/ex6/app-config/app.conf, kind: file }
       - { type: path_exists, path: /opt/ex6/app-config/README, kind: file }
@@ -92,6 +122,11 @@ tasks:
     title: Extract a bzip2 archive
     description: Extract `/root/in/2.tar.bz2` into the new directory **`/opt/ex7`**.
     skills: [archives]
+    help:
+      hints:
+        - "The same operation as for a gzip archive: tar finds out the compression on its own when reading."
+        - "Create `/opt/ex7` and extract into it with `-C`."
+      explanation: "`mkdir /opt/ex7; tar -xf /root/in/2.tar.bz2 -C /opt/ex7`. No `j` is required when extracting. Verify with `ls -R /opt/ex7`."
     checks:
       - { type: path_exists, path: /opt/ex7/app-config/app.conf, kind: file }
 
@@ -99,6 +134,11 @@ tasks:
     title: Extract an xz archive
     description: Extract `/root/in/3.tar.xz` into the new directory **`/opt/ex8`**.
     skills: [archives]
+    help:
+      hints:
+        - "Nothing new compared with the previous extractions: only the file and the directory differ."
+        - "Create `/opt/ex8` first, then use `-C`."
+      explanation: "`mkdir /opt/ex8; tar -xf /root/in/3.tar.xz -C /opt/ex8`. tar detects xz through the file contents. Check with `ls -R /opt/ex8`."
     checks:
       - { type: path_exists, path: /opt/ex8/app-config/app.conf, kind: file }
 
@@ -106,6 +146,11 @@ tasks:
     title: Extract a single member
     description: From `/root/in/1.tar.gz` extract only `app-config/app.conf`, into the new directory **`/opt/ex9`**. The other member must not appear.
     skills: [archives]
+    help:
+      hints:
+        - "After the archive name, `tar -x` accepts a list of member names to extract."
+        - "List the archive first to see the exact member name, then give it as an extra argument."
+      explanation: "`mkdir /opt/ex9; tar -xf /root/in/1.tar.gz -C /opt/ex9 app-config/app.conf`. Only the named member is extracted, together with its parent directory `app-config`. `find /opt/ex9 -type f` should show just `app.conf`."
     checks:
       - { type: path_exists, path: /opt/ex9/app-config/app.conf, kind: file }
       - { type: path_absent, path: /opt/ex9/app-config/README }
@@ -114,6 +159,11 @@ tasks:
     title: Compress a file and keep the original
     description: Compress `/srv/ar/big10.txt` with gzip so that both `big10.txt` and `big10.txt.gz` exist afterwards.
     skills: [archives]
+    help:
+      hints:
+        - "By default `gzip` replaces the original with the compressed file."
+        - "`man gzip` has a short option that keeps the input file."
+      explanation: "`gzip -k /srv/ar/big10.txt`. `-k` (keep) leaves the original in place next to `big10.txt.gz`. Verify with `ls -l /srv/ar/big10.txt*`."
     checks:
       - { type: path_exists, path: /srv/ar/big10.txt, kind: file }
       - { type: path_exists, path: /srv/ar/big10.txt.gz, kind: file }
@@ -123,6 +173,11 @@ tasks:
     title: Decompress a file
     description: Decompress `/root/in/gz11.tar.gz` so that `/root/in/gz11.tar` exists and the `.gz` file is gone.
     skills: [archives]
+    help:
+      hints:
+        - "The counterpart of `gzip` is a separate command (or `gzip` with an option)."
+        - "Run it on the `.gz` file; it removes that file by default."
+      explanation: "`gunzip /root/in/gz11.tar.gz`, equivalent to `gzip -d`. The result `gz11.tar` appears and the `.gz` file is removed. Check with `ls /root/in`."
     checks:
       - { type: path_exists, path: /root/in/gz11.tar, kind: file }
       - { type: path_absent, path: /root/in/gz11.tar.gz }
@@ -131,6 +186,11 @@ tasks:
     title: Compress with bzip2
     description: Compress `/srv/ar/b12.txt` with bzip2 so that only `b12.txt.bz2` remains.
     skills: [archives]
+    help:
+      hints:
+        - "`bzip2` works like `gzip`: by default it replaces the original."
+        - "No option is needed here; just give the file name."
+      explanation: "`bzip2 /srv/ar/b12.txt`. The original disappears and only `b12.txt.bz2` remains, which is exactly the default. Verify with `ls /srv/ar/b12*`."
     checks:
       - { type: path_exists, path: /srv/ar/b12.txt.bz2, kind: file }
       - { type: path_absent, path: /srv/ar/b12.txt }
@@ -140,6 +200,11 @@ tasks:
     title: Compress with xz and keep the original
     description: Compress `/srv/ar/x13.txt` with xz so that both the original and `x13.txt.xz` exist.
     skills: [archives]
+    help:
+      hints:
+        - "`xz` also removes the input by default; check its man page for the option that keeps it."
+        - "The letter is the same as for `gzip`."
+      explanation: "`xz -k /srv/ar/x13.txt`. `-k` keeps the original, so both `x13.txt` and `x13.txt.xz` exist. Verify with `ls -l /srv/ar/x13*`."
     checks:
       - { type: path_exists, path: /srv/ar/x13.txt, kind: file }
       - { type: path_exists, path: /srv/ar/x13.txt.xz, kind: file }
@@ -149,6 +214,11 @@ tasks:
     title: Leave scratch files out
     description: Create the gzip archive **`/root/ar/14.tar.gz`** of `/srv/ar/logs` without the file `scratch.tmp`.
     skills: [archives]
+    help:
+      hints:
+        - "`tar` has a long option that skips members matching a pattern."
+        - "The option is `--exclude`; it takes the file name or a glob."
+      explanation: "`tar -czf /root/ar/14.tar.gz --exclude='*.tmp' -C /srv/ar logs` (`--exclude=scratch.tmp` is also fine). Quote the pattern so the shell does not expand it. Verify that `tar -tf /root/ar/14.tar.gz` does not list `scratch.tmp`."
     checks:
       - { type: archive, path: /root/ar/14.tar.gz, compression: gzip }
       - { type: command, run: "tar -tzf /root/ar/14.tar.gz | grep -q 'logs/app.log$'", label: "app.log is archived" }
@@ -158,6 +228,11 @@ tasks:
     title: Relative member names
     description: Create the gzip archive **`/root/ar/15.tar.gz`** in which the directory appears as `docs/...`, not as `srv/ar/docs/...`.
     skills: [archives]
+    help:
+      hints:
+        - "The archive keeps the path as you give it to `tar`. Change into the parent directory first."
+        - "`-C DIR` does that for you and the name afterwards is relative to `DIR`."
+      explanation: "`tar -czf /root/ar/15.tar.gz -C /srv/ar docs`. The member names start with `docs/` because tar worked from inside `/srv/ar`. `tar -tf /root/ar/15.tar.gz | head` shows the names."
     checks:
       - { type: command, run: "tar -tzf /root/ar/15.tar.gz | head -n 1 | grep -q '^docs/'", label: "Member names start with docs/" }
       - { type: command, run: "tar -tzf /root/ar/15.tar.gz | grep -q '^docs/sub/c.txt$'", label: "docs/sub/c.txt is a member" }
@@ -166,6 +241,11 @@ tasks:
     title: Archive the files in a list
     description: The file `/srv/ar/list16.txt` holds two paths. Create the xz archive **`/root/ar/16.tar.xz`** with exactly those two files.
     skills: [archives]
+    help:
+      hints:
+        - "Instead of naming the files on the command line, tar can read the names from a file."
+        - "Look for the capital-letter option `-T` (files-from) in `man tar`."
+      explanation: "`tar -cJf /root/ar/16.tar.xz -T /srv/ar/list16.txt`. `-T` takes the member names, one per line, from the file; `J` gives xz. `tar -tf /root/ar/16.tar.xz` must show exactly the two files."
     checks:
       - { type: archive, path: /root/ar/16.tar.xz, compression: xz }
       - { type: command, run: "[ \"$(tar -tJf /root/ar/16.tar.xz | grep -c 'txt$')\" = 2 ]", label: "The archive holds exactly two files" }
@@ -175,6 +255,11 @@ tasks:
     title: A detailed listing
     description: Save the detailed (long, `-v`) listing of `/root/in/2.tar.bz2` in **`/root/ar/17.txt`**.
     skills: [archives]
+    help:
+      hints:
+        - "It is the list operation again, with one more letter for detail."
+        - "Add `v` to the list operation; the redirection to the file stays the same."
+      explanation: "`tar -tvf /root/in/2.tar.bz2 > /root/ar/17.txt`. With `v` each line also holds permissions, owner, size and time, like `ls -l`. Check `head /root/ar/17.txt`."
     checks:
       - { type: output_file, path: /root/ar/17.txt, reference: "tar -tvf /root/in/2.tar.bz2", sort: false }
 
@@ -182,6 +267,11 @@ tasks:
     title: Drop the top directory on extraction
     description: Extract `/root/in/1.tar.gz` into the new directory **`/opt/ex18`** so that `app.conf` ends up directly in it, not in a subdirectory.
     skills: [archives]
+    help:
+      hints:
+        - "Archive members carry a leading directory. `tar` can drop leading path components while extracting."
+        - "The long option is `--strip-components=N`; think about how many components you want to remove."
+      explanation: "`mkdir /opt/ex18; tar -xf /root/in/1.tar.gz -C /opt/ex18 --strip-components=1`. The first path component (`app-config/`) is removed from each name. Verify with `ls /opt/ex18`: `app.conf` is directly there."
     checks:
       - { type: path_exists, path: /opt/ex18/app.conf, kind: file }
       - { type: path_absent, path: /opt/ex18/app-config }
@@ -190,6 +280,11 @@ tasks:
     title: A dated backup name
     description: Create a gzip archive of `/srv/ar/docs` named **`/root/ar/docs-YYYY-MM-DD.tar.gz`** with today's date in that format.
     skills: [archives]
+    help:
+      hints:
+        - "The date goes into the file name through command substitution."
+        - "`date` takes a format string; `man date` shows a short form for `YYYY-MM-DD`."
+      explanation: "`tar -czf /root/ar/docs-$(date +%F).tar.gz -C /srv/ar docs`. `%F` expands to `YYYY-MM-DD`, and the shell substitutes it before tar runs. Verify with `ls /root/ar/docs-*`."
     checks:
       - { type: command, run: "gzip -t /root/ar/docs-$(date +%F).tar.gz && tar -tzf /root/ar/docs-$(date +%F).tar.gz | grep -q 'docs/a.txt$'", label: "docs-<today>.tar.gz is a valid gzip archive of docs" }
 
@@ -197,6 +292,11 @@ tasks:
     title: Extract with the original owner
     description: Create an archive of `/srv/ar/owned` and extract it, as root, into the new directory **`/opt/ex20`** so that the extracted file still belongs to the user `arc`.
     skills: [archives, permissions]
+    help:
+      hints:
+        - "Create the archive normally. The ownership question is about the extraction step."
+        - "When root extracts, tar restores the owner stored in the archive. Look at `--same-owner` and `-p` in `man tar`, and check the result with `ls -l`."
+      explanation: "`tar -cf /tmp/owned.tar -C /srv/ar owned`, then `mkdir /opt/ex20; tar -xpf /tmp/owned.tar -C /opt/ex20`. As root tar keeps the stored user (`--same-owner` is the default for root); an ordinary user would become the owner instead. Verify with `ls -l /opt/ex20/owned`."
     checks:
       - { type: path_exists, path: /opt/ex20/owned/f.txt, kind: file }
       - { type: owner, path: /opt/ex20/owned/f.txt, user: arc, group: arc }

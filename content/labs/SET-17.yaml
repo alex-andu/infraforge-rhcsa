@@ -42,6 +42,11 @@ tasks:
     title: "Stop a runaway process"
     description: "`lab-hog1` is burning a CPU. Terminate it."
     skills: ["processes"]
+    help:
+      hints:
+        - "Find the process by name first; `pgrep` or `pkill` match names."
+        - "A normal `kill` sends SIGTERM, which is enough to end a CPU hog."
+      explanation: "`pkill -x lab-hog1` (or `kill $(pgrep -x lab-hog1)`). `-x` requires an exact name match. Verify that `pgrep -x lab-hog1` prints nothing."
     checks:
       - {"persistent": false, "type": "command", "run": "! pgrep -x lab-hog1 >/dev/null", "label": "lab-hog1 is gone"}
 
@@ -49,6 +54,11 @@ tasks:
     title: "Stop every instance"
     description: "Three copies of `lab-multi` are running. End all of them with one command."
     skills: ["processes"]
+    help:
+      hints:
+        - "One command can signal every process with the same name."
+        - "`pkill` works by name, unlike `kill` which needs a PID."
+      explanation: "`pkill lab-multi`. It sends SIGTERM to all matching processes at once. Verify with `pgrep -c lab-multi`, which should print 0."
     checks:
       - {"persistent": false, "type": "command", "run": "! pgrep -x lab-multi >/dev/null", "label": "No lab-multi process is left"}
 
@@ -56,6 +66,11 @@ tasks:
     title: "Stop one user's processes"
     description: "Every process of the user `procuser` must end. Do not delete the account."
     skills: ["processes"]
+    help:
+      hints:
+        - "`pkill` can select by owner as well as by name."
+        - "Look for the option that selects the user, in `man pkill`."
+      explanation: "`pkill -u procuser`. Every process owned by that user receives SIGTERM, and the account stays. Verify with `pgrep -u procuser`, which should print nothing."
     checks:
       - {"persistent": false, "type": "command", "run": "! pgrep -u procuser >/dev/null", "label": "procuser has no process"}
       - {"persistent": false, "type": "user_exists", "user": "procuser"}
@@ -64,6 +79,11 @@ tasks:
     title: "Lower a priority"
     description: "The running process `lab-nice4` must get the nice value **12**."
     skills: ["processes"]
+    help:
+      hints:
+        - "Changing the nice value of a running process is done with `renice`, not `nice`."
+        - "You need the PID, and the option that gives the absolute priority value."
+      explanation: "`renice -n 12 -p $(pgrep -x lab-nice4)`. The value is set absolutely, not added. Verify with `ps -o pid,ni,comm -p $(pgrep -x lab-nice4)`."
     checks:
       - {"persistent": false, "type": "command", "run": "ps -o ni= -p \"$(pgrep -x lab-nice4 | head -n 1)\" | tr -d ' ' | grep -qx 12", "label": "lab-nice4 has nice 12"}
 
@@ -71,6 +91,11 @@ tasks:
     title: "Raise a priority"
     description: "The running process `lab-nice5` must get the nice value **-5**."
     skills: ["processes"]
+    help:
+      hints:
+        - "The same tool as before, but a negative value needs more privileges than a positive one."
+        - "Be careful: after `-n` the value `-5` is a number, not an option."
+      explanation: "`renice -n -5 -p $(pgrep -x lab-nice5)`, run as root. Lowering the nice value raises priority and is a privilege of root. Verify with `ps -o pid,ni,comm -p $(pgrep -x lab-nice5)`."
     checks:
       - {"persistent": false, "type": "command", "run": "ps -o ni= -p \"$(pgrep -x lab-nice5 | head -n 1)\" | tr -d ' ' | grep -qx -- -5", "label": "lab-nice5 has nice -5"}
 
@@ -78,6 +103,11 @@ tasks:
     title: "Start with a priority"
     description: "Start `/usr/bin/sleep 4001` in the background with the nice value **15** and leave it running."
     skills: ["processes"]
+    help:
+      hints:
+        - "`nice` starts a new command at a chosen priority. Remember to send it to the background."
+        - "The value is given with `-n`."
+      explanation: "`nice -n 15 /usr/bin/sleep 4001 &`. The shell backgrounds the job with `&` and it keeps running. Verify with `ps -o pid,ni,args -C sleep` and look for `4001` with NI 15."
     checks:
       - {"persistent": false, "type": "command", "run": "pid=$(pgrep -f '^/usr/bin/sleep 4001$|^sleep 4001$' | head -n 1); [ -n \"$pid\" ] && [ \"$(ps -o ni= -p $pid | tr -d ' ')\" = 15 ]", "label": "sleep 4001 runs with nice 15"}
 
@@ -85,6 +115,11 @@ tasks:
     title: "Record a PID"
     description: "Write the process ID of `lab-hog7` (only the number) into **`/root/p/07.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`pgrep` prints PIDs of processes matching a name."
+        - "Use the exact-match option so only `lab-hog7` is found, and redirect the output."
+      explanation: "`pgrep -x lab-hog7 > /root/p/07.txt`. The output is just the PID followed by a newline. If `/root/p` is missing, create it first with `mkdir -p /root/p`. Check with `cat /root/p/07.txt`."
     checks:
       - {"persistent": false, "type": "output_file", "path": "/root/p/07.txt", "reference": "pgrep -x lab-hog7 | head -n 1", "sort": false}
 
@@ -92,6 +127,11 @@ tasks:
     title: "Pause a process"
     description: "Pause `lab-stop8` (do not terminate it) so that it is in the stopped state."
     skills: ["processes"]
+    help:
+      hints:
+        - "A process can be paused with a signal, without ending it."
+        - "Look at `kill -l` for the signal whose name suggests stopping."
+      explanation: "`kill -STOP $(pgrep -x lab-stop8)`. SIGSTOP cannot be caught and pauses the process; `kill -CONT` would resume it. Verify with `ps -o pid,stat,comm -p $(pgrep -x lab-stop8)`: the state is `T`."
     checks:
       - {"persistent": false, "type": "command", "run": "ps -o stat= -p \"$(pgrep -x lab-stop8 | head -n 1)\" | grep -q T", "label": "lab-stop8 is stopped"}
 
@@ -99,6 +139,11 @@ tasks:
     title: "Record the parent"
     description: "Write the parent process ID of `lab-pp9` (only the number) into **`/root/p/09.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`ps` can print the parent PID with a chosen output format."
+        - "Look at `-o` and the field name for the parent PID; ask for no header."
+      explanation: "`ps -o ppid= -p $(pgrep -x lab-pp9) | tr -d ' ' > /root/p/09.txt`. The `=` after the field name removes the header, and `tr` strips the padding spaces. Check with `cat /root/p/09.txt`."
     checks:
       - {"persistent": false, "type": "output_file", "path": "/root/p/09.txt", "reference": "ps -o ppid= -p \"$(pgrep -x lab-pp9 | head -n 1)\" | tr -d ' '", "sort": false}
 
@@ -106,6 +151,11 @@ tasks:
     title: "PIDs of one user"
     description: "Write the PIDs of all processes of the user `procuser2`, sorted numerically, one per line, into **`/root/p/10.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`pgrep` can restrict by user as well as by name."
+        - "Sorting should be numeric, not alphabetical."
+      explanation: "`pgrep -u procuser2 | sort -n > /root/p/10.txt`. `-n` makes `sort` compare numbers, so 99 comes before 100. Verify with `cat /root/p/10.txt`."
     checks:
       - {"persistent": false, "type": "output_file", "path": "/root/p/10.txt", "reference": "pgrep -u procuser2 | sort -n", "sort": false}
 
@@ -113,6 +163,10 @@ tasks:
     title: "Signal numbers"
     description: "Write the number of the signal named `TERM` (only the number, as `kill -l TERM` prints it) into **`/root/p/11.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`kill -l` lists signals. Look at what it does when you give it a name."
+      explanation: "`kill -l TERM > /root/p/11.txt`. With a signal name, `-l` translates it to its number, which is 15. Check with `cat /root/p/11.txt`."
     checks:
       - {"type": "output_file", "path": "/root/p/11.txt", "reference": "kill -l TERM", "sort": false}
 
@@ -120,6 +174,11 @@ tasks:
     title: "What is process 1?"
     description: "Write the command name of the process with PID 1 into **`/root/p/12.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "PID 1 is always the first process. `ps` can select a PID and print only one column."
+        - "Ask for the command name field, without header."
+      explanation: "`ps -p 1 -o comm= > /root/p/12.txt`. On RHEL this prints `systemd`. Check with `cat /root/p/12.txt`."
     checks:
       - {"type": "output_file", "path": "/root/p/12.txt", "reference": "ps -p 1 -o comm=", "sort": false}
 
@@ -127,6 +186,11 @@ tasks:
     title: "Record a nice value"
     description: "Write the nice value of `lab-nice13` (only the number) into **`/root/p/13.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`ps -o` can print the nice value; read the field list in `man ps`."
+        - "Remove the header and the padding spaces."
+      explanation: "`ps -o ni= -p $(pgrep -x lab-nice13) | tr -d ' ' > /root/p/13.txt`. The field `ni` is the nice value. Verify with `cat /root/p/13.txt`."
     checks:
       - {"persistent": false, "type": "output_file", "path": "/root/p/13.txt", "reference": "ps -o ni= -p \"$(pgrep -x lab-nice13 | head -n 1)\" | tr -d ' '", "sort": false}
 
@@ -134,6 +198,11 @@ tasks:
     title: "Force it"
     description: "End `lab-term14`."
     skills: ["processes"]
+    help:
+      hints:
+        - "The ticket name hints that a normal terminate request may not be enough for this program."
+        - "Check which signal cannot be ignored by a program."
+      explanation: "`kill -9 $(pgrep -x lab-term14)`. SIGKILL cannot be caught or ignored, so the program ends even if it traps SIGTERM. Verify with `pgrep -x lab-term14`, which should print nothing."
     checks:
       - {"persistent": false, "type": "command", "run": "! pgrep -x lab-term14 >/dev/null", "label": "lab-term14 is gone"}
 
@@ -141,6 +210,10 @@ tasks:
     title: "Count instances"
     description: "Write the number of running `lab-cnt15` processes (only the number) into **`/root/p/15.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`pgrep` has an option that counts matches instead of printing PIDs."
+      explanation: "`pgrep -c -x lab-cnt15 > /root/p/15.txt`. `-c` prints only the number of matching processes. Check with `cat /root/p/15.txt`."
     checks:
       - {"persistent": false, "type": "output_file", "path": "/root/p/15.txt", "reference": "pgrep -c -x lab-cnt15", "sort": false}
 
@@ -148,6 +221,11 @@ tasks:
     title: "Leave exactly one"
     description: "Two copies of `lab-old16` run. End one of them and keep the other running."
     skills: ["processes"]
+    help:
+      hints:
+        - "Find both PIDs first, then signal only one of them."
+        - "`pgrep` prints the PIDs one per line; `head` can pick the first."
+      explanation: "`kill $(pgrep -x lab-old16 | head -n 1)`. Only the first PID is signalled, the other copy keeps running. Verify with `pgrep -c -x lab-old16`, which should print 1."
     checks:
       - {"persistent": false, "type": "command", "run": "[ \"$(pgrep -x lab-old16 | wc -l)\" = 1 ]", "label": "exactly one lab-old16 is left"}
 
@@ -155,6 +233,11 @@ tasks:
     title: "Lower a whole user's priority"
     description: "All processes of the user `batchuser` must have the nice value **10**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`renice` can act on every process of a user, not only on a PID."
+        - "Look in `man renice` for the user selector and give it the absolute value."
+      explanation: "`renice -n 10 -u batchuser`. All of that user's processes are set to nice 10. Verify with `ps -u batchuser -o pid,ni,comm`."
     checks:
       - {"persistent": false, "type": "command", "run": "pgrep -u batchuser >/dev/null && [ -z \"$(ps -u batchuser -o ni= | tr -d ' ' | grep -vx 10)\" ]", "label": "all batchuser processes have nice 10"}
 
@@ -162,6 +245,10 @@ tasks:
     title: "Who owns it?"
     description: "Write the user name that owns `lab-own18` into **`/root/p/18.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`ps` can print the owner of a selected process; ask for the user field with no header."
+      explanation: "`ps -o user= -p $(pgrep -x lab-own18) > /root/p/18.txt`. The output is the account name. Check with `cat /root/p/18.txt`."
     checks:
       - {"persistent": false, "type": "output_file", "path": "/root/p/18.txt", "reference": "ps -o user= -p \"$(pgrep -x lab-own18 | head -n 1)\"", "sort": false}
 
@@ -169,6 +256,11 @@ tasks:
     title: "A process list"
     description: "Write `PID COMMAND` (no header) for all processes of the user `procuser4`, ordered by PID, into **`/root/p/19.txt`**."
     skills: ["processes"]
+    help:
+      hints:
+        - "`ps` can select by user and choose its output columns and sort order."
+        - "Look at the `-u`, `-o` and `--sort` options in `man ps`; empty field names remove the header."
+      explanation: "`ps -u procuser4 -o pid=,comm= --sort=pid > /root/p/19.txt`. The `=` signs remove the header line. Verify with `cat /root/p/19.txt`."
     checks:
       - {"persistent": false, "type": "output_file", "path": "/root/p/19.txt", "reference": "ps -u procuser4 -o pid=,comm= --sort=pid", "sort": false}
 
@@ -176,6 +268,11 @@ tasks:
     title: "Start as another user"
     description: "Start `/usr/bin/sleep 4003` in the background as the user `batchuser` with nice value **5** and leave it running."
     skills: ["processes"]
+    help:
+      hints:
+        - "Two things at once: a different user and a different nice value."
+        - "`runuser` or `su` can run a command as another user. The nice part can be put inside the command."
+      explanation: "`runuser -u batchuser -- nice -n 5 /usr/bin/sleep 4003 &`. The job runs as batchuser at nice 5 in the background. Verify with `ps -o user,ni,args -C sleep` and look for `4003`."
     checks:
       - {"persistent": false, "type": "command", "run": "pid=$(pgrep -u batchuser -f 'sleep 4003' | head -n 1); [ -n \"$pid\" ] && [ \"$(ps -o ni= -p $pid | tr -d ' ')\" = 5 ]", "label": "batchuser runs sleep 4003 with nice 5"}
 

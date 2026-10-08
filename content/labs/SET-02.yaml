@@ -30,6 +30,11 @@ tasks:
     title: Maximum password age
     description: The password of `alice` must expire after **90** days.
     skills: [passwords]
+    help:
+      hints:
+        - "Password age settings belong to `chage`."
+        - "The maximum age is `-M`."
+      explanation: "`chage -M 90 alice`. Verify with `chage -l alice` (\"Maximum number of days between password change\")."
     checks:
       - { type: password_aging, user: alice, max_days: 90 }
 
@@ -37,6 +42,11 @@ tasks:
     title: Minimum, maximum and warning
     description: For `bruno` set a minimum age of **7** days, a maximum age of **60** days and a warning **14** days before expiry.
     skills: [passwords]
+    help:
+      hints:
+        - "Three settings, three options of one `chage` command."
+        - "Minimum is `-m`, maximum `-M`, warning `-W`."
+      explanation: "`chage -m 7 -M 60 -W 14 bruno`. Mind the case: lowercase `m` is minimum, uppercase `M` maximum."
     checks:
       - { type: password_aging, user: bruno, min_days: 7, max_days: 60, warn_days: 14 }
 
@@ -44,6 +54,11 @@ tasks:
     title: Inactivity period
     description: The account of `carla` must be locked automatically **10** days after her password has expired.
     skills: [passwords]
+    help:
+      hints:
+        - "The period after expiry before the account is locked is the *inactive* setting."
+        - "The option is `-I`."
+      explanation: "`chage -I 10 carla`. After the password expires she has 10 more days; then the account is locked."
     checks:
       - { type: password_aging, user: carla, inactive_days: 10 }
 
@@ -51,6 +66,11 @@ tasks:
     title: Force a new password
     description: '`dan` must be required to choose a new password the next time he logs in.'
     skills: [passwords]
+    help:
+      hints:
+        - "A password counts as expired when its last change date is the epoch."
+        - "`chage -d` sets the date of the last change; the value zero means \"must change\"."
+      explanation: "`chage -d 0 dan` (or `passwd -e dan`). At the next login dan is forced to choose a new password."
     checks:
       - { type: password_aging, user: dan, must_change: true }
 
@@ -58,6 +78,11 @@ tasks:
     title: Account end date
     description: The account of `eva` must expire on **2028-06-30**.
     skills: [passwords, users]
+    help:
+      hints:
+        - "This is the *account* expiry date, not the password age."
+        - "`chage` has an option for it; the date format is `YYYY-MM-DD`."
+      explanation: "`chage -E 2028-06-30 eva`. Verify with `chage -l eva` (\"Account expires\")."
     checks:
       - { type: password_aging, user: eva, expire_date: "2028-06-30" }
 
@@ -65,6 +90,11 @@ tasks:
     title: Set a known password
     description: Set the password of `finn` to **`Finn-Pass-2026`**.
     skills: [passwords]
+    help:
+      hints:
+        - "You need a non-interactive way to set a password."
+        - "`chpasswd` reads `user:password` pairs from standard input."
+      explanation: "`echo 'finn:Finn-Pass-2026' | chpasswd`. The hash is written to `/etc/shadow`; the plain text is not stored."
     checks:
       - { type: password_matches, user: finn, password: Finn-Pass-2026 }
 
@@ -72,6 +102,11 @@ tasks:
     title: Lock a password
     description: Lock the password of `gina`. The account itself stays.
     skills: [passwords]
+    help:
+      hints:
+        - "Locking is reversible and keeps the account."
+        - "Both `passwd` and `usermod` have a lock option."
+      explanation: "`passwd -l gina` or `usermod -L gina`. Verify with `passwd -S gina`: the status shows the account as locked."
     checks:
       - { type: command, run: "s=$(passwd -S gina | awk '{print $2}'); [ \"$s\" = LK ] || [ \"$s\" = L ]", label: "gina's password is locked" }
       - { type: user_exists, user: gina }
@@ -80,6 +115,11 @@ tasks:
     title: Half a year
     description: The password of `hugo` must expire after **180** days, with a warning **21** days before.
     skills: [passwords]
+    help:
+      hints:
+        - "Two settings in one `chage` command."
+        - "Maximum and warning options are `-M` and `-W`."
+      explanation: "`chage -M 180 -W 21 hugo`."
     checks:
       - { type: password_aging, user: hugo, max_days: 180, warn_days: 21 }
 
@@ -87,6 +127,11 @@ tasks:
     title: A password with symbols
     description: Set the password of `jack` to **`Jack#Start1`**.
     skills: [passwords]
+    help:
+      hints:
+        - "The password contains a `#` character, which a shell treats specially at the start of a word."
+        - "Quote the whole `user:password` pair when you pipe it to `chpasswd`."
+      explanation: "`echo 'jack:Jack#Start1' | chpasswd`. Single quotes keep `#` literal; inside double quotes `#` is also fine but `!` is not."
     checks:
       - { type: password_matches, user: jack, password: "Jack#Start1" }
 
@@ -94,6 +139,11 @@ tasks:
     title: Expire a password now
     description: The password of `kara` must be treated as expired immediately.
     skills: [passwords]
+    help:
+      hints:
+        - "An expired password is one whose last-change date is zero."
+        - "`chage -d` takes the date; 0 means immediately expired."
+      explanation: "`chage -d 0 kara`. `passwd -e kara` does the same."
     checks:
       - { type: password_aging, user: kara, must_change: true }
 
@@ -101,6 +151,11 @@ tasks:
     title: Max age and a report
     description: Set the maximum password age of `lara` to **45** days, then save the output of `chage -l lara` in **`/root/lara-aging.txt`**.
     skills: [passwords]
+    help:
+      hints:
+        - "Two steps: change the maximum age, then capture the report."
+        - "`chage -l NAME` prints the aging data; redirect it."
+      explanation: "`chage -M 45 lara; chage -l lara > /root/lara-aging.txt`. Do the change first, otherwise the saved report shows the old age."
     checks:
       - { type: password_aging, user: lara, max_days: 45 }
       - { type: output_file, path: /root/lara-aging.txt, reference: "chage -l lara", sort: false }
@@ -109,6 +164,11 @@ tasks:
     title: Restore an expired account
     description: The account `mike` expired in the past and he cannot log in. Make the account valid again with no end date. Do not change his password.
     skills: [passwords, users]
+    help:
+      hints:
+        - "\"No end date\" has its own value for the account expiry option."
+        - "The value is -1."
+      explanation: "`chage -E -1 mike`. The password stays as it was; only the account expiry date is cleared (\"Account expires: never\")."
     checks:
       - { type: command, run: "chage -l mike | grep -i 'Account expires' | grep -qi never", label: "mike's account never expires" }
 
@@ -116,6 +176,11 @@ tasks:
     title: Minimum age
     description: '`omar` may not change his password more often than once every **2** days.'
     skills: [passwords]
+    help:
+      hints:
+        - "Minimum days between changes is one `chage` option."
+        - "It is the lowercase letter."
+      explanation: "`chage -m 2 omar`."
     checks:
       - { type: password_aging, user: omar, min_days: 2 }
 
@@ -123,6 +188,11 @@ tasks:
     title: Warning and inactivity together
     description: Warn `pia` **5** days before her password expires, and lock her account **30** days after expiry.
     skills: [passwords]
+    help:
+      hints:
+        - "Warning period and inactivity are two separate settings."
+        - "Warning is `-W`, inactivity is `-I`."
+      explanation: "`chage -W 5 -I 30 pia`."
     checks:
       - { type: password_aging, user: pia, warn_days: 5, inactive_days: 30 }
 
@@ -130,6 +200,11 @@ tasks:
     title: Set a password without a prompt
     description: Set the password of `ruth` to **`Ruth-Pass-2026`** without typing it at an interactive prompt (a script would do it this way).
     skills: [passwords]
+    help:
+      hints:
+        - "`passwd` has an option to read the password from standard input (a RHEL feature)."
+        - "Pipe the password into `passwd` with that option."
+      explanation: "`echo 'Ruth-Pass-2026' | passwd --stdin ruth`. `chpasswd` would work too. The ticket asks for \"no interactive prompt\", which both satisfy."
     checks:
       - { type: password_matches, user: ruth, password: Ruth-Pass-2026 }
 
@@ -137,6 +212,11 @@ tasks:
     title: Another end date
     description: The account of `sven` must expire on **2029-01-01**.
     skills: [passwords]
+    help:
+      hints:
+        - "Account expiry date again, with a different date."
+        - "`chage -E`."
+      explanation: "`chage -E 2029-01-01 sven`."
     checks:
       - { type: password_aging, user: sven, expire_date: "2029-01-01" }
 
@@ -144,6 +224,11 @@ tasks:
     title: Three limits at once
     description: For `xavi` set the maximum age to **30**, the minimum age to **3** and the warning period to **5** days, with one command.
     skills: [passwords]
+    help:
+      hints:
+        - "All three values go into a single `chage` call."
+        - "Use `-M`, `-m` and `-W` together."
+      explanation: "`chage -M 30 -m 3 -W 5 xavi`."
     checks:
       - { type: password_aging, user: xavi, max_days: 30, min_days: 3, warn_days: 5 }
 
@@ -151,6 +236,11 @@ tasks:
     title: Four limits
     description: For `zoe` set min **1**, max **120**, warning **10** and inactivity **15** days.
     skills: [passwords]
+    help:
+      hints:
+        - "Four settings: min, max, warn, inactive."
+        - "Their options are `-m`, `-M`, `-W` and `-I`."
+      explanation: "`chage -m 1 -M 120 -W 10 -I 15 zoe`."
     checks:
       - { type: password_aging, user: zoe, min_days: 1, max_days: 120, warn_days: 10, inactive_days: 15 }
 
@@ -160,6 +250,11 @@ tasks:
       Accounts created from now on must get a maximum password age of **120** days and a warning of **10** days without
       anyone running `chage` on them. Then create the user **`iris`** and confirm that she picked the values up.
     skills: [passwords]
+    help:
+      hints:
+        - "Defaults for *new* accounts live in `/etc/login.defs`."
+        - "Look for the `PASS_MAX_DAYS` and `PASS_WARN_AGE` lines; create the test user afterwards."
+      explanation: "Edit `/etc/login.defs` so that `PASS_MAX_DAYS` is 120 and `PASS_WARN_AGE` is 10, then `useradd iris`. `chage -l iris` shows the values. Existing users such as the others keep their old settings, which is why the order matters."
     checks:
       - { type: login_defs, key: PASS_MAX_DAYS, value: "120" }
       - { type: login_defs, key: PASS_WARN_AGE, value: "10" }
@@ -169,6 +264,11 @@ tasks:
     title: New account that must change its password
     description: Create the user **`vera`** with the password **`Vera-Start-1`** and require her to change it at the first login.
     skills: [passwords, users]
+    help:
+      hints:
+        - "Create the user, set the password, then force a change."
+        - "Setting the password resets the last-change date, so force the change *after* it."
+      explanation: "`useradd vera; echo 'vera:Vera-Start-1' | chpasswd; chage -d 0 vera`. Reversing the last two commands would undo the forced change."
     checks:
       - { type: user_exists, user: vera }
       - { type: password_matches, user: vera, password: Vera-Start-1 }

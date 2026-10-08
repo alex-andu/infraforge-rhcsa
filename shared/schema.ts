@@ -228,6 +228,12 @@ const guidedStep = z.object({
   verify: z.string().optional(),
 }).strict();
 
+/** Optional help panel (SHOW/HIDE in the lab UI): up to four hints that do not give the answer away, and an explanation that may. */
+export const TaskHelp = z.object({
+  hints: z.array(md).max(4).default([]),
+  explanation: md,
+}).strict();
+
 export const Task = z.object({
   id: slug,
   title: z.string(),
@@ -240,6 +246,8 @@ export const Task = z.object({
   steps: z.array(guidedStep).default([]),
   /** Assisted/troubleshooting: progressive hints (concept → subsystem → command family → near-complete command). */
   hints: z.array(md).max(6).default([]),
+  /** Collapsed help panel shown on request without the progressive hint counter (task-set labs). */
+  help: TaskHelp.optional(),
   checks: z.array(Check).min(1),
 }).strict();
 export type TTask = z.infer<typeof Task>;

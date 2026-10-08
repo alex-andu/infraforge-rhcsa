@@ -45,6 +45,11 @@ tasks:
     title: "Grow an XFS volume to 200 MiB"
     description: "Make `lv01` (XFS, mounted at `/vol/01`) **200 MiB** in size, including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "One `lvextend` option grows the file system together with the volume."
+        - "With an absolute size you pass the target size, not the increment."
+      explanation: "`lvextend -r -L 200M /dev/vg01/lv01`. `-r` runs the XFS grow tool for you. Verify with `lvs vg01` and `df -h /vol/01`."
     checks:
       - {"type": "lv", "vg": "vg01", "lv": "lv01", "size_mib": 200}
       - {"type": "fs_size", "mountpoint": "/vol/01", "min_mib": 185}
@@ -55,6 +60,11 @@ tasks:
     title: "Grow an ext4 volume to 200 MiB"
     description: "Make `lv02` (ext4, `/vol/02`) **200 MiB** in size, including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "The same recipe works for ext4."
+        - "`-r` selects the right grow tool by file system type."
+      explanation: "`lvextend -r -L 200M /dev/vg02/lv02`. Verify with `lvs vg02` and `df -h /vol/02`."
     checks:
       - {"type": "lv", "vg": "vg02", "lv": "lv02", "size_mib": 200}
       - {"type": "fs_size", "mountpoint": "/vol/02", "min_mib": 180}
@@ -65,6 +75,11 @@ tasks:
     title: "Add 50 MiB"
     description: "Make `lv03` (XFS, `/vol/03`) **50 MiB larger** than it is now, including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "A leading sign on the size makes it relative."
+        - "Remember `-r` for the file system."
+      explanation: "`lvextend -r -L +50M /dev/vg03/lv03`. The `+` adds 50 MiB to the current size. Verify with `lvs vg03` and `df -h /vol/03`."
     checks:
       - {"type": "lv", "vg": "vg03", "lv": "lv03", "size_mib": 150}
       - {"type": "fs_size", "mountpoint": "/vol/03", "min_mib": 135}
@@ -75,6 +90,11 @@ tasks:
     title: "Add 100 MiB"
     description: "Make `lv04` (ext4, `/vol/04`) **100 MiB larger** than it is now, including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "Relative growth again, this time 100 MiB."
+        - "Use `-r`."
+      explanation: "`lvextend -r -L +100M /dev/vg04/lv04`. Verify with `lvs vg04` and `df -h /vol/04`."
     checks:
       - {"type": "lv", "vg": "vg04", "lv": "lv04", "size_mib": 200}
       - {"type": "fs_size", "mountpoint": "/vol/04", "min_mib": 180}
@@ -85,6 +105,11 @@ tasks:
     title: "Use all the free space"
     description: "Make `lv05` (XFS, `/vol/05`) use **all the free space** of its group, including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "`-l` takes percentages of the group's free space."
+        - "The keyword you need ends in `FREE`."
+      explanation: "`lvextend -r -l +100%FREE /dev/vg05/lv05`. Verify with `vgs vg05` (free space is 0) and `df -h /vol/05`."
     checks:
       - {"type": "lv", "vg": "vg05", "lv": "lv05", "min_mib": 280}
       - {"type": "fs_size", "mountpoint": "/vol/05", "min_mib": 270}
@@ -95,6 +120,11 @@ tasks:
     title: "Add 20 extents"
     description: "Make `lv06` (ext4, `/vol/06`) larger by **20 physical extents** (with the default extent size that is 80 MiB), including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "`-l` (lowercase) counts extents instead of megabytes."
+        - "Make it relative to the current size."
+      explanation: "`lvextend -r -l +20 /dev/vg06/lv06`. 20 extents of the default size make 80 MiB. Verify with `lvs vg06`."
     checks:
       - {"type": "lv", "vg": "vg06", "lv": "lv06", "extents": 45}
       - {"type": "fs_size", "mountpoint": "/vol/06", "min_mib": 165}
@@ -105,6 +135,11 @@ tasks:
     title: "More than the group holds"
     description: "Add **{{servera.disk2}}1** to the group `vg07` and then make `lv07` (XFS, `/vol/07`) **350 MiB** in size, including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "The group is too small: first add the partition as PV."
+        - "Then the usual extend with `-r`."
+      explanation: "`vgextend vg07 {{servera.disk2}}1; lvextend -r -L 350M /dev/vg07/lv07`. Verify with `vgs vg07`, `lvs vg07` and `df -h /vol/07`."
     checks:
       - {"type": "lv", "vg": "vg07", "lv": "lv07", "size_mib": 350}
       - {"type": "fs_size", "mountpoint": "/vol/07", "min_mib": 330}
@@ -116,6 +151,11 @@ tasks:
     title: "Group and volume together"
     description: "Add **{{servera.disk2}}2** to the group `vg08` and then make `lv08` (ext4, `/vol/08`) **400 MiB** in size, including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "Same as the previous ticket, on another group and partition."
+        - "`vgextend` initialises the partition if needed."
+      explanation: "`vgextend vg08 {{servera.disk2}}2; lvextend -r -L 400M /dev/vg08/lv08`. Verify with `lvs vg08` and `df -h /vol/08`."
     checks:
       - {"type": "lv", "vg": "vg08", "lv": "lv08", "size_mib": 400}
       - {"type": "fs_size", "mountpoint": "/vol/08", "min_mib": 370}
@@ -127,6 +167,11 @@ tasks:
     title: "Use a whole disk"
     description: "Initialise the whole disk **{{servera.disk3}}** as a physical volume, add it to the group `vg09` and make `lv09` (XFS, `/vol/09`) **2 GiB** (2048 MiB) in size, including the file system."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "A whole disk can be a PV without any partition table."
+        - "After `vgextend` the group is large enough for 2 GiB."
+      explanation: "`pvcreate {{servera.disk3}}; vgextend vg09 {{servera.disk3}}; lvextend -r -L 2G /dev/vg09/lv09`. Verify with `pvs`, `lvs vg09` and `df -h /vol/09`."
     checks:
       - {"type": "lv", "vg": "vg09", "lv": "lv09", "size_mib": 2048}
       - {"type": "fs_size", "mountpoint": "/vol/09", "min_mib": 1900}
@@ -138,6 +183,11 @@ tasks:
     title: "Shrink an ext4 volume"
     description: "Reduce `lv10` (ext4, `/vol/10`) to **60 MiB**, shrinking the file system with it. The file system must be mounted again afterwards and `IMPORTANT.txt` must survive. (Only ext4 can be shrunk; XFS cannot.)"
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "Only ext4 can shrink, and it must be offline for that."
+        - "`lvreduce` has the same `-r` option as `lvextend`."
+      explanation: "`lvreduce -r -L 60M /dev/vg10/lv10`. It runs the file system check, shrinks the file system, reduces the volume and remounts. Verify with `df -h /vol/10`, `lvs vg10` and `cat /vol/10/IMPORTANT.txt`."
     checks:
       - {"type": "lv", "vg": "vg10", "lv": "lv10", "size_mib": 60}
       - {"type": "mount", "mountpoint": "/vol/10", "fstype": "ext4"}
@@ -147,6 +197,11 @@ tasks:
     title: "Release a disk from a group"
     description: "The group `vgred` owns **{{servera.disk2}}5** and **{{servera.disk2}}6** but its volume `lvred` (mounted at `/vol/red`) only needs the first one. Remove **{{servera.disk2}}6** from the group and clear its physical volume label. `lvred` must stay mounted with its data."
     skills: ["lvm"]
+    help:
+      hints:
+        - "Take it out of the group first, then remove the label."
+        - "Check that no extents are in use on that PV (`pvs`)."
+      explanation: "`vgreduce vgred {{servera.disk2}}6; pvremove {{servera.disk2}}6`. If the PV still held extents you would need `pvmove` first. Verify with `vgs vgred` and `findmnt /vol/red`."
     checks:
       - {"type": "pv", "device": "{{servera.disk2}}6", "present": false}
       - {"type": "vg", "vg": "vgred", "pvs": ["{{servera.disk2}}5"]}
@@ -157,6 +212,11 @@ tasks:
     title: "The file system is too small (XFS)"
     description: "Somebody extended `lvfs` of the group `vgfs` by 200 MiB but not its XFS file system (mounted at `/vol/fs`). Make the file system use the whole volume. Do not change the volume."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "The volume is large enough already; the file system is the part that lags."
+        - "XFS has its own grow tool that takes the mount point."
+      explanation: "`xfs_growfs /vol/fs`. Compare `lvs vgfs` with `df -h /vol/fs` afterwards. Do not run `lvextend`."
     checks:
       - {"type": "fs_size", "mountpoint": "/vol/fs", "min_mib": 285}
       - {"type": "lv", "vg": "vgfs", "lv": "lvfs", "min_mib": 290, "max_mib": 310}
@@ -166,6 +226,11 @@ tasks:
     title: "The file system is too small (ext4)"
     description: "Somebody extended `lvfs2` of the group `vgfs2` by 200 MiB but not its ext4 file system (mounted at `/vol/fs2`). Make the file system use the whole volume. Do not change the volume."
     skills: ["lvm", "filesystems"]
+    help:
+      hints:
+        - "Only the file system needs growing here."
+        - "The ext4 grow tool takes the device, and works online."
+      explanation: "`resize2fs /dev/vgfs2/lvfs2`. Without a size argument it uses the whole volume. Verify with `df -h /vol/fs2`."
     checks:
       - {"type": "fs_size", "mountpoint": "/vol/fs2", "min_mib": 280}
       - {"type": "lv", "vg": "vgfs2", "lv": "lvfs2", "min_mib": 290, "max_mib": 310}
@@ -175,6 +240,11 @@ tasks:
     title: "Record a volume size"
     description: "Write the size of `lvrep` in the group `vgrep` in MiB (only the number, `lvs --units m --nosuffix -o lv_size`) into **`/root/r/14.txt`**."
     skills: ["lvm"]
+    help:
+      hints:
+        - "`lvs` can show only the size column, in MiB without suffix."
+        - "Strip padding with `tr`."
+      explanation: "`lvs --noheadings --units m --nosuffix -o lv_size vgrep/lvrep | tr -d ' ' > /root/r/14.txt`."
     checks:
       - {"type": "output_file", "path": "/root/r/14.txt", "reference": "lvs --noheadings --units m --nosuffix -o lv_size vgrep/lvrep | tr -d ' '", "sort": false}
 
@@ -182,6 +252,11 @@ tasks:
     title: "Record the file system size"
     description: "Write the size in MiB that `df -BM` reports for `/vol/rep` (the number with the `M`, no spaces) into **`/root/r/15.txt`**."
     skills: ["lvm"]
+    help:
+      hints:
+        - "`df` can print one column in fixed units."
+        - "Look at `df -BM` and `--output=size`."
+      explanation: "`df -BM --output=size /vol/rep | tail -n 1 | tr -d ' ' > /root/r/15.txt`. Keep the trailing `M`."
     checks:
       - {"type": "output_file", "path": "/root/r/15.txt", "reference": "df -BM --output=size /vol/rep | tail -n 1 | tr -d ' '", "sort": false}
 
@@ -189,6 +264,11 @@ tasks:
     title: "Count the free extents"
     description: "Write the number of free physical extents in `vgrep` (only the number) into **`/root/r/16.txt`**."
     skills: ["lvm"]
+    help:
+      hints:
+        - "`vgs` has a column for free extents."
+        - "Its name contains `free_count`."
+      explanation: "`vgs --noheadings -o vg_free_count vgrep | tr -d ' ' > /root/r/16.txt`."
     checks:
       - {"type": "output_file", "path": "/root/r/16.txt", "reference": "vgs --noheadings -o vg_free_count vgrep | tr -d ' '", "sort": false}
 
@@ -196,6 +276,11 @@ tasks:
     title: "Record the extent size"
     description: "Write the physical extent size of `vgrep` in MiB (only the number, `vg_extent_size` with `--units m --nosuffix`) into **`/root/r/17.txt`**."
     skills: ["lvm"]
+    help:
+      hints:
+        - "The extent size is a group attribute."
+        - "Request it in MiB without suffix."
+      explanation: "`vgs --noheadings --units m --nosuffix -o vg_extent_size vgrep | tr -d ' ' > /root/r/17.txt`."
     checks:
       - {"type": "output_file", "path": "/root/r/17.txt", "reference": "vgs --noheadings --units m --nosuffix -o vg_extent_size vgrep | tr -d ' '", "sort": false}
 
@@ -203,6 +288,11 @@ tasks:
     title: "Record the attributes"
     description: "Write the attribute string of `lvrep` (`lvs -o lv_attr`, only the string) into **`/root/r/18.txt`**."
     skills: ["lvm"]
+    help:
+      hints:
+        - "`lvs` has an attributes column."
+        - "Strip spaces; the string has ten characters."
+      explanation: "`lvs --noheadings -o lv_attr vgrep/lvrep | tr -d ' ' > /root/r/18.txt`."
     checks:
       - {"type": "output_file", "path": "/root/r/18.txt", "reference": "lvs --noheadings -o lv_attr vgrep/lvrep | tr -d ' '", "sort": false}
 
@@ -210,6 +300,11 @@ tasks:
     title: "Which disks back the group?"
     description: "Write the names of the physical volumes of `vgrep` (as `pvs -o pv_name` prints them, one per line, no spaces) into **`/root/r/19.txt`**."
     skills: ["lvm"]
+    help:
+      hints:
+        - "`pvs` lists physical volumes; you must restrict it to one group."
+        - "`pvs -S vg_name=...` selects, `-o pv_name` chooses the column."
+      explanation: "`pvs --noheadings -o pv_name -S vg_name=vgrep | tr -d ' ' > /root/r/19.txt`. One device per line, no spaces."
     checks:
       - {"type": "output_file", "path": "/root/r/19.txt", "reference": "pvs --noheadings -o pv_name -S vg_name=vgrep | tr -d ' '", "sort": false}
 
@@ -217,6 +312,11 @@ tasks:
     title: "Record the volume UUID"
     description: "Write the LVM UUID of `lvrep` (`lvs -o lv_uuid`) into **`/root/r/20.txt`**."
     skills: ["lvm"]
+    help:
+      hints:
+        - "The LVM UUID is a column of `lvs`."
+        - "The column is `lv_uuid`."
+      explanation: "`lvs --noheadings -o lv_uuid vgrep/lvrep | tr -d ' ' > /root/r/20.txt`. This is the LVM UUID, not the file system UUID from `blkid`."
     checks:
       - {"type": "output_file", "path": "/root/r/20.txt", "reference": "lvs --noheadings -o lv_uuid vgrep/lvrep | tr -d ' '", "sort": false}
 

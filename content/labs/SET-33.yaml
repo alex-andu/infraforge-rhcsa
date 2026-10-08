@@ -52,6 +52,11 @@ tasks:
     title: "One indirect entry"
     description: "Make `serverb:/exports/a01` appear on demand as **`/auto1/docs`**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "An indirect map has two pieces: a master entry that names the mount directory and a map file that lists the keys below it."
+        - "Autofs reads extra master entries from `/etc/auto.master.d/*.autofs`; the map line is `key [-options] location`."
+      explanation: "`echo '/auto1 /etc/auto.one' > /etc/auto.master.d/auto1.autofs`, then `echo 'docs -fstype=nfs serverb:/exports/a01' > /etc/auto.one` and `systemctl reload autofs`. The key `docs` becomes the directory below `/auto1` and is mounted when it is first accessed. Check with `ls /auto1/docs` and `findmnt /auto1/docs`."
     checks:
       - {"type": "autofs_mount", "path": "/auto1/docs", "fstype": "nfs"}
       - {"type": "file_contains", "path": "/auto1/docs/README", "pattern": "Export a01", "fixed": true}
@@ -60,6 +65,11 @@ tasks:
     title: "Two keys, one map"
     description: "Under **`/auto2`** make `x` mount `serverb:/exports/a02` and `y` mount `serverb:/exports/a03`, on demand."
     skills: ["autofs"]
+    help:
+      hints:
+        - "One map file can hold several keys, one per line."
+        - "Each line is independent: its own key, its own location. One master entry for `/auto2` is enough."
+      explanation: "Master entry `/auto2 /etc/auto.two`, map lines `x -fstype=nfs serverb:/exports/a02` and `y -fstype=nfs serverb:/exports/a03`, then `systemctl reload autofs`. Test with `ls /auto2/x /auto2/y`; each access triggers its own mount."
     checks:
       - {"type": "autofs_mount", "path": "/auto2/x", "fstype": "nfs"}
       - {"type": "autofs_mount", "path": "/auto2/y", "fstype": "nfs"}
@@ -70,6 +80,11 @@ tasks:
     title: "A wildcard map"
     description: "Under **`/auto3`** any name `<n>` must mount `serverb:/exports/a04/<n>` on demand. Prove it with `alice` and `bob`."
     skills: ["autofs"]
+    help:
+      hints:
+        - "Look in `man 5 autofs` for the special key that matches any name."
+        - "The location can refer back to the requested key with a single character."
+      explanation: "Map line `*  -fstype=nfs  serverb:/exports/a04/&` under a master entry for `/auto3`, then reload autofs. The `*` key matches any name and `&` is replaced by that name, so `/auto3/alice` mounts `a04/alice`. Verify with `ls /auto3/alice /auto3/bob`."
     checks:
       - {"type": "autofs_mount", "path": "/auto3/alice", "fstype": "nfs"}
       - {"type": "autofs_mount", "path": "/auto3/bob", "fstype": "nfs"}
@@ -79,6 +94,11 @@ tasks:
     title: "A read-only automount"
     description: "Make `serverb:/exports/a05` appear as **`/auto4/data`**, mounted **read-only**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "Mount options go in the middle field of the map line, between the key and the location."
+        - "The option list starts with a dash and is comma separated; `fstype` is already there, add one more."
+      explanation: "Map line `data -fstype=nfs,ro serverb:/exports/a05` under a master entry for `/auto4`, then reload. `ro` is passed to the mount, so a write fails with \"Read-only file system\". Verify with `findmnt /auto4/data` (options contain `ro`)."
     checks:
       - {"type": "autofs_mount", "path": "/auto4/data", "fstype": "nfs"}
       - {"type": "command", "run": "ls /auto4/data >/dev/null; findmnt -no OPTIONS /auto4/data | tr ',' '\\n' | grep -qx ro", "label": "/auto4/data is mounted ro"}
@@ -87,6 +107,11 @@ tasks:
     title: "A short idle timeout"
     description: "Make `serverb:/exports/a06` appear as **`/auto5/t`** and let autofs unmount it after **30 seconds** of inactivity (set in the master map entry)."
     skills: ["autofs"]
+    help:
+      hints:
+        - "The idle timeout is a property of the master entry, not of the map line."
+        - "Look in `man 5 auto.master` for the option that sets it, written after the map file name."
+      explanation: "Master entry `/auto5 /etc/auto.five --timeout=30`, map line `t -fstype=nfs serverb:/exports/a06`, then `systemctl reload autofs`. After 30 idle seconds autofs unmounts the export again; check that `findmnt /auto5/t` disappears (verify that the entry reports the timeout as expected on the VM)."
     checks:
       - {"type": "autofs_mount", "path": "/auto5/t", "fstype": "nfs"}
       - {"type": "command", "run": "cat /etc/auto.master /etc/auto.master.d/*.autofs 2>/dev/null | grep -E '^/auto5[[:space:]].*(--timeout[= ]|-t[ =])30([[:space:]]|$)'", "label": "The master entry of /auto5 has a 30 second timeout"}
@@ -95,6 +120,11 @@ tasks:
     title: "A direct map"
     description: "Make `serverb:/exports/a07` appear exactly at **`/direct6`** with a **direct** map (master entry `/-`)."
     skills: ["autofs"]
+    help:
+      hints:
+        - "A direct map is announced by a special master mount point instead of a real directory."
+        - "In the direct map the key is a full absolute path."
+      explanation: "Master entry `/-  /etc/auto.direct`, map line `/direct6  -fstype=nfs  serverb:/exports/a07`, then `systemctl reload autofs`. Autofs creates the directory `/direct6` itself and mounts on access. Verify with `ls /direct6` and `findmnt /direct6`."
     checks:
       - {"type": "autofs_mount", "path": "/direct6", "fstype": "nfs"}
       - {"type": "file_contains", "path": "/direct6/README", "pattern": "Export a07", "fixed": true}
@@ -104,6 +134,11 @@ tasks:
     title: "Force NFS 4.2"
     description: "Make `serverb:/exports/a08` appear as **`/auto7/v`** with the NFS version **4.2** forced."
     skills: ["autofs"]
+    help:
+      hints:
+        - "NFS options such as the protocol version are mount options, so they go in the options field of the map line."
+        - "The mount option for the version has the form `vers=...`."
+      explanation: "Map line `v -fstype=nfs,vers=4.2 serverb:/exports/a08` under a master entry for `/auto7`, then reload autofs. Verify with `findmnt /auto7/v` or `nfsstat -m`, which show the effective `vers=4.2`."
     checks:
       - {"type": "autofs_mount", "path": "/auto7/v", "fstype": "nfs"}
       - {"type": "command", "run": "ls /auto7/v >/dev/null; findmnt -no OPTIONS /auto7/v | tr ',' '\\n' | grep -qx vers=4.2", "label": "/auto7/v is mounted with vers=4.2"}
@@ -112,6 +147,11 @@ tasks:
     title: "Mount a subdirectory of an export"
     description: "Make the subdirectory `sub` of the export `serverb:/exports/a09` appear as **`/auto8/s`**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "The location is a normal NFS path, so it can point inside an export."
+        - "You do not need a second export: just extend the path after the export name."
+      explanation: "Map line `s -fstype=nfs serverb:/exports/a09/sub` under a master entry for `/auto8`, then reload. The server resolves the subpath inside the export, so only `sub` is mounted. Check with `ls /auto8/s`."
     checks:
       - {"type": "autofs_mount", "path": "/auto8/s", "fstype": "nfs"}
       - {"type": "file_contains", "path": "/auto8/s/WELCOME", "pattern": "Remote home of sub", "fixed": true}
@@ -120,6 +160,11 @@ tasks:
     title: "A map file of your own name"
     description: "Make `serverb:/exports/a10` appear as **`/auto9/m`**, using a map file named exactly **`/etc/auto.nine`**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "The map file name is whatever the master entry names; this ticket fixes it as `/etc/auto.nine`."
+        - "You still need a master entry for `/auto9`, for example as a drop-in."
+      explanation: "`echo '/auto9 /etc/auto.nine' > /etc/auto.master.d/auto9.autofs`, `echo 'm -fstype=nfs serverb:/exports/a10' > /etc/auto.nine`, then `systemctl reload autofs`. Verify with `ls /auto9/m`."
     checks:
       - {"type": "autofs_mount", "path": "/auto9/m", "fstype": "nfs"}
       - {"type": "command", "run": "grep -rEq '^/auto9[[:space:]]+/etc/auto.nine' /etc/auto.master /etc/auto.master.d/", "label": "The master map names /etc/auto.nine"}
@@ -129,6 +174,11 @@ tasks:
     title: "Edit /etc/auto.master itself"
     description: "Make `serverb:/exports/a11` appear as **`/auto10/k`** by adding the entry **directly to `/etc/auto.master`** (not to a drop-in) with the map `/etc/auto.ten`."
     skills: ["autofs"]
+    help:
+      hints:
+        - "This time the master entry is written into the main master file, not into a drop-in."
+        - "Append one line to `/etc/auto.master`: mount directory, then map file."
+      explanation: "`echo '/auto10 /etc/auto.ten' >> /etc/auto.master`, map line `k -fstype=nfs serverb:/exports/a11` in `/etc/auto.ten`, then `systemctl reload autofs`. The main file and the drop-ins are merged, so both places work. Verify with `ls /auto10/k`."
     checks:
       - {"type": "autofs_mount", "path": "/auto10/k", "fstype": "nfs"}
       - {"type": "command", "run": "grep -Eq '^/auto10[[:space:]]+/etc/auto.ten' /etc/auto.master", "label": "/etc/auto.master has the /auto10 entry"}
@@ -137,6 +187,11 @@ tasks:
     title: "Write through autofs"
     description: "Make `serverb:/exports/a12` appear as **`/auto11/w`**, read-write, and create the file `/auto11/w/note.txt` containing the line `from servera` there."
     skills: ["autofs"]
+    help:
+      hints:
+        - "Autofs mounts read-write unless you say otherwise, but you still have to create the content yourself."
+        - "Write the file after the export has been triggered, then check it on the mounted path."
+      explanation: "Map line `w -fstype=nfs serverb:/exports/a12` under a master entry for `/auto11`, reload, then `echo 'from servera' > /auto11/w/note.txt`. If the write fails, check the export options on the server and that the mount was not made read-only. Verify with `cat /auto11/w/note.txt`."
     checks:
       - {"type": "autofs_mount", "path": "/auto11/w", "fstype": "nfs"}
       - {"type": "file_contains", "path": "/auto11/w/note.txt", "pattern": "^from servera$"}
@@ -145,6 +200,11 @@ tasks:
     title: "Which map?"
     description: "Write the map file named in the master entry of `/misc` (only the path) into **`/root/a/12.txt`**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "The master entry for `/misc` lives in `/etc/auto.master` or in a drop-in below `/etc/auto.master.d/`; use `grep` to find it."
+        - "You need the second field of that line, only the path."
+      explanation: "`awk '$1==\"/misc\" {print $2}' /etc/auto.master.d/misc.autofs > /root/a/12.txt`. If the entry is in another file, `grep -r '^/misc' /etc/auto.master /etc/auto.master.d` shows where. Verify with `cat /root/a/12.txt`."
     checks:
       - {"type": "output_file", "path": "/root/a/12.txt", "reference": "cat /etc/auto.master /etc/auto.master.d/*.autofs | awk '$1==\"/misc\" {print $2}'", "sort": false}
 
@@ -152,6 +212,11 @@ tasks:
     title: "How many entries?"
     description: "Write the number of (non-comment) entries in the `/misc` map (only the number) into **`/root/a/13.txt`**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "First find which map file `/misc` uses, then count lines in it."
+        - "Comment lines (starting with `#`) and empty lines do not count."
+      explanation: "Count the non-comment lines of the map file, e.g. `grep -Evc '^[[:space:]]*(#|$)' MAPFILE > /root/a/13.txt`, with MAPFILE the path you found for `/misc`. Verify that the number matches what you see with `cat MAPFILE`."
     checks:
       - {"type": "output_file", "path": "/root/a/13.txt", "reference": "grep -cv '^[[:space:]]*#' /etc/auto.misc.lab", "sort": false}
 
@@ -159,6 +224,11 @@ tasks:
     title: "Is autofs running?"
     description: "Write the output of `systemctl is-active autofs` into **`/root/a/14.txt`**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "`systemctl` has a subcommand that prints one word for the runtime state."
+        - "Redirect only its output into the file."
+      explanation: "`systemctl is-active autofs > /root/a/14.txt`. It prints `active` when the service runs. Verify with `cat /root/a/14.txt`."
     checks:
       - {"type": "output_file", "path": "/root/a/14.txt", "reference": "systemctl is-active autofs", "sort": false}
 
@@ -166,6 +236,11 @@ tasks:
     title: "Does autofs start at boot?"
     description: "Write the output of `systemctl is-enabled autofs` into **`/root/a/15.txt`**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "`systemctl` has a sibling of `is-active` that asks about boot-time start."
+        - "Redirect only its output into the file."
+      explanation: "`systemctl is-enabled autofs > /root/a/15.txt`. It prints `enabled` when the unit starts at boot. If it says `disabled`, the ticket about surviving a reboot still needs `systemctl enable autofs`. Verify with `cat /root/a/15.txt`."
     checks:
       - {"type": "output_file", "path": "/root/a/15.txt", "reference": "systemctl is-enabled autofs", "sort": false}
 
@@ -173,6 +248,11 @@ tasks:
     title: "The first key"
     description: "Write the first key (the first word of the first non-comment line) of the `/misc` map into **`/root/a/16.txt`**."
     skills: ["autofs"]
+    help:
+      hints:
+        - "Open the map file of `/misc` and look at the first line that is not a comment."
+        - "The key is the first whitespace-separated word of that line."
+      explanation: "`awk '!/^[[:space:]]*#/ && NF {print $1; exit}' MAPFILE > /root/a/16.txt`, with MAPFILE being the map file of `/misc`. Verify with `cat /root/a/16.txt` against the map file."
     checks:
       - {"type": "output_file", "path": "/root/a/16.txt", "reference": "awk '$1 !~ /^#/ {print $1; exit}' /etc/auto.misc.lab", "sort": false}
 
@@ -180,6 +260,11 @@ tasks:
     title: "Repair a broken map reference"
     description: "`/auto17/k` should show `serverb:/exports/a14` but the directory is empty and mounts nothing. Find the cause and fix it; the map file itself is fine."
     skills: ["autofs"]
+    help:
+      hints:
+        - "The map file is fine, so the problem is in the master entry. Compare what the entry says with the files that exist."
+        - "Look at the drop-in `/etc/auto.master.d/auto17.autofs`: does the map path it names really exist?"
+      explanation: "The drop-in points at a wrong map file name; change it to the existing `/etc/auto.seventeen` (for example with `sed -i`), then `systemctl reload autofs`. Autofs cannot read a missing map, so the directory stayed empty. Verify with `ls /auto17/k`; `journalctl -u autofs` shows the earlier error."
     checks:
       - {"type": "autofs_mount", "path": "/auto17/k", "fstype": "nfs"}
       - {"type": "file_contains", "path": "/auto17/k/README", "pattern": "Export a14", "fixed": true}
@@ -188,6 +273,11 @@ tasks:
     title: "Remove an automount"
     description: "Stop autofs from managing **`/auto18`**: remove its master entry (and drop-in) and reload autofs. The map file may stay."
     skills: ["autofs"]
+    help:
+      hints:
+        - "The entry may live in `/etc/auto.master` and in a drop-in; look in both."
+        - "After deleting the entry, autofs must be told to reload."
+      explanation: "Remove the `/auto18` line from the master file and delete its drop-in, e.g. `rm /etc/auto.master.d/auto18.autofs`, then `systemctl reload autofs`. The map file stays unused. Verify with `grep -r auto18 /etc/auto.master /etc/auto.master.d` (no output) and `findmnt /auto18`."
     checks:
       - {"type": "path_absent", "path": "/etc/auto.master.d/auto18.autofs"}
       - {"type": "command", "run": "! cat /etc/auto.master /etc/auto.master.d/*.autofs 2>/dev/null | grep -Eq '^/auto18[[:space:]]'", "label": "No master entry for /auto18"}
@@ -197,6 +287,11 @@ tasks:
     title: "Change a timeout"
     description: "The master entry of `/auto19` has `--timeout=300`. Change it to **60** seconds. `/auto19/t` must keep working."
     skills: ["autofs"]
+    help:
+      hints:
+        - "It is a text edit of one option in the master entry; nothing else changes."
+        - "Reload autofs so the new master entry is read."
+      explanation: "`sed -i 's/--timeout=300/--timeout=60/' /etc/auto.master.d/auto19.autofs`, then `systemctl reload autofs`. Verify with `grep auto19 /etc/auto.master.d/*` and that `ls /auto19/t` still works."
     checks:
       - {"type": "autofs_mount", "path": "/auto19/t", "fstype": "nfs"}
       - {"type": "command", "run": "cat /etc/auto.master /etc/auto.master.d/*.autofs 2>/dev/null | grep -E '^/auto19[[:space:]].*(--timeout[= ]|-t[ =])60([[:space:]]|$)'", "label": "The /auto19 entry has a 60 second timeout"}
@@ -205,6 +300,11 @@ tasks:
     title: "Add a key to a map"
     description: "The map of `/auto20` has the key `a` (`serverb:/exports/a17`). Add the key **`b`** for `serverb:/exports/a18`. Both must work."
     skills: ["autofs"]
+    help:
+      hints:
+        - "Only the map file needs a new line; the master entry stays as it is."
+        - "Copy the format of the line for key `a`."
+      explanation: "`echo 'b -fstype=nfs serverb:/exports/a18' >> /etc/auto.twenty`. Changes in an already loaded map are picked up without a reload. Verify with `ls /auto20/a /auto20/b`."
     checks:
       - {"type": "autofs_mount", "path": "/auto20/a", "fstype": "nfs"}
       - {"type": "autofs_mount", "path": "/auto20/b", "fstype": "nfs"}

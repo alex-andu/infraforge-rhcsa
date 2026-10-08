@@ -48,6 +48,11 @@ tasks:
     title: "List the exports"
     description: "Write the directories exported by serverb, one per line and nothing else, into **`/root/n/01.txt`**."
     skills: ["nfs"]
+    help:
+      hints:
+        - "`showmount` queries the exports of an NFS server."
+        - "Check `man showmount` for the option listing exports and the one omitting the header."
+      explanation: "`showmount -e --no-headers serverb | awk '{print $1}' > /root/n/01.txt`: this keeps only the directory column. If the option is not accepted, drop the header line with `tail -n +2`. Check the file."
     checks:
       - {"type": "output_file", "path": "/root/n/01.txt", "reference": "showmount -e --no-headers serverb | awk '{print $1}'"}
 
@@ -55,6 +60,11 @@ tasks:
     title: "Mount for now"
     description: "Mount `serverb:/exports/e01` at **`/mnt/n02`** (runtime only)."
     skills: ["nfs"]
+    help:
+      hints:
+        - "The mount point must exist before mounting."
+        - "`mount -t nfs` with `server:/path` and the directory."
+      explanation: "`mkdir -p /mnt/n02; mount -t nfs serverb:/exports/e01 /mnt/n02`. Verify with `findmnt /mnt/n02`. It disappears after a reboot, as wanted."
     checks:
       - {"type": "mount", "mountpoint": "/mnt/n02", "fstype": "nfs4", "source": "serverb:/exports/e01", "persistent": false}
       - {"type": "file_contains", "path": "/mnt/n02/README", "pattern": "Export e01", "fixed": true, "persistent": false}
@@ -63,6 +73,11 @@ tasks:
     title: "Mount at boot"
     description: "Mount `serverb:/exports/e02` at **`/mnt/n03`** now and after every reboot."
     skills: ["nfs", "fstab"]
+    help:
+      hints:
+        - "Persistent means an fstab line."
+        - "The type is `nfs`; the mount point must exist."
+      explanation: "`mkdir -p /mnt/n03`, append `serverb:/exports/e02 /mnt/n03 nfs defaults 0 0` to `/etc/fstab`, `systemctl daemon-reload; mount /mnt/n03`. Verify with `findmnt /mnt/n03`."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/n03", "source": "serverb:/exports/e02"}
       - {"type": "mount", "mountpoint": "/mnt/n03", "fstype": "nfs4", "source": "serverb:/exports/e02"}
@@ -71,6 +86,11 @@ tasks:
     title: "Mount read-only"
     description: "Mount `serverb:/exports/e03` read-only at **`/mnt/n04`** (runtime only), although the server would allow writing."
     skills: ["nfs"]
+    help:
+      hints:
+        - "The mount option for read-only is the same as for local file systems."
+        - "Pass it with `-o`."
+      explanation: "`mkdir -p /mnt/n04; mount -t nfs -o ro serverb:/exports/e03 /mnt/n04`. Verify with `findmnt -no OPTIONS /mnt/n04` and a failing `touch`."
     checks:
       - {"type": "mount", "mountpoint": "/mnt/n04", "fstype": "nfs4", "source": "serverb:/exports/e03", "options": ["ro"], "persistent": false}
 
@@ -78,6 +98,11 @@ tasks:
     title: "Persistent read-only mount"
     description: "Mount `serverb:/exports/e04` read-only at **`/mnt/n05`** now and after every reboot."
     skills: ["nfs", "fstab"]
+    help:
+      hints:
+        - "Put the read-only option in the fstab options field."
+        - "It replaces `defaults` in this line."
+      explanation: "`mkdir -p /mnt/n05`, fstab line `serverb:/exports/e04 /mnt/n05 nfs ro 0 0`, reload and `mount /mnt/n05`. Check `findmnt -no OPTIONS /mnt/n05`."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/n05", "source": "serverb:/exports/e04", "options": ["ro"]}
       - {"type": "mount", "mountpoint": "/mnt/n05", "fstype": "nfs4", "options": ["ro"]}
@@ -86,6 +111,11 @@ tasks:
     title: "Choose the NFS version"
     description: "Mount `serverb:/exports/e05` at **`/mnt/n06`** with protocol version **4.2** forced, now and after every reboot."
     skills: ["nfs", "fstab"]
+    help:
+      hints:
+        - "NFS has a version option; see `man nfs` for its name."
+        - "In fstab it goes in the options field, written as `option=value`."
+      explanation: "`mkdir -p /mnt/n06`, fstab line `serverb:/exports/e05 /mnt/n06 nfs vers=4.2 0 0`, reload and mount. Verify with `findmnt -no OPTIONS /mnt/n06` (look for `vers=4.2`)."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/n06", "source": "serverb:/exports/e05", "options": ["vers=4.2"]}
       - {"type": "mount", "mountpoint": "/mnt/n06", "fstype": "nfs4", "options": ["vers=4.2"]}
@@ -94,6 +124,11 @@ tasks:
     title: "Read a file and leave"
     description: "Write the content of the file `README` of the export `serverb:/exports/e06` into **`/root/n/07.txt`**. Nothing may stay mounted from it, and `/mnt/n07` must not be a mount point at the end."
     skills: ["nfs"]
+    help:
+      hints:
+        - "Mount it somewhere temporary, copy, unmount."
+        - "Use a directory other than `/mnt/n07`: it must not be a mount point at the end."
+      explanation: "`mkdir -p /mnt/tmp; mount -t nfs serverb:/exports/e06 /mnt/tmp; cp /mnt/tmp/README /root/n/07.txt; umount /mnt/tmp`. Verify the copy with `cat /root/n/07.txt` and that `findmnt /mnt/tmp` prints nothing."
     checks:
       - {"type": "output_file", "path": "/root/n/07.txt", "reference": "d=$(mktemp -d); mount -t nfs serverb:/exports/e06 $d && cat $d/README; umount $d; rmdir $d", "sort": false}
       - {"type": "mount", "mountpoint": "/mnt/n07", "mounted": false}
@@ -102,6 +137,11 @@ tasks:
     title: "Unmount a share"
     description: "`serverb:/exports/e07` is mounted at `/mnt/n08` (runtime only). Unmount it."
     skills: ["nfs"]
+    help:
+      hints:
+        - "The opposite of `mount` is one command."
+        - "It takes the mount point."
+      explanation: "`umount /mnt/n08`. Verify with `findmnt /mnt/n08` (no output)."
     checks:
       - {"type": "mount", "mountpoint": "/mnt/n08", "mounted": false}
 
@@ -109,6 +149,11 @@ tasks:
     title: "Stop mounting a share"
     description: "`serverb:/exports/e08` is mounted at `/mnt/n09` and in `/etc/fstab`. Unmount it and remove it from `/etc/fstab` so that it stays away after a reboot."
     skills: ["nfs", "fstab"]
+    help:
+      hints:
+        - "Two parts: now, and after a reboot."
+        - "Delete only the line of `/mnt/n09`."
+      explanation: "`umount /mnt/n09`, remove its line from `/etc/fstab` (editor or `sed -i '\\#/mnt/n09#d' /etc/fstab`), then `systemctl daemon-reload`. Verify with `grep n09 /etc/fstab` and `findmnt /mnt/n09`."
     checks:
       - {"type": "mount", "mountpoint": "/mnt/n09", "mounted": false}
       - {"type": "command", "run": "! awk '$1 !~ /^#/ {print $2}' /etc/fstab | grep -qx /mnt/n09", "label": "No fstab line for /mnt/n09"}
@@ -117,6 +162,11 @@ tasks:
     title: "Repair a wrong export path"
     description: "The fstab line of `/mnt/n10` names an export that does not exist on serverb. The right one is `/exports/e09`. Correct the line and mount it."
     skills: ["nfs", "fstab"]
+    help:
+      hints:
+        - "The server side path is wrong: ask the server what it really exports."
+        - "`showmount -e serverb` lists the paths."
+      explanation: "Edit the `/mnt/n10` line so the source is `serverb:/exports/e09`, then `systemctl daemon-reload; mount /mnt/n10`. Verify with `findmnt /mnt/n10`."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/n10", "source": "serverb:/exports/e09"}
       - {"type": "mount", "mountpoint": "/mnt/n10", "fstype": "nfs4", "source": "serverb:/exports/e09"}
@@ -125,6 +175,11 @@ tasks:
     title: "Repair a wrong server name"
     description: "The fstab line of `/mnt/n11` names a server that does not exist (`serverc`). The export lives on serverb as `/exports/e10`. Correct the line and mount it."
     skills: ["nfs", "fstab"]
+    help:
+      hints:
+        - "Name resolution fails for the host in the line."
+        - "Replace the host, keep the rest."
+      explanation: "In the `/mnt/n11` line change `serverc` to `serverb` and make the path `/exports/e10`, then `systemctl daemon-reload; mount /mnt/n11`. Verify with `findmnt /mnt/n11`."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/n11", "source": "serverb:/exports/e10"}
       - {"type": "mount", "mountpoint": "/mnt/n11", "fstype": "nfs4", "source": "serverb:/exports/e10"}
@@ -133,6 +188,11 @@ tasks:
     title: "Write through the mount"
     description: "Mount `serverb:/exports/e11` at **`/mnt/n12`** (runtime only) and create the file `/mnt/n12/hello.txt` containing the line `ok` in it."
     skills: ["nfs"]
+    help:
+      hints:
+        - "Mount it writable, then write the file."
+        - "`echo` with a redirection makes the one-line file."
+      explanation: "`mkdir -p /mnt/n12; mount -t nfs serverb:/exports/e11 /mnt/n12; echo ok > /mnt/n12/hello.txt`. Verify with `cat /mnt/n12/hello.txt`."
     checks:
       - {"type": "mount", "mountpoint": "/mnt/n12", "fstype": "nfs4", "source": "serverb:/exports/e11", "persistent": false}
       - {"type": "file_contains", "path": "/mnt/n12/hello.txt", "pattern": "^ok$", "persistent": false}
@@ -141,6 +201,11 @@ tasks:
     title: "A read-only export"
     description: "`serverb:/exports/e12` is exported read-only. Mount it at `/mnt/n13` (runtime only), try `touch /mnt/n13/x` and write its exit status (only the number) into **`/root/n/13.txt`**."
     skills: ["nfs"]
+    help:
+      hints:
+        - "Mount normally; the server refuses writes."
+        - "`$?` holds the exit status of the last command."
+      explanation: "`mkdir -p /mnt/n13; mount -t nfs serverb:/exports/e12 /mnt/n13; touch /mnt/n13/x; echo $? > /root/n/13.txt`. Run the `echo` immediately after `touch`, otherwise `$?` changes. Expect a non-zero value (verify)."
     checks:
       - {"type": "mount", "mountpoint": "/mnt/n13", "fstype": "nfs4", "source": "serverb:/exports/e12", "persistent": false}
       - {"type": "output_file", "path": "/root/n/13.txt", "reference": "echo 1", "sort": false}
@@ -149,6 +214,11 @@ tasks:
     title: "Record the type"
     description: "Write the file system type of the mount `/mnt/ref` (only the word) into **`/root/n/14.txt`**."
     skills: ["nfs"]
+    help:
+      hints:
+        - "`findmnt` prints a single column."
+        - "The column is `FSTYPE`."
+      explanation: "`findmnt -no FSTYPE /mnt/ref > /root/n/14.txt`. An NFSv4 mount is usually reported as `nfs4`; write what your system prints."
     checks:
       - {"type": "output_file", "path": "/root/n/14.txt", "reference": "findmnt -no FSTYPE /mnt/ref", "sort": false}
 
@@ -156,6 +226,11 @@ tasks:
     title: "Record the source"
     description: "Write the source of the mount `/mnt/ref` (`server:/path`) into **`/root/n/15.txt`**."
     skills: ["nfs"]
+    help:
+      hints:
+        - "Same tool, another column."
+        - "The column is `SOURCE`."
+      explanation: "`findmnt -no SOURCE /mnt/ref > /root/n/15.txt`."
     checks:
       - {"type": "output_file", "path": "/root/n/15.txt", "reference": "findmnt -no SOURCE /mnt/ref", "sort": false}
 
@@ -163,6 +238,11 @@ tasks:
     title: "Record the version"
     description: "Write the NFS version option of the mount `/mnt/ref` (the single `vers=...` item of its options, nothing else) into **`/root/n/16.txt`**."
     skills: ["nfs"]
+    help:
+      hints:
+        - "The version is one of the comma-separated options."
+        - "Split the options into lines and keep the one starting with `vers=`."
+      explanation: "`findmnt -no OPTIONS /mnt/ref | tr ',' '\\n' | grep '^vers=' > /root/n/16.txt`."
     checks:
       - {"type": "output_file", "path": "/root/n/16.txt", "reference": "findmnt -no OPTIONS /mnt/ref | tr ',' '\\n' | grep '^vers='", "sort": false}
 
@@ -170,6 +250,11 @@ tasks:
     title: "Record the transport"
     description: "Write the transport option of the mount `/mnt/ref` (the single `proto=...` item of its options) into **`/root/n/17.txt`**."
     skills: ["nfs"]
+    help:
+      hints:
+        - "Same technique as for the version."
+        - "Look for the item starting with `proto=`."
+      explanation: "`findmnt -no OPTIONS /mnt/ref | tr ',' '\\n' | grep '^proto=' > /root/n/17.txt`."
     checks:
       - {"type": "output_file", "path": "/root/n/17.txt", "reference": "findmnt -no OPTIONS /mnt/ref | tr ',' '\\n' | grep '^proto='", "sort": false}
 
@@ -177,6 +262,11 @@ tasks:
     title: "Mount with _netdev"
     description: "Mount `serverb:/exports/e14` at **`/mnt/n18`** now and after every reboot, with the option `_netdev` (the file system needs the network)."
     skills: ["nfs", "fstab"]
+    help:
+      hints:
+        - "The option tells the system that the mount needs the network."
+        - "It begins with an underscore."
+      explanation: "`mkdir -p /mnt/n18`, fstab line `serverb:/exports/e14 /mnt/n18 nfs _netdev 0 0`, reload and `mount /mnt/n18`. Verify with `findmnt -no OPTIONS /mnt/n18`."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/n18", "source": "serverb:/exports/e14", "options": ["_netdev"]}
       - {"type": "mount", "mountpoint": "/mnt/n18", "fstype": "nfs4", "source": "serverb:/exports/e14"}
@@ -185,6 +275,11 @@ tasks:
     title: "A soft mount"
     description: "Mount `serverb:/exports/e15` at **`/mnt/n19`** with the option `soft` now and after every reboot."
     skills: ["nfs", "fstab"]
+    help:
+      hints:
+        - "`soft` is a NFS-specific mount option (see `man nfs`)."
+        - "Put it in the fstab options field."
+      explanation: "`mkdir -p /mnt/n19`, fstab line `serverb:/exports/e15 /mnt/n19 nfs soft 0 0`, reload and `mount /mnt/n19`. Verify with `findmnt -no OPTIONS /mnt/n19`."
     checks:
       - {"type": "fstab", "mountpoint": "/mnt/n19", "source": "serverb:/exports/e15", "options": ["soft"]}
       - {"type": "mount", "mountpoint": "/mnt/n19", "fstype": "nfs4", "source": "serverb:/exports/e15", "options": ["soft"]}
@@ -193,6 +288,11 @@ tasks:
     title: "Count the exports"
     description: "Write the number of directories that serverb exports (only the number) into **`/root/n/20.txt`**."
     skills: ["nfs"]
+    help:
+      hints:
+        - "Count the lines of the export list."
+        - "Skip the header line."
+      explanation: "`showmount -e --no-headers serverb | wc -l > /root/n/20.txt`. Check the number against `showmount -e serverb`."
     checks:
       - {"type": "output_file", "path": "/root/n/20.txt", "reference": "showmount -e --no-headers serverb | wc -l", "sort": false}
 

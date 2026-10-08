@@ -30,6 +30,11 @@ tasks:
     title: "Open http"
     description: "Allow the service **`http`** in the zone **`public`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "`firewall-cmd` works on the runtime configuration by default."
+        - "Permanent changes need an extra option; do both, or write permanent and reload."
+      explanation: "`firewall-cmd --zone=public --add-service=http` and the same with `--permanent`. The first changes the running firewall, the second the stored one. Verify with `firewall-cmd --zone=public --list-services` and with `--permanent` added. Beware: a `--reload` drops runtime-only rules (see the `ntp` ticket)."
     checks:
       - {"type": "firewall_service", "service": "http", "zone": "public"}
 
@@ -37,6 +42,11 @@ tasks:
     title: "Open https"
     description: "Allow the service **`https`** in the zone **`public`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Same method as for `http`."
+        - "Name the zone explicitly."
+      explanation: "`firewall-cmd --zone=public --add-service=https` and again with `--permanent`. Verify with `firewall-cmd --zone=public --list-services` and the `--permanent` variant."
     checks:
       - {"type": "firewall_service", "service": "https", "zone": "public"}
 
@@ -44,6 +54,11 @@ tasks:
     title: "Open a TCP port"
     description: "Allow the port **8080/tcp** in the zone **`public`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Services have names; a bare port is added with a different option."
+        - "The value is `number/protocol`."
+      explanation: "`firewall-cmd --zone=public --add-port=8080/tcp` and again with `--permanent`. Verify with `firewall-cmd --zone=public --list-ports`."
     checks:
       - {"type": "firewall_port", "port": 8080, "zone": "public", "protocol": "tcp"}
 
@@ -51,6 +66,11 @@ tasks:
     title: "Open a UDP port"
     description: "Allow the port **6000/udp** in the zone **`public`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Same as for a TCP port, only the protocol differs."
+        - "Remember both runtime and permanent."
+      explanation: "`firewall-cmd --zone=public --add-port=6000/udp` and again with `--permanent`. Verify with `firewall-cmd --zone=public --list-ports`."
     checks:
       - {"type": "firewall_port", "port": 6000, "zone": "public", "protocol": "udp"}
 
@@ -58,6 +78,11 @@ tasks:
     title: "Open a port range"
     description: "Allow the ports **7000-7010/tcp** in the zone **`public`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "A range is written with a dash between the first and last port."
+        - "The protocol follows the range."
+      explanation: "`firewall-cmd --zone=public --add-port=7000-7010/tcp` and again with `--permanent`. The firewall may show the range as given. Verify with `firewall-cmd --zone=public --list-ports`."
     checks:
       - {"type": "firewall_port", "port": "7000-7010", "zone": "public", "protocol": "tcp"}
 
@@ -65,6 +90,11 @@ tasks:
     title: "A service in another zone"
     description: "Allow the service **`smtp`** in the zone **`work`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "The zone is selected with an option; the default is the default zone."
+        - "Use the zone named in the ticket."
+      explanation: "`firewall-cmd --zone=work --add-service=smtp` and again with `--permanent`. Verify with `firewall-cmd --zone=work --list-services`; keep in mind that a rule in a zone without interfaces or sources matches nothing, but the ticket only asks for the configuration."
     checks:
       - {"type": "firewall_service", "service": "smtp", "zone": "work"}
 
@@ -72,6 +102,11 @@ tasks:
     title: "A port in another zone"
     description: "Allow the port **9000/tcp** in the zone **`internal`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Combine the zone option with a port."
+        - "Do both runtime and permanent."
+      explanation: "`firewall-cmd --zone=internal --add-port=9000/tcp` and again with `--permanent`. Verify with `firewall-cmd --zone=internal --list-ports`."
     checks:
       - {"type": "firewall_port", "port": 9000, "zone": "internal", "protocol": "tcp"}
 
@@ -79,6 +114,11 @@ tasks:
     title: "Close a service"
     description: "The service `ftp` is open in the zone `public`. Close it, now and permanently."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "The opposite of `--add-service` exists for every option."
+        - "Remove it from the runtime and from the permanent configuration."
+      explanation: "`firewall-cmd --zone=public --remove-service=ftp` and again with `--permanent`. Verify with `firewall-cmd --zone=public --list-services` and the `--permanent` variant (no `ftp`)."
     checks:
       - {"type": "firewall_service", "service": "ftp", "zone": "public", "allowed": false}
 
@@ -86,6 +126,11 @@ tasks:
     title: "Close a port"
     description: "The port `8888/tcp` is open in the zone `public`. Close it, now and permanently."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Use the port version of the removal option."
+        - "Give the same `number/protocol` as in the list."
+      explanation: "`firewall-cmd --zone=public --remove-port=8888/tcp` and again with `--permanent`. Verify with `firewall-cmd --zone=public --list-ports`."
     checks:
       - {"type": "firewall_port", "port": 8888, "zone": "public", "protocol": "tcp", "allowed": false}
 
@@ -93,6 +138,11 @@ tasks:
     title: "Open for now only"
     description: "Allow the service **`ntp`** in the zone `public` in the **runtime** configuration only. It must **not** be in the permanent configuration."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Without `--permanent` only the running firewall changes."
+        - "Mind the order: a reload throws runtime-only rules away, so do this last."
+      explanation: "`firewall-cmd --zone=public --add-service=ntp` and nothing else. The stored configuration is untouched, so a reload or reboot removes it again. Verify with `firewall-cmd --zone=public --list-services` (`ntp` present) and `--permanent` (absent). Do any `--reload` before this step."
     checks:
       - {"type": "firewall_service", "service": "ntp", "zone": "public", "permanent": false, "persistent": false}
       - {"type": "command", "run": "! firewall-cmd --permanent --zone=public --query-service=ntp", "label": "ntp is not in the permanent configuration"}
@@ -101,6 +151,11 @@ tasks:
     title: "Configure for the next start only"
     description: "Add the service **`imap`** to the zone `public` in the **permanent** configuration only (do not change the running firewall yet)."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Use the option that writes to the stored configuration only."
+        - "Do not reload afterwards, or the rule becomes active."
+      explanation: "`firewall-cmd --permanent --zone=public --add-service=imap`. The running firewall stays unchanged until a reload. Verify with `firewall-cmd --permanent --zone=public --list-services`; `imap` must not appear in the runtime list."
     checks:
       - {"type": "firewall_service", "service": "imap", "zone": "public", "runtime": false}
 
@@ -108,6 +163,11 @@ tasks:
     title: "Make a runtime rule permanent"
     description: "The service `dns` works in the zone `public` right now but is not saved: a reload would remove it. Make it permanent without closing it."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "The runtime rule already works; you only have to store it."
+        - "Either re-add it with `--permanent` or copy the whole runtime state."
+      explanation: "`firewall-cmd --permanent --zone=public --add-service=dns` (a reload is not needed; the service is already open). Alternatively `firewall-cmd --runtime-to-permanent` stores all runtime rules, including ones you may want to keep runtime-only. Verify with `firewall-cmd --permanent --zone=public --list-services`."
     checks:
       - {"type": "firewall_service", "service": "dns", "zone": "public"}
 
@@ -115,6 +175,11 @@ tasks:
     title: "A rule in the wrong zone"
     description: "The port **8443/tcp** was opened in the zone `work`, which no interface uses, so it does nothing. Open it in the zone **`public`** (runtime and permanent)."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "The rule is in the wrong zone; the right zone has to get it."
+        - "Use a `public` rule in both configurations; cleaning the `work` zone is optional but tidy."
+      explanation: "`firewall-cmd --zone=public --add-port=8443/tcp` and again with `--permanent`; optionally remove the port from `work` with `--remove-port=8443/tcp` the same way. Check which zone an interface belongs to with `firewall-cmd --get-active-zones`. Verify with `firewall-cmd --zone=public --list-ports`."
     checks:
       - {"type": "firewall_port", "port": 8443, "zone": "public", "protocol": "tcp"}
 
@@ -122,6 +187,11 @@ tasks:
     title: "Change the default zone"
     description: "Make **`home`** the default zone, permanently."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Setting the default zone has its own `firewall-cmd` option."
+        - "It is stored automatically; no `--permanent` is needed."
+      explanation: "`firewall-cmd --set-default-zone=home`. The setting is written to the configuration. Verify with `firewall-cmd --get-default-zone`. Do not change the zone of the management interface."
     checks:
       - {"type": "firewall_default_zone", "zone": "home"}
       - {"type": "firewall_running"}
@@ -130,6 +200,11 @@ tasks:
     title: "A rich rule"
     description: "In the zone `public` add a **rich rule** (permanently and at runtime) that accepts the service `mysql` only from the network **192.0.2.0/24**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Rich rules have their own option and a small syntax of key=value words."
+        - "You need the family, the source address and the service with an action."
+      explanation: "`firewall-cmd --zone=public --add-rich-rule='rule family=\"ipv4\" source address=\"192.0.2.0/24\" service name=\"mysql\" accept'` and again with `--permanent`. Verify with `firewall-cmd --zone=public --list-rich-rules`."
     checks:
       - {"type": "command", "run": "firewall-cmd --permanent --zone=public --list-rich-rules | grep -Eq 'source address=\"192.0.2.0/24\".*service name=\"mysql\".*accept'", "label": "The permanent rich rule exists"}
       - {"type": "command", "run": "firewall-cmd --zone=public --list-rich-rules | grep -Eq 'source address=\"192.0.2.0/24\".*service name=\"mysql\".*accept'", "label": "The rich rule is active"}
@@ -138,6 +213,11 @@ tasks:
     title: "Trust a network"
     description: "Add the source network **198.51.100.0/24** to the zone **`trusted`**, now and permanently."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "A source network can be bound to a zone."
+        - "Use the zone `trusted` and the network in CIDR notation."
+      explanation: "`firewall-cmd --zone=trusted --add-source=198.51.100.0/24` and again with `--permanent`. Traffic from that network is now handled by `trusted`. Verify with `firewall-cmd --zone=trusted --list-sources`."
     checks:
       - {"type": "command", "run": "firewall-cmd --permanent --zone=trusted --list-sources | tr ' ' '\\n' | grep -qx 198.51.100.0/24", "label": "The permanent configuration has the source"}
       - {"type": "command", "run": "firewall-cmd --zone=trusted --list-sources | tr ' ' '\\n' | grep -qx 198.51.100.0/24", "label": "The source is active"}
@@ -146,6 +226,11 @@ tasks:
     title: "The active zones"
     description: "Write the names of the active zones (as `firewall-cmd --get-active-zones` prints them on lines that do not start with a space), sorted, into **`/root/w/17.txt`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "`firewall-cmd` has a query for active zones."
+        - "The zone names are on the lines that do not start with a space; filter them and sort."
+      explanation: "`firewall-cmd --get-active-zones | grep -v '^ ' | sort > /root/w/17.txt`. The indented lines list interfaces and sources, so they are removed. Verify with `cat /root/w/17.txt`."
     checks:
       - {"type": "output_file", "path": "/root/w/17.txt", "reference": "firewall-cmd --get-active-zones | grep -v '^ ' | sort", "sort": false}
 
@@ -153,6 +238,11 @@ tasks:
     title: "The permanent services"
     description: "Write the services allowed in the permanent configuration of the zone `public`, one per line, sorted, into **`/root/w/18.txt`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "Ask for the permanent configuration of the `public` zone."
+        - "The output is one line with spaces; make it one service per line."
+      explanation: "`firewall-cmd --permanent --zone=public --list-services | tr ' ' '\\n' | sort > /root/w/18.txt`. `tr` splits the single line and `sort` orders it. Verify with `cat /root/w/18.txt`."
     checks:
       - {"type": "output_file", "path": "/root/w/18.txt", "reference": "firewall-cmd --permanent --zone=public --list-services | tr ' ' '\\n' | sort", "sort": false}
 
@@ -160,6 +250,11 @@ tasks:
     title: "Which port is ssh?"
     description: "Write the ports of the predefined service `ssh` (only `port/protocol`, as in `firewall-cmd --info-service=ssh`) into **`/root/w/19.txt`**."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "`firewall-cmd` can describe a predefined service."
+        - "Look for the line that begins with `ports:` and keep only its value."
+      explanation: "`firewall-cmd --info-service=ssh | awk '/^ *ports:/ {print $2}' > /root/w/19.txt`. Verify with `cat /root/w/19.txt` (check the output format on the VM)."
     checks:
       - {"type": "output_file", "path": "/root/w/19.txt", "reference": "firewall-cmd --info-service=ssh | awk '/^ *ports:/ {print $2}'", "sort": false}
 
@@ -167,6 +262,11 @@ tasks:
     title: "A custom service"
     description: "Create the permanent service definition **`myapp`** for the port **9999/tcp**, then allow it in the zone `public` (runtime and permanent)."
     skills: ["firewalld"]
+    help:
+      hints:
+        - "A new service is created in the permanent configuration only."
+        - "Then give it a port and allow it in the zone, in both configurations."
+      explanation: "`firewall-cmd --permanent --new-service=myapp`, `firewall-cmd --permanent --service=myapp --add-port=9999/tcp`, then `firewall-cmd --reload` so the runtime knows the service, and `firewall-cmd --zone=public --add-service=myapp` plus the `--permanent` variant. A reload drops runtime-only rules such as `ntp`, so redo those afterwards. Verify with `firewall-cmd --zone=public --list-services`."
     checks:
       - {"type": "firewall_service", "service": "myapp", "zone": "public"}
       - {"type": "command", "run": "firewall-cmd --permanent --info-service=myapp | grep -Eq 'ports:.*9999/tcp'", "label": "myapp defines 9999/tcp"}

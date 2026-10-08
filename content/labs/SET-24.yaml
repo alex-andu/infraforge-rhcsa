@@ -33,6 +33,11 @@ tasks:
     title: "A new repository"
     description: "Create `/etc/yum.repos.d/lab-extra1.repo` with the repository id `lab-extra1`, the name `Extra One`, the AppStream mirror URL as `baseurl`, enabled, and with signature checking **off**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A repository file is an ini file: a section named by the id in brackets, then `key=value` lines."
+        - "You need `name`, `baseurl`, `enabled` and the option that controls signature checking."
+      explanation: "Create `/etc/yum.repos.d/lab-extra1.repo` with `[lab-extra1]`, `name=Extra One`, `baseurl=` the AppStream mirror URL, `enabled=1` and `gpgcheck=0`. Verify with `dnf repolist --all | grep lab-extra1`, and `dnf repoinfo lab-extra1` for details."
     checks:
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-extra1", "label": "dnf knows the repository lab-extra1"}
       - {"type": "file_contains", "path": "/etc/yum.repos.d/lab-extra1.repo", "pattern": "^\\[lab-extra1\\]\\s*$"}
@@ -45,6 +50,11 @@ tasks:
     title: "A repository kept off"
     description: "Create `/etc/yum.repos.d/lab-extra2.repo` with the id `lab-extra2` pointing at the BaseOS mirror URL, but **disabled**, so it is known to dnf and unused."
     skills: ["dnf"]
+    help:
+      hints:
+        - "The same file layout; only one value changes."
+        - "A disabled repository is still listed by `dnf repolist --all`."
+      explanation: "Create `/etc/yum.repos.d/lab-extra2.repo` with `[lab-extra2]`, a name, `baseurl=` the BaseOS mirror URL and `enabled=0`. It appears under `dnf repolist --all` but not in plain `dnf repolist`. Add `gpgcheck=0` or a key to avoid questions later."
     checks:
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-extra2", "label": "dnf knows the repository lab-extra2"}
       - {"type": "file_contains", "path": "/etc/yum.repos.d/lab-extra2.repo", "pattern": "^enabled\\s*=\\s*0\\s*$"}
@@ -54,6 +64,11 @@ tasks:
     title: "Signature checking with the Red Hat key"
     description: "Create `/etc/yum.repos.d/lab-extra3.repo` with the id `lab-extra3` for the BaseOS mirror URL, enabled, with signature checking **on** and `gpgkey` set to the Red Hat release key (as a `file://` URL)."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Signature checking needs two keys: one switching it on and one pointing at the public key."
+        - "The key location is a URL, so a local file is written with the `file://` scheme."
+      explanation: "In `/etc/yum.repos.d/lab-extra3.repo`: `[lab-extra3]`, `name`, `baseurl=` the BaseOS mirror URL, `enabled=1`, `gpgcheck=1` and `gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release`. Note the three slashes: `file://` plus the absolute path. Verify with `dnf repoinfo lab-extra3`."
     checks:
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-extra3", "label": "dnf knows the repository lab-extra3"}
       - {"type": "file_contains", "path": "/etc/yum.repos.d/lab-extra3.repo", "pattern": "^gpgcheck\\s*=\\s*1\\s*$"}
@@ -64,6 +79,11 @@ tasks:
     title: "Switch a repository on"
     description: "The repository `lab-off4` is switched off. Enable it."
     skills: ["dnf"]
+    help:
+      hints:
+        - "The repository definition is in a file under `/etc/yum.repos.d/` with that id in its name or section."
+        - "The key to change is `enabled`. You can edit the file or use a `dnf config-manager` option."
+      explanation: "Change `enabled=0` to `enabled=1` in `/etc/yum.repos.d/lab-off4.repo`, for example `sed -i 's/^enabled=0/enabled=1/' /etc/yum.repos.d/lab-off4.repo`. Verify with `dnf repolist | grep lab-off4`. If the file holds several sections, edit only the right one."
     checks:
       - {"type": "command", "run": "dnf repolist --enabled -q | awk '{print $1}' | grep -qx lab-off4", "label": "lab-off4 is enabled"}
 
@@ -71,6 +91,11 @@ tasks:
     title: "Switch a repository off"
     description: "The repository `lab-on5` is active. Disable it, but keep its definition."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Keep the definition; only change one value."
+        - "The key is `enabled`, the new value is the opposite."
+      explanation: "Change `enabled=1` to `enabled=0` in `/etc/yum.repos.d/lab-on5.repo`, for example with `sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/lab-on5.repo`. Verify that it disappears from `dnf repolist` but stays in `dnf repolist --all`."
     checks:
       - {"type": "command", "run": "! dnf repolist --enabled -q | awk '{print $1}' | grep -qx lab-on5", "label": "lab-on5 is not enabled"}
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-on5", "label": "dnf knows the repository lab-on5"}
@@ -79,6 +104,11 @@ tasks:
     title: "Repair a repository"
     description: "The repository `lab-typo6` cannot be reached. Find out why and correct its definition so that its metadata can be loaded."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Ask dnf why it fails: a verbose repository listing shows the error for this one repository."
+        - "Compare the `baseurl` with the real mirror URL character by character; the mistake is small."
+      explanation: "`dnf repolist -v lab-typo6` shows the failing URL, and the `baseurl` in `/etc/yum.repos.d/lab-typo6.repo` contains a stray `x/` before the final slash. Fix it in the file, then run `dnf clean all` and `dnf repolist -v lab-typo6` again; the metadata must now load."
     checks:
       - {"type": "command", "run": "dnf --disablerepo='*' --enablerepo=lab-typo6 makecache -q >/dev/null 2>&1", "label": "The metadata of lab-typo6 loads"}
 
@@ -86,6 +116,11 @@ tasks:
     title: "Repository priority"
     description: "Create `/etc/yum.repos.d/lab-extra7.repo` (id `lab-extra7`, AppStream mirror URL, enabled, gpgcheck 0) with the priority **10**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Repository priority is a normal `key=value` line in the repository section."
+        - "The key is `priority`; lower numbers win."
+      explanation: "Create `/etc/yum.repos.d/lab-extra7.repo` with `[lab-extra7]`, `name`, the AppStream `baseurl`, `enabled=1`, `gpgcheck=0` and `priority=10`. Verify with `dnf repoinfo lab-extra7` or by reading the file."
     checks:
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-extra7", "label": "dnf knows the repository lab-extra7"}
       - {"type": "file_contains", "path": "/etc/yum.repos.d/lab-extra7.repo", "pattern": "^priority\\s*=\\s*10\\s*$"}
@@ -94,6 +129,11 @@ tasks:
     title: "Repository cost"
     description: "Create `/etc/yum.repos.d/lab-extra8.repo` (id `lab-extra8`, AppStream mirror URL, enabled, gpgcheck 0) with the cost **500**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Another per-repository number, next to the priority; look in `man dnf.conf`."
+        - "The key is `cost`."
+      explanation: "Create `/etc/yum.repos.d/lab-extra8.repo` with the usual lines plus `cost=500`. The cost lets dnf prefer cheaper repositories when the same package exists in several. Verify by reading the file."
     checks:
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-extra8", "label": "dnf knows the repository lab-extra8"}
       - {"type": "file_contains", "path": "/etc/yum.repos.d/lab-extra8.repo", "pattern": "^cost\\s*=\\s*500\\s*$"}
@@ -102,6 +142,11 @@ tasks:
     title: "Metadata lifetime"
     description: "Create `/etc/yum.repos.d/lab-extra9.repo` (id `lab-extra9`, BaseOS mirror URL, enabled, gpgcheck 0) whose metadata expires after **1h** (`metadata_expire`)."
     skills: ["dnf"]
+    help:
+      hints:
+        - "How long cached metadata is trusted is a per-repository setting."
+        - "The key starts with `metadata_`; it accepts a suffix like `h` for hours."
+      explanation: "Create `/etc/yum.repos.d/lab-extra9.repo` with the BaseOS `baseurl`, `enabled=1`, `gpgcheck=0` and `metadata_expire=1h`. Verify by reading the file; `dnf repoinfo lab-extra9` may also show the setting."
     checks:
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-extra9", "label": "dnf knows the repository lab-extra9"}
       - {"type": "file_contains", "path": "/etc/yum.repos.d/lab-extra9.repo", "pattern": "^metadata_expire\\s*=\\s*1h\\s*$"}
@@ -110,6 +155,11 @@ tasks:
     title: "All repository ids"
     description: "Write the ids of all repositories dnf knows about, enabled or not, that start with `lab-extra`, sorted, into **`/root/q/10.txt`**. Do this after the other tickets that create repositories, or accept that the file must match the final state."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`dnf repolist --all` shows disabled repositories too."
+        - "Filter the ids that start with `lab-extra` and sort them; do this last."
+      explanation: "`dnf repolist --all -q | awk '{print $1}' | grep '^lab-extra' | sort > /root/q/10.txt`, run after the repository files exist. The first column of the listing is the id. Check the file with `cat /root/q/10.txt`."
     checks:
       - {"type": "output_file", "path": "/root/q/10.txt", "reference": "dnf repolist --all -q | awk '{print $1}' | grep '^lab-extra' | sort", "sort": false}
 
@@ -117,6 +167,11 @@ tasks:
     title: "Keep two kernels"
     description: "In `/etc/dnf/dnf.conf` set `installonly_limit` to **2**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "The setting belongs to the `[main]` section of `/etc/dnf/dnf.conf`."
+        - "If the file already has this key, change that line instead of adding another."
+      explanation: "Set `installonly_limit=2` in `/etc/dnf/dnf.conf`, editing the existing line if there is one. This limits how many kernel versions are kept. Verify with `grep installonly /etc/dnf/dnf.conf`."
     checks:
       - {"type": "file_contains", "path": "/etc/dnf/dnf.conf", "pattern": "^installonly_limit\\s*=\\s*2\\s*$"}
 
@@ -124,6 +179,11 @@ tasks:
     title: "Parallel downloads"
     description: "In `/etc/dnf/dnf.conf` set `max_parallel_downloads` to **5**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A `[main]` option in `/etc/dnf/dnf.conf`; its name contains \"parallel\"."
+        - "Look in `man dnf.conf` for the exact key."
+      explanation: "Add `max_parallel_downloads=5` to `[main]` of `/etc/dnf/dnf.conf`. Verify with `grep parallel /etc/dnf/dnf.conf`."
     checks:
       - {"type": "file_contains", "path": "/etc/dnf/dnf.conf", "pattern": "^max_parallel_downloads\\s*=\\s*5\\s*$"}
 
@@ -131,6 +191,10 @@ tasks:
     title: "Keep downloaded packages"
     description: "In `/etc/dnf/dnf.conf` turn on `keepcache`."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A `[main]` boolean that controls whether downloaded packages are kept."
+      explanation: "Add `keepcache=True` to `[main]` of `/etc/dnf/dnf.conf`. Accepted forms are `True`/`1`; verify with `grep keepcache /etc/dnf/dnf.conf`."
     checks:
       - {"type": "file_contains", "path": "/etc/dnf/dnf.conf", "pattern": "^keepcache\\s*=\\s*(1|[Tt]rue)\\s*$"}
 
@@ -138,6 +202,10 @@ tasks:
     title: "Always take the best version"
     description: "In `/etc/dnf/dnf.conf` set `best` to `True`, so dnf fails instead of silently installing an older version when the newest cannot be installed."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A `[main]` boolean that decides what happens when the newest version cannot be installed."
+      explanation: "Add `best=True` to `[main]` of `/etc/dnf/dnf.conf`, replacing an existing `best=` line if present. Verify with `grep '^best' /etc/dnf/dnf.conf`."
     checks:
       - {"type": "file_contains", "path": "/etc/dnf/dnf.conf", "pattern": "^best\\s*=\\s*(1|[Tt]rue)\\s*$"}
 
@@ -145,6 +213,11 @@ tasks:
     title: "How many repositories?"
     description: "Write the number of repositories dnf knows (enabled or not, `dnf repolist --all`, header not counted) into **`/root/q/16.txt`**. Do this after the other tickets that create repositories."
     skills: ["dnf"]
+    help:
+      hints:
+        - "`dnf repolist --all` lists every known repository, with one header line."
+        - "Remove the header and count lines."
+      explanation: "`dnf repolist --all -q | tail -n +2 | wc -l > /root/q/16.txt`, run after the other tickets have created their repositories. Verify the result against `dnf repolist --all`. Check the header layout on the VM."
     checks:
       - {"type": "output_file", "path": "/root/q/16.txt", "reference": "dnf repolist --all -q | tail -n +2 | wc -l", "sort": false}
 
@@ -152,6 +225,11 @@ tasks:
     title: "Check a signature"
     description: "Download the RPM of `tree` into `/root/dl2` and write the output of `rpm -K` for that file into **`/root/q/17.txt`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "First download the package, then check its signature and digests with `rpm`."
+        - "`rpm -K` takes the RPM file; write its output to the report."
+      explanation: "`mkdir -p /root/dl2 && dnf download --destdir /root/dl2 tree && rpm -K /root/dl2/tree-*.rpm > /root/q/17.txt`. The line says whether digests and signatures are OK; a signature check needs the Red Hat key imported. Check with `cat /root/q/17.txt`."
     checks:
       - {"type": "command", "run": "ls /root/dl2/tree-*.rpm >/dev/null", "label": "The tree RPM is in /root/dl2"}
       - {"type": "output_file", "path": "/root/q/17.txt", "reference": "rpm -K /root/dl2/tree-*.rpm", "sort": false}
@@ -160,6 +238,11 @@ tasks:
     title: "Limit what a repository offers"
     description: "Create `/etc/yum.repos.d/lab-extra18.repo` (id `lab-extra18`, AppStream mirror URL, enabled, gpgcheck 0) that offers only the package `tree` (`includepkgs`)."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A per-repository filter lists the only packages the repository may offer."
+        - "The key is `includepkgs`."
+      explanation: "Create `/etc/yum.repos.d/lab-extra18.repo` with the AppStream `baseurl`, `enabled=1`, `gpgcheck=0` and `includepkgs=tree`. Verify with `dnf --disablerepo='*' --enablerepo=lab-extra18 list available`: only `tree` should show up."
     checks:
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-extra18", "label": "dnf knows the repository lab-extra18"}
       - {"type": "file_contains", "path": "/etc/yum.repos.d/lab-extra18.repo", "pattern": "^includepkgs\\s*=\\s*tree\\s*$"}
@@ -169,6 +252,11 @@ tasks:
     title: "Hide packages in one repository"
     description: "Create `/etc/yum.repos.d/lab-extra19.repo` (id `lab-extra19`, BaseOS mirror URL, enabled, gpgcheck 0) that hides every package whose name starts with `kernel` (`excludepkgs`)."
     skills: ["dnf"]
+    help:
+      hints:
+        - "The mirror image of the include filter: a per-repository list of names to hide."
+        - "The key is `excludepkgs`; globs are allowed."
+      explanation: "Create `/etc/yum.repos.d/lab-extra19.repo` with the BaseOS `baseurl`, `enabled=1`, `gpgcheck=0` and `excludepkgs=kernel*`. Verify with `dnf --disablerepo='*' --enablerepo=lab-extra19 list available 'kernel*'`: nothing should match."
     checks:
       - {"type": "command", "run": "dnf repolist --all -q | awk '{print $1}' | grep -qx lab-extra19", "label": "dnf knows the repository lab-extra19"}
       - {"type": "file_contains", "path": "/etc/yum.repos.d/lab-extra19.repo", "pattern": "^excludepkgs\\s*=\\s*kernel\\*\\s*$"}
@@ -177,6 +265,11 @@ tasks:
     title: "Show the effective setting"
     description: "Write the value of the `installonly_limit` option as `dnf config-manager`-independent reading from `/etc/dnf/dnf.conf` (the text after the equals sign, only that) into **`/root/q/20.txt`**."
     skills: ["dnf"]
+    help:
+      hints:
+        - "Read the file directly instead of asking dnf."
+        - "`awk` with `-F=` splits on the equals sign; the value is the second field."
+      explanation: "`awk -F= '/^installonly_limit/ {gsub(/ /,\"\",$2); print $2}' /etc/dnf/dnf.conf > /root/q/20.txt`. Do this after the `installonly` ticket so the value is 2. Verify with `cat /root/q/20.txt`."
     checks:
       - {"type": "output_file", "path": "/root/q/20.txt", "reference": "awk -F= '/^installonly_limit/ {gsub(/ /,\"\",$2); print $2}' /etc/dnf/dnf.conf", "sort": false}
 
@@ -184,6 +277,11 @@ tasks:
     title: "Do not fail on a missing repository"
     description: "In `/etc/dnf/dnf.conf` turn on `skip_if_unavailable` so that an unreachable repository is skipped instead of stopping dnf."
     skills: ["dnf"]
+    help:
+      hints:
+        - "A `[main]` boolean in `/etc/dnf/dnf.conf` that decides what happens with unreachable repositories."
+        - "Its name contains \"skip\" and \"unavailable\"."
+      explanation: "Add `skip_if_unavailable=True` to `[main]` of `/etc/dnf/dnf.conf`. dnf then ignores broken repositories instead of aborting. Verify with `grep skip_if /etc/dnf/dnf.conf`."
     checks:
       - {"type": "file_contains", "path": "/etc/dnf/dnf.conf", "pattern": "^skip_if_unavailable\\s*=\\s*(1|[Tt]rue)\\s*$"}
 

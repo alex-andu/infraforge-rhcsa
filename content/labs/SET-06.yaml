@@ -59,6 +59,11 @@ tasks:
     title: A symbolic link
     description: Create the symbolic link **`/srv/f/link1`** that points to `/srv/f/data1.txt`.
     skills: [files]
+    help:
+      hints:
+        - "Symbolic links are made with `ln`; read about its `-s` option."
+        - "The target comes first, the link name second."
+      explanation: "`ln -s /srv/f/data1.txt /srv/f/link1`. Verify with `ls -l /srv/f/link1`: `link1 -> /srv/f/data1.txt`."
     checks:
       - { type: symlink, path: /srv/f/link1, target: /srv/f/data1.txt }
 
@@ -66,6 +71,11 @@ tasks:
     title: A relative symbolic link
     description: Create **`/srv/f/rel2`** as a symbolic link whose target is the *relative* name `data2.txt`.
     skills: [files]
+    help:
+      hints:
+        - "The link target is stored as typed."
+        - "Give just the file name as the target, not a full path."
+      explanation: "`ln -s data2.txt /srv/f/rel2`. The target is read relative to the directory of the link itself. Verify with `readlink /srv/f/rel2`: `data2.txt`."
     checks:
       - { type: command, run: "[ \"$(readlink /srv/f/rel2)\" = data2.txt ]", label: "rel2 points to the relative name data2.txt" }
       - { type: command, run: "[ \"$(cat /srv/f/rel2)\" = data2 ]", label: "rel2 resolves to the content" }
@@ -74,6 +84,11 @@ tasks:
     title: A hard link
     description: Create **`/srv/f/hard3`** as a hard link to `/srv/f/data3.txt`.
     skills: [files]
+    help:
+      hints:
+        - "Without `-s`, `ln` creates a hard link."
+        - "Existing file first, new name second."
+      explanation: "`ln /srv/f/data3.txt /srv/f/hard3`. Both names share one inode. Verify with `ls -li /srv/f/data3.txt /srv/f/hard3` (same inode number)."
     checks:
       - { type: hardlink, path: /srv/f/hard3, other: /srv/f/data3.txt }
 
@@ -81,6 +96,11 @@ tasks:
     title: Copy and keep the attributes
     description: Copy `/srv/f/data4.txt` to **`/srv/f/copy4.txt`** keeping its mode and modification time.
     skills: [files]
+    help:
+      hints:
+        - "A plain `cp` gives the copy a new time."
+        - "Look at `cp -p` or `--preserve=mode,timestamps` in the man page."
+      explanation: "`cp -p /srv/f/data4.txt /srv/f/copy4.txt`. Mode, ownership (if allowed) and timestamps are preserved. Verify with `stat /srv/f/data4.txt /srv/f/copy4.txt`."
     checks:
       - { type: mode, path: /srv/f/copy4.txt, mode: "0640" }
       - { type: command, run: "[ \"$(stat -c %Y /srv/f/copy4.txt)\" = \"$(stat -c %Y /srv/f/data4.txt)\" ]", label: "copy4.txt has the same modification time" }
@@ -89,6 +109,11 @@ tasks:
     title: Copy a directory tree
     description: Copy the whole directory `/srv/f/tree5` (with its subdirectory) to **`/srv/f/tree5-copy`**. The original stays.
     skills: [files]
+    help:
+      hints:
+        - "Directories need the recursive option."
+        - "`cp -r SRC DEST` copies the directory and its content."
+      explanation: "`cp -r /srv/f/tree5 /srv/f/tree5-copy`. Since the destination does not exist, it becomes a copy of the directory. Verify with `diff -r /srv/f/tree5 /srv/f/tree5-copy`."
     checks:
       - { type: command, run: "diff -r /srv/f/tree5 /srv/f/tree5-copy", label: "The copy has the same content" }
 
@@ -96,6 +121,11 @@ tasks:
     title: Move and rename in one step
     description: Move `/srv/f/old6.txt` into `/srv/f/archive6/` under the new name **`new6.txt`**.
     skills: [files]
+    help:
+      hints:
+        - "`mv` both moves and renames."
+        - "Name the full destination path including the new file name."
+      explanation: "`mv /srv/f/old6.txt /srv/f/archive6/new6.txt`. Verify with `ls /srv/f/archive6`."
     checks:
       - { type: path_exists, path: /srv/f/archive6/new6.txt, kind: file }
       - { type: path_absent, path: /srv/f/old6.txt }
@@ -105,6 +135,11 @@ tasks:
     title: Remove only the empty directories
     description: Under `/srv/f/empty7` remove the two empty directories `a` and `b`. The directory `keep` with its file stays.
     skills: [files]
+    help:
+      hints:
+        - "There is a command that removes only empty directories."
+        - "Name both directories in one call."
+      explanation: "`rmdir /srv/f/empty7/a /srv/f/empty7/b`. `rmdir` refuses non-empty directories, so `keep` is safe. Verify with `ls /srv/f/empty7`."
     checks:
       - { type: path_absent, path: /srv/f/empty7/a }
       - { type: path_absent, path: /srv/f/empty7/b }
@@ -114,6 +149,11 @@ tasks:
     title: A nested directory
     description: Create the directory **`/srv/f/a8/b8/c8`**, including the parents that do not exist.
     skills: [files]
+    help:
+      hints:
+        - "`mkdir` has an option for missing parent directories."
+        - "The letter is `-p`."
+      explanation: "`mkdir -p /srv/f/a8/b8/c8`. Verify with `find /srv/f/a8`."
     checks:
       - { type: path_exists, path: /srv/f/a8/b8/c8, kind: dir }
 
@@ -121,6 +161,11 @@ tasks:
     title: Set a modification time
     description: Set the modification time of `/srv/f/stamp9` to **2025-01-01 12:00**. Its content stays.
     skills: [files]
+    help:
+      hints:
+        - "`touch` can set a given time instead of now."
+        - "The option `-d` takes a date string; put it in quotes."
+      explanation: "`touch -d '2025-01-01 12:00' /srv/f/stamp9`. Only the times change, not the content. Verify with `stat /srv/f/stamp9`."
     checks:
       - { type: command, run: "[ \"$(date -d @$(stat -c %Y /srv/f/stamp9) '+%F %H:%M')\" = '2025-01-01 12:00' ]", label: "stamp9 has the requested time" }
       - { type: file_contains, path: /srv/f/stamp9, pattern: stamp, fixed: true }
@@ -129,6 +174,11 @@ tasks:
     title: Many files, one command
     description: Create the five empty files **`/srv/f/rep10/day1.log`** to **`day5.log`**. The directory does not exist yet.
     skills: [files, shell-basics]
+    help:
+      hints:
+        - "First create the directory, then use shell brace expansion for the names."
+        - "A numeric range looks like `{1..5}`."
+      explanation: "`mkdir /srv/f/rep10; touch /srv/f/rep10/day{1..5}.log`. Bash expands the braces into five arguments before `touch` runs. Verify with `ls /srv/f/rep10`."
     checks:
       - { type: path_exists, path: /srv/f/rep10/day1.log, kind: file }
       - { type: path_exists, path: /srv/f/rep10/day2.log, kind: file }
@@ -140,6 +190,11 @@ tasks:
     title: Collect the configuration files
     description: Copy every file named `*.conf` found anywhere under `/srv/f/etc11` into the flat directory `/srv/f/confs11`. Do not copy other files, and leave the originals.
     skills: [files]
+    help:
+      hints:
+        - "`find` can run a command for each match with `-exec`."
+        - "Use `-name '*.conf'` and `cp` with the flat destination; `{}` stands for the match."
+      explanation: "`find /srv/f/etc11 -name '*.conf' -exec cp {} /srv/f/confs11/ \\;`. Files with the same base name in different subdirectories would overwrite each other, so check for that if the count differs. Verify with `ls /srv/f/confs11`."
     checks:
       - { type: path_exists, path: /srv/f/confs11/a.conf, kind: file }
       - { type: path_exists, path: /srv/f/confs11/b.conf, kind: file }
@@ -150,6 +205,11 @@ tasks:
     title: List the tiny files
     description: Write the full paths of all regular files smaller than 3 bytes below `/srv/f/find12` into **`/root/empty-files.txt`**, one per line.
     skills: [files]
+    help:
+      hints:
+        - "`find` has a `-size` test that accepts a unit suffix for bytes."
+        - "A leading minus means \"less than\"; use the `c` unit and `-type f`."
+      explanation: "`find /srv/f/find12 -type f -size -3c > /root/empty-files.txt`. `-3c` means fewer than 3 bytes. Check with `cat /root/empty-files.txt`."
     checks:
       - { type: output_file, path: /root/empty-files.txt, reference: "find /srv/f/find12 -type f -size -3c" }
 
@@ -157,6 +217,11 @@ tasks:
     title: Delete by pattern
     description: Delete every file whose name ends in `.tmp` anywhere below `/srv/f/tmp13`. Other files stay.
     skills: [files]
+    help:
+      hints:
+        - "`find` can delete what it matches."
+        - "Put the `-name` test before the `-delete` action, never after."
+      explanation: "`find /srv/f/tmp13 -name '*.tmp' -delete`. Verify with `find /srv/f/tmp13` that other files remain."
     checks:
       - { type: command, run: "[ -z \"$(find /srv/f/tmp13 -name '*.tmp')\" ]", label: "No .tmp file is left" }
       - { type: path_exists, path: /srv/f/tmp13/keep.txt, kind: file }
@@ -165,6 +230,11 @@ tasks:
     title: Repair a dangling link
     description: '`/srv/f/link14` points to a file that does not exist. Make it point to `/srv/f/real14.txt`, keeping the same link name.'
     skills: [files]
+    help:
+      hints:
+        - "A symlink is just a stored path; you can replace it."
+        - "`ln -s` has options to force overwrite and not dereference an existing link."
+      explanation: "`ln -sfn /srv/f/real14.txt /srv/f/link14`. `-f` replaces the existing link and `-n` treats it as a file. Verify with `readlink /srv/f/link14`."
     checks:
       - { type: symlink, path: /srv/f/link14, target: /srv/f/real14.txt }
 
@@ -172,6 +242,11 @@ tasks:
     title: Record an inode number
     description: Write the inode number of `/srv/f/data15.txt` (only the number) to **`/root/inode15.txt`**.
     skills: [files]
+    help:
+      hints:
+        - "`ls -i` and `stat` both show the inode number."
+        - "`stat` can print one field using a format string."
+      explanation: "`stat -c %i /srv/f/data15.txt > /root/inode15.txt`. `%i` prints only the inode. Check with `cat /root/inode15.txt`."
     checks:
       - { type: output_file, path: /root/inode15.txt, reference: "stat -c %i /srv/f/data15.txt", sort: false }
 
@@ -179,6 +254,11 @@ tasks:
     title: Three names for one file
     description: Make `/srv/f/data16.txt` reachable under two more names, **`/srv/f/hard16a`** and **`/srv/f/hard16b`**, so that all three share one inode and the link count is 3.
     skills: [files]
+    help:
+      hints:
+        - "Hard links, two of them, to the same file."
+        - "Run `ln` twice, each time with the original as source."
+      explanation: "`ln /srv/f/data16.txt /srv/f/hard16a; ln /srv/f/data16.txt /srv/f/hard16b`. Verify with `stat -c '%h %i' /srv/f/data16.txt /srv/f/hard16a /srv/f/hard16b`: count 3 and one inode."
     checks:
       - { type: hardlink, path: /srv/f/hard16a, other: /srv/f/data16.txt }
       - { type: hardlink, path: /srv/f/hard16b, other: /srv/f/data16.txt }
@@ -188,6 +268,11 @@ tasks:
     title: A file whose name starts with a dash
     description: Delete the file `-oldfile17` in `/srv/f/odd17`. The file `sibling.txt` next to it stays.
     skills: [files, shell-basics]
+    help:
+      hints:
+        - "The name starts with a dash, so `rm` reads it as an option."
+        - "Either end the options with `--` or refer to the file with a path such as `./name`."
+      explanation: "`rm -- /srv/f/odd17/-oldfile17` (or `cd /srv/f/odd17; rm ./-oldfile17`). A full path starting with `/` works without `--` too. Verify with `ls /srv/f/odd17`."
     checks:
       - { type: path_absent, path: /srv/f/odd17/-oldfile17 }
       - { type: path_exists, path: /srv/f/odd17/sibling.txt, kind: file }
@@ -196,6 +281,11 @@ tasks:
     title: Switch the current release
     description: '`/srv/f/current18` is a symbolic link to the release `v1`. Make it point to `/srv/f/releases/v2`; both releases stay.'
     skills: [files]
+    help:
+      hints:
+        - "You do not edit the link: you replace it."
+        - "Use the force and no-dereference options with `ln -s`."
+      explanation: "`ln -sfn /srv/f/releases/v2 /srv/f/current18`. Without `-n`, the link would be followed and a new link created inside the old target directory. Verify with `readlink /srv/f/current18`."
     checks:
       - { type: symlink, path: /srv/f/current18, target: /srv/f/releases/v2 }
       - { type: path_exists, path: /srv/f/releases/v1/app.txt, kind: file }
@@ -204,6 +294,11 @@ tasks:
     title: Save a recursive listing
     description: Write the recursive listing of `/srv/f/tree19` (as `ls -R` prints it) into **`/root/tree19.txt`**.
     skills: [files]
+    help:
+      hints:
+        - "`ls` has an option that descends into subdirectories."
+        - "It is the capital letter `-R`."
+      explanation: "`ls -R /srv/f/tree19 > /root/tree19.txt`. Check with `cat /root/tree19.txt`."
     checks:
       - { type: output_file, path: /root/tree19.txt, reference: "ls -R /srv/f/tree19", sort: false }
 
@@ -211,6 +306,11 @@ tasks:
     title: What kind of file is it?
     description: Write the description that the `file` command gives for `/srv/f/script20.sh` (without the file name, `-b`) into **`/root/script20-type.txt`**.
     skills: [files]
+    help:
+      hints:
+        - "`file` identifies a file by looking at its content."
+        - "The option that omits the file name is `-b` (brief)."
+      explanation: "`file -b /srv/f/script20.sh > /root/script20-type.txt`. Check with `cat /root/script20-type.txt`."
     checks:
       - { type: output_file, path: /root/script20-type.txt, reference: "file -b /srv/f/script20.sh", sort: false }
 grading: { reboot: false, pass_score: 90 }

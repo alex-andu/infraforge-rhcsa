@@ -59,7 +59,7 @@ export function commandView(c: TCommand) {
 
 type Env = Pick<TLab, 'topology' | 'tasks' | 'requires'>;
 
-function tasksView(env: Env, facts: Facts, opts: { steps: boolean; hints: boolean }) {
+function tasksView(env: Env, facts: Facts, opts: { steps: boolean; hints: boolean; help?: boolean }) {
   return env.tasks.map((t) => ({
     id: t.id,
     title: t.title,
@@ -67,6 +67,7 @@ function tasksView(env: Env, facts: Facts, opts: { steps: boolean; hints: boolea
     description: resolveFactsLenient(t.description, facts),
     steps: opts.steps ? t.steps.map((s) => ({ ...s, command: s.command && resolveFactsLenient(s.command, facts), expected: s.expected && resolveFactsLenient(s.expected, facts), verify: s.verify && resolveFactsLenient(s.verify, facts), explain: s.explain && resolveFactsLenient(s.explain, facts) })) : [],
     hintCount: opts.hints ? t.hints.length : 0,
+    help: opts.help && t.help ? { hints: t.help.hints.map((h) => resolveFactsLenient(h, facts)), explanation: resolveFactsLenient(t.help.explanation, facts) } : undefined,
     checkCount: t.checks.length,
     checkGroups: [...new Set(t.checks.map(CHECK_GROUP))],
   }));
@@ -78,7 +79,7 @@ export function labView(lab: TLab, content: Content, facts: Facts = {}) {
     story: lab.story && resolveFactsLenient(lab.story, facts), objectives: lab.objectives, skills: lab.skills, commands: lab.commands,
     prerequisites: lab.prerequisites, learning: lab.learning, requires: lab.requires, tags: lab.tags,
     topology: { network: lab.topology.network, nodes: lab.topology.nodes.map((n) => ({ ...n, templateTitle: content.templates.get(n.template)?.title ?? n.template, disks: n.disks ?? content.templates.get(n.template)?.disks ?? [], nics: n.nics ?? content.templates.get(n.template)?.nics ?? 1 })) },
-    tasks: tasksView(lab, facts, { steps: lab.mode === 'guided', hints: true }),
+    tasks: tasksView(lab, facts, { steps: lab.mode === 'guided', hints: true, help: true }),
     grading: lab.grading,
     symptom: lab.diagnosis ? resolveFactsLenient(lab.diagnosis.symptom, facts) : undefined,
     hasDiagnosis: !!lab.diagnosis,

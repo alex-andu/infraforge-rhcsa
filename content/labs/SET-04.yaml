@@ -61,6 +61,11 @@ tasks:
     title: An octal mode
     description: '`/srv/p/report1.txt` must be readable and writable by its owner, readable by its group, and inaccessible to others.'
     skills: [permissions]
+    help:
+      hints:
+        - "Each class (owner, group, others) is one octal digit: read 4, write 2, execute 1, summed."
+        - "Owner rw, group r, others nothing: work out the three digits."
+      explanation: "`chmod 640 /srv/p/report1.txt`. 6 = rw, 4 = r, 0 = none. Verify with `stat -c %a /srv/p/report1.txt`."
     checks:
       - { type: mode, path: /srv/p/report1.txt, mode: "0640" }
 
@@ -68,6 +73,11 @@ tasks:
     title: Execute for the owner only
     description: Add execute permission to `/srv/p/run1.sh` for its owner only. Do not change any other bit.
     skills: [permissions]
+    help:
+      hints:
+        - "Use symbolic mode so the other bits are untouched."
+        - "The class letter for the owner is `u`; `+x` adds execute."
+      explanation: "`chmod u+x /srv/p/run1.sh`. Symbolic mode changes only the named bit, unlike an octal mode, which sets all of them. Verify with `ls -l /srv/p/run1.sh`."
     checks:
       - { type: mode, path: /srv/p/run1.sh, mode: "0744" }
 
@@ -75,6 +85,11 @@ tasks:
     title: Remove access for others
     description: Remove every permission of the "others" class from `/srv/p/secret3.txt` and change nothing else.
     skills: [permissions]
+    help:
+      hints:
+        - "Remove, do not set: symbolic mode with a minus sign."
+        - "The class is `o`, and you want to remove read, write and execute."
+      explanation: "`chmod o-rwx /srv/p/secret3.txt`. Owner and group bits stay as they were. Verify with `ls -l`: the last three characters are `---`."
     checks:
       - { type: mode, path: /srv/p/secret3.txt, mode: "0660" }
 
@@ -82,6 +97,11 @@ tasks:
     title: Owner and group in one command
     description: '`/srv/p/file4` must belong to the user **`pat`** and the group **`staff4`**.'
     skills: [permissions]
+    help:
+      hints:
+        - "`chown` can set owner and group in one call."
+        - "Separate them with a colon: `OWNER:GROUP`."
+      explanation: "`chown pat:staff4 /srv/p/file4`. Verify with `ls -l /srv/p/file4`."
     checks:
       - { type: owner, path: /srv/p/file4, user: pat, group: staff4 }
 
@@ -89,6 +109,11 @@ tasks:
     title: Recursive ownership
     description: The directory `/srv/p/tree5` and everything below it must belong to the user `pat`. The group is not to be changed.
     skills: [permissions]
+    help:
+      hints:
+        - "You need the recursive flag of `chown`."
+        - "Give only the user, without a colon part, so the group is not touched."
+      explanation: "`chown -R pat /srv/p/tree5`. With no `:GROUP` the group stays as it was, for every file below too. Verify with `ls -lR /srv/p/tree5`."
     checks:
       - { type: owner, path: /srv/p/tree5, user: pat }
       - { type: owner, path: /srv/p/tree5/a.txt, user: pat }
@@ -99,6 +124,11 @@ tasks:
     title: A drop box with the sticky bit
     description: '`/srv/p/drop` must let everyone create files, but users may delete only their own files. Mode **1777**.'
     skills: [permissions]
+    help:
+      hints:
+        - "Everybody can create files = full access for others; deleting only your own files is the sticky bit."
+        - "In octal the special bits form a fourth leading digit; sticky is 1."
+      explanation: "`chmod 1777 /srv/p/drop`. The `t` in `drwxrwxrwt` is the sticky bit: in such a directory only the file owner, the directory owner or root can remove an entry. Verify with `ls -ld /srv/p/drop`."
     checks:
       - { type: mode, path: /srv/p/drop, mode: "1777" }
 
@@ -106,6 +136,11 @@ tasks:
     title: A team directory
     description: '`/srv/p/team7` belongs to the group `team7`, group members have full access, others none, and new files inherit the group.'
     skills: [permissions]
+    help:
+      hints:
+        - "Two things: the group of the directory, and a special bit that makes new files inherit it."
+        - "The setgid bit on a directory has the value 2 in the leading octal digit; the rest is rwx for owner and group, nothing for others."
+      explanation: "`chgrp team7 /srv/p/team7; chmod 2770 /srv/p/team7`. With setgid, new files get the directory's group instead of the creator's primary group. Verify with `ls -ld /srv/p/team7`: mode `drwxrws---`."
     checks:
       - { type: owner, path: /srv/p/team7, group: team7 }
       - { type: mode, path: /srv/p/team7, mode: "2770" }
@@ -114,6 +149,11 @@ tasks:
     title: The set-user-ID bit
     description: Give `/usr/local/bin/tool8` the setuid bit while keeping its other permissions (`rwxr-xr-x`).
     skills: [permissions]
+    help:
+      hints:
+        - "The setuid bit makes a program run with the owner's identity."
+        - "Add it symbolically so the existing `rwxr-xr-x` stays."
+      explanation: "`chmod u+s /usr/local/bin/tool8`. The result is `-rwsr-xr-x`; an `S` instead of `s` would mean the owner has no execute. Verify with `ls -l /usr/local/bin/tool8`."
     checks:
       - { type: mode, path: /usr/local/bin/tool8, mode: "4755" }
 
@@ -121,6 +161,11 @@ tasks:
     title: Directories 755, files 644
     description: Under `/srv/p/tree9` (including the directory itself) every directory must have mode 755 and every regular file mode 644.
     skills: [permissions]
+    help:
+      hints:
+        - "Files and directories need different modes, so one recursive `chmod` is not enough."
+        - "`find` can select by `-type d` or `-type f` and run `chmod` on the matches."
+      explanation: "`find /srv/p/tree9 -type d -exec chmod 755 {} +` and `find /srv/p/tree9 -type f -exec chmod 644 {} +`. `find` starts at the directory itself, so it is included. Verify with `find /srv/p/tree9 ! -perm 755 -type d` (should print nothing)."
     checks:
       - { type: command, run: "[ -z \"$(find /srv/p/tree9 -type d ! -perm 755)\" ]", label: "All directories are 755" }
       - { type: command, run: "[ -z \"$(find /srv/p/tree9 -type f ! -perm 644)\" ]", label: "All files are 644" }
@@ -129,6 +174,11 @@ tasks:
     title: Change only the group
     description: Change the group of `/srv/p/file10` to `ops10`. The owner stays `root`.
     skills: [permissions]
+    help:
+      hints:
+        - "There is a command that changes only the group."
+        - "You can also use `chown` with a leading colon, but `chgrp` is the direct tool."
+      explanation: "`chgrp ops10 /srv/p/file10`. The owner stays `root`. Verify with `ls -l /srv/p/file10`."
     checks:
       - { type: owner, path: /srv/p/file10, user: root, group: ops10 }
 
@@ -136,6 +186,11 @@ tasks:
     title: Symbolic mode with exact classes
     description: 'Set `/srv/p/file11` to exactly: owner read and write, group read, others nothing - in one symbolic command if you can.'
     skills: [permissions]
+    help:
+      hints:
+        - "Symbolic mode lets you assign each class separately with `=`."
+        - "Classes are separated by commas, and an empty right side clears the class."
+      explanation: "`chmod u=rw,g=r,o= /srv/p/file11`. Verify with `stat -c %a /srv/p/file11`, which prints 640."
     checks:
       - { type: mode, path: /srv/p/file11, mode: "0640" }
 
@@ -143,6 +198,11 @@ tasks:
     title: Traverse but not list
     description: Others may enter `/srv/p/box12` (reach files whose names they know) but must not list it. The owner keeps full access, the group may enter as well.
     skills: [permissions]
+    help:
+      hints:
+        - "For a directory, execute means \"enter\" and read means \"list\"."
+        - "The owner needs rwx; group and others only the execute bit."
+      explanation: "`chmod 711 /srv/p/box12`. Others can reach a file whose name they know but `ls` on the directory fails. Verify with `ls -ld /srv/p/box12`."
     checks:
       - { type: mode, path: /srv/p/box12, mode: "0711" }
 
@@ -150,6 +210,11 @@ tasks:
     title: Record a mode
     description: Write the octal permission mode of `/etc/passwd` (only the number, as `stat` prints it) to **`/root/passwd-mode.txt`**.
     skills: [permissions]
+    help:
+      hints:
+        - "`stat` can print the mode directly with a format string."
+        - "The format sequence for the octal mode is `%a`; add `-c` before it."
+      explanation: "`stat -c %a /etc/passwd > /root/passwd-mode.txt`. `%a` prints only the number, without the file type. Check with `cat /root/passwd-mode.txt`."
     checks:
       - { type: output_file, path: /root/passwd-mode.txt, reference: "stat -c %a /etc/passwd", sort: false }
 
@@ -157,6 +222,11 @@ tasks:
     title: Shared directory, group writes
     description: '`/srv/p/shared14` belongs to `root:team7`; members of the group can write, others can only read and enter; new files keep the group.'
     skills: [permissions]
+    help:
+      hints:
+        - "The owner is already root; adjust the group, and use a mode with the setgid bit."
+        - "Owner and group get rwx, others r-x; the leading digit is 2."
+      explanation: "`chgrp team7 /srv/p/shared14; chmod 2775 /srv/p/shared14`. Group members can write, others can read and enter, and new files keep the group `team7`. Verify with `ls -ld /srv/p/shared14`: `drwxrwsr-x`."
     checks:
       - { type: owner, path: /srv/p/shared14, user: root, group: team7 }
       - { type: mode, path: /srv/p/shared14, mode: "2775" }
@@ -165,6 +235,11 @@ tasks:
     title: Remove world-writable files
     description: Under `/srv/p/ww` no file may be writable by others anymore. Do not touch other bits.
     skills: [permissions]
+    help:
+      hints:
+        - "Find the files first: `find` can test permission bits with `-perm`."
+        - "The test `-perm -o+w` means \"others have the write bit\"; then remove only that bit."
+      explanation: "`find /srv/p/ww -type f -perm -o+w -exec chmod o-w {} +`. Only the others-write bit changes. Verify by running `find /srv/p/ww -perm -o+w` again, which should print nothing."
     checks:
       - { type: command, run: "[ -z \"$(find /srv/p/ww -type f -perm -o+w)\" ]", label: "No world-writable file remains" }
       - { type: mode, path: /srv/p/ww/w1.txt, mode: "0664" }
@@ -174,6 +249,11 @@ tasks:
     title: List a user's files
     description: Save the full paths of all files below `/srv/p/own16` that belong to the user `pat` in **`/root/pat-files.txt`**, one per line.
     skills: [permissions]
+    help:
+      hints:
+        - "`find` can filter by owner."
+        - "The test is `-user NAME`; limit it to regular files and redirect the output."
+      explanation: "`find /srv/p/own16 -type f -user pat > /root/pat-files.txt`. Because the starting path is absolute, the output has full paths. Check with `cat /root/pat-files.txt`."
     checks:
       - { type: output_file, path: /root/pat-files.txt, reference: "find /srv/p/own16 -type f -user pat" }
 
@@ -181,6 +261,11 @@ tasks:
     title: Sticky bit and ownership
     description: '`/srv/p/tmp17` is a shared scratch space: mode **1777**, owned by `root`. Prove it by creating the file `/srv/p/tmp17/as-ann` as the user `ann`.'
     skills: [permissions]
+    help:
+      hints:
+        - "The directory must be open for everyone but protected by the sticky bit; it must also be owned by root."
+        - "After the mode is right, switch to `ann` (for example with `su`) and create the file there."
+      explanation: "`chmod 1777 /srv/p/tmp17; chown root /srv/p/tmp17`, then `su - ann -c 'touch /srv/p/tmp17/as-ann'`. Verify with `ls -l /srv/p/tmp17/as-ann`: the owner is ann."
     checks:
       - { type: mode, path: /srv/p/tmp17, mode: "1777" }
       - { type: owner, path: /srv/p/tmp17/as-ann, user: ann }
@@ -189,6 +274,11 @@ tasks:
     title: Execute for owner and group
     description: '`/srv/p/hello.sh` belongs to `root:ops10`. The owner and the group may read and run it, the owner may also change it; others have no access.'
     skills: [permissions]
+    help:
+      hints:
+        - "Set owner and group first, then work out the mode."
+        - "Owner rwx, group r-x, others nothing."
+      explanation: "`chown root:ops10 /srv/p/hello.sh; chmod 750 /srv/p/hello.sh`. 7 = rwx for the owner, 5 = r-x for the group, 0 for others. Verify with `ls -l /srv/p/hello.sh`."
     checks:
       - { type: owner, path: /srv/p/hello.sh, user: root, group: ops10 }
       - { type: mode, path: /srv/p/hello.sh, mode: "0750" }
@@ -199,6 +289,11 @@ tasks:
       `/srv/p/web19` and its content must become readable by everyone: directories open for entering, files readable.
       The script `run.sh` was executable for its owner and should stay executable, but must now also be runnable by everyone.
     skills: [permissions]
+    help:
+      hints:
+        - "Look for the special `X` in `man chmod`: it sets execute only for directories and files that already have it."
+        - "Do it in one recursive command, then fix the script, which needs execute for group and others as well."
+      explanation: "`chmod -R u=rwX,go=rX /srv/p/web19`, then `chmod go+x /srv/p/web19/run.sh`. Directories become enterable, plain files only readable, and the capital `X` keeps the script executable for its owner. Verify with `ls -lR /srv/p/web19`."
     checks:
       - { type: mode, path: /srv/p/web19, mode: "0755" }
       - { type: mode, path: /srv/p/web19/index.html, mode: "0644" }
@@ -208,6 +303,11 @@ tasks:
     title: Take all access away
     description: '`/srv/p/lock20` must have no permission bits at all for anybody.'
     skills: [permissions]
+    help:
+      hints:
+        - "Every class should have an empty permission set."
+        - "An octal mode of all zeros does it."
+      explanation: "`chmod 000 /srv/p/lock20`. Root can still access the file because it bypasses the permission check, but ordinary users cannot. Verify with `ls -l /srv/p/lock20`: `----------`."
     checks:
       - { type: mode, path: /srv/p/lock20, mode: "0000" }
 grading: { reboot: true, pass_score: 90 }

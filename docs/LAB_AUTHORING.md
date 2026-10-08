@@ -61,6 +61,9 @@ tasks:
     skills: [fstab]
     steps: []                    # guided labs: explained steps
     hints: []                    # assisted/troubleshooting: up to 6, from concept to near-complete command
+    help:                        # optional collapsed help panel (see below); on every task of a lab or on none
+      hints: []                  # up to 4, from concept to command family; they must not give the answer away
+      explanation: …             # may show the solution and say why it works
     checks:                      # state checks, see CHECKS.md
       - { type: fstab, mountpoint: /archive, by: uuid, fstype: xfs }
 diagnosis: …                     # troubleshooting labs: the "Why did this fail?" explanation
@@ -68,6 +71,15 @@ grading: { reboot: true, pass_score: 100 }
 solution: |                      # shown only after a graded attempt
   …
 ```
+
+### Help panel
+
+`help` is an optional block on a task. The lab workspace shows it behind a **Arată ajutorul / Ascunde ajutorul**
+button (collapsed by default) with two parts: numbered *Indicii* (hints that point at the concept and the command
+family but never contain the full answer) and an *Explicație* (which may contain the solution and the reason it
+works). It is static: unlike `hints` it is not revealed step by step, not counted as hints used and not shown in
+exams. A lab either gives `help` to every task or to none (`content:check` enforces this). The task-set labs
+`SET-01..SET-40` use it.
 
 ### Modes
 

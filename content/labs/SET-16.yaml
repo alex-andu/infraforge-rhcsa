@@ -31,6 +31,11 @@ tasks:
     title: "Default target"
     description: "The machine must boot into the multi-user (text) target by default."
     skills: ["boot"]
+    help:
+      hints:
+        - "The default target is a symlink managed by `systemctl`; look for a `set-default` subcommand."
+        - "The text-mode target is the one named multi-user."
+      explanation: "`systemctl set-default multi-user.target`. It relinks `default.target`, so the setting survives reboots. Verify with `systemctl get-default`."
     checks:
       - {"type": "default_target", "target": "multi-user.target"}
 
@@ -38,6 +43,11 @@ tasks:
     title: "Add a kernel argument everywhere"
     description: "Add `audit=1` to every installed boot entry."
     skills: ["boot"]
+    help:
+      hints:
+        - "Boot entry arguments are edited with `grubby`, not by editing files by hand."
+        - "`grubby --update-kernel` takes ALL to select every entry, plus an option for adding arguments."
+      explanation: "`grubby --update-kernel=ALL --args=\"audit=1\"`. It rewrites each BLS entry under `/boot/loader/entries`. Verify with `grubby --info=ALL | grep args`."
     checks:
       - {"type": "kernel_arg", "arg": "audit=1"}
 
@@ -45,6 +55,11 @@ tasks:
     title: "Another argument"
     description: "Add `transparent_hugepage=never` to every installed boot entry."
     skills: ["boot"]
+    help:
+      hints:
+        - "Same tool as the previous ticket: `grubby` with `--update-kernel=ALL`."
+        - "The argument has a name, an equals sign and a value."
+      explanation: "`grubby --update-kernel=ALL --args=\"transparent_hugepage=never\"`. The argument is stored in the `options` line of every boot entry. Verify with `grubby --info=ALL | grep transparent`."
     checks:
       - {"type": "kernel_arg", "arg": "transparent_hugepage=never"}
 
@@ -52,6 +67,11 @@ tasks:
     title: "Remove an unwanted argument"
     description: "Remove `loglevel=7` from every boot entry."
     skills: ["boot"]
+    help:
+      hints:
+        - "`grubby` can also remove arguments; read `man grubby` for the matching option."
+        - "Give it the argument as it is written on the command line, including the value."
+      explanation: "`grubby --update-kernel=ALL --remove-args=\"loglevel=7\"`. It strips the argument from every entry. Verify that `grubby --info=ALL | grep loglevel` prints nothing for that value."
     checks:
       - {"type": "kernel_arg", "arg": "loglevel=7", "present": false}
 
@@ -59,6 +79,10 @@ tasks:
     title: "Remove another"
     description: "Remove `printk.time=1` from every boot entry."
     skills: ["boot"]
+    help:
+      hints:
+        - "Same as the previous removal ticket. Watch the exact spelling of the argument name, which contains a dot."
+      explanation: "`grubby --update-kernel=ALL --remove-args=\"printk.time=1\"`. Check with `grubby --info=ALL | grep printk`: the entries should no longer list it."
     checks:
       - {"type": "kernel_arg", "arg": "printk.time=1", "present": false}
 
@@ -66,6 +90,11 @@ tasks:
     title: "Two arguments in one command"
     description: "Add `panic=30` and `numa_balancing=disable` to every boot entry."
     skills: ["boot"]
+    help:
+      hints:
+        - "One `grubby` call can add several arguments at once."
+        - "Put all arguments in a single quoted string, separated by spaces."
+      explanation: "`grubby --update-kernel=ALL --args=\"panic=30 numa_balancing=disable\"`. Both arguments are added to every entry in one run. Verify with `grubby --info=ALL | grep -E 'panic|numa'`."
     checks:
       - {"type": "kernel_arg", "arg": "panic=30"}
       - {"type": "kernel_arg", "arg": "numa_balancing=disable"}
@@ -74,6 +103,11 @@ tasks:
     title: "Record the default target"
     description: "Write the default target name (as `systemctl get-default` prints it) into **`/root/b/01.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "The ticket repeats a command that is named in the text. Run it and redirect the output."
+        - "The directory `/root/b` may not exist yet."
+      explanation: "`mkdir -p /root/b` and then `systemctl get-default > /root/b/01.txt`. The file should hold a target name such as `multi-user.target`. Check with `cat /root/b/01.txt`."
     checks:
       - {"type": "output_file", "path": "/root/b/01.txt", "reference": "systemctl get-default", "sort": false}
 
@@ -81,6 +115,11 @@ tasks:
     title: "List all target units"
     description: "Write the names of all installed target unit files, sorted, one per line (first column of `systemctl list-unit-files --type=target`, without the header and footer), into **`/root/b/02.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "`systemctl list-unit-files` can be restricted by unit type and can omit the header and footer."
+        - "You only want the first column, then sorted."
+      explanation: "`systemctl list-unit-files --type=target --no-legend | awk '{print $1}' | sort > /root/b/02.txt`. `--no-legend` removes the header and the count line, `awk` keeps the unit name. Check with `head /root/b/02.txt`."
     checks:
       - {"type": "output_file", "path": "/root/b/02.txt", "reference": "systemctl list-unit-files --type=target --no-legend | awk '{print $1}' | sort", "sort": false}
 
@@ -88,6 +127,10 @@ tasks:
     title: "The default kernel"
     description: "Write the path of the default kernel (as `grubby --default-kernel` prints it) into **`/root/b/03.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "`grubby` has an option that prints the default kernel; look for `--default-kernel` in `man grubby`."
+      explanation: "`grubby --default-kernel > /root/b/03.txt`. It prints the path of the kernel image the bootloader picks by default, such as `/boot/vmlinuz-...`. Check with `cat /root/b/03.txt`."
     checks:
       - {"type": "output_file", "path": "/root/b/03.txt", "reference": "grubby --default-kernel", "sort": false}
 
@@ -95,6 +138,11 @@ tasks:
     title: "The root device argument"
     description: "Write the `root=` line that `grubby --info=DEFAULT` prints for the default entry into **`/root/b/04.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "`grubby --info=DEFAULT` prints one block of fields for the default entry. You need a single line from it."
+        - "Filter lines that start with `root=`."
+      explanation: "`grubby --info=DEFAULT | grep '^root=' > /root/b/04.txt`. The anchor `^` keeps only the line that starts with `root=`, not the `args` line which also contains it. Verify with `cat /root/b/04.txt`."
     checks:
       - {"type": "output_file", "path": "/root/b/04.txt", "reference": "grubby --info=DEFAULT | grep '^root='", "sort": false}
 
@@ -102,6 +150,11 @@ tasks:
     title: "Installed kernel images"
     description: "Write the file names (not the paths) of the files `/boot/vmlinuz-*`, sorted, into **`/root/b/05.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "The kernel images are in `/boot` and start with `vmlinuz-`. You only want the file names without the directory."
+        - "`basename` removes the directory part; `xargs` can call it for every name."
+      explanation: "`ls /boot/vmlinuz-* | xargs -n1 basename | sort > /root/b/05.txt`. Another way is `ls /boot | grep '^vmlinuz-'`. Check that no line starts with `/boot/`."
     checks:
       - {"type": "output_file", "path": "/root/b/05.txt", "reference": "ls /boot/vmlinuz-* | xargs -n1 basename | sort", "sort": false}
 
@@ -109,6 +162,10 @@ tasks:
     title: "The running kernel"
     description: "Write the release of the running kernel (`uname -r`) into **`/root/b/06.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "Look for the command that prints the kernel release in its short form: `man uname`."
+      explanation: "`uname -r > /root/b/06.txt`. `-r` prints only the release string. Compare with `cat /root/b/06.txt`."
     checks:
       - {"type": "output_file", "path": "/root/b/06.txt", "reference": "uname -r", "sort": false, "persistent": false}
 
@@ -116,6 +173,11 @@ tasks:
     title: "GRUB menu timeout"
     description: "The GRUB menu must wait **7** seconds. Change the default configuration and regenerate the GRUB configuration file so the change is in effect at the next boot."
     skills: ["boot"]
+    help:
+      hints:
+        - "Two steps: change the setting where the generator reads it, then regenerate the final file."
+        - "The setting lives in `/etc/default/grub`; the regenerating tool is `grub2-mkconfig`."
+      explanation: "Set `GRUB_TIMEOUT=7` in `/etc/default/grub` (for example with `sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=7/' /etc/default/grub`), then run `grub2-mkconfig -o /boot/grub2/grub.cfg`. Without the second step the change is not in effect. Verify with `grep timeout /boot/grub2/grub.cfg`; on RHEL the config path depends on BIOS or UEFI, so verify it on your VM."
     checks:
       - {"type": "file_contains", "path": "/etc/default/grub", "pattern": "^GRUB_TIMEOUT=7\\s*$"}
       - {"type": "command", "run": "grep -rqE '^\\s*set timeout=7\\b|timeout=7' /boot/grub2/grub.cfg /boot/efi/EFI/redhat/grub.cfg 2>/dev/null", "label": "The generated GRUB configuration uses timeout 7"}
@@ -124,6 +186,11 @@ tasks:
     title: "A custom target"
     description: "Create the target unit `lab.target` in `/etc/systemd/system`: it requires and starts after `multi-user.target`, and it can be isolated (`AllowIsolate=yes`). Do not make it the default."
     skills: ["boot"]
+    help:
+      hints:
+        - "A target is a unit file with only a `[Unit]` section. See `man systemd.target` and `man systemd.unit`."
+        - "Requirements, ordering and permission to isolate are three separate directives."
+      explanation: "Create `/etc/systemd/system/lab.target` with `[Unit]`, `Description=Lab target`, `Requires=multi-user.target`, `After=multi-user.target` and `AllowIsolate=yes`, then `systemctl daemon-reload`. Do not run `set-default` for it. Verify with `systemctl cat lab.target`."
     checks:
       - {"type": "path_exists", "path": "/etc/systemd/system/lab.target", "kind": "file"}
       - {"type": "command", "run": "systemctl show -p AllowIsolate --value lab.target | grep -qx yes", "label": "lab.target allows isolation"}
@@ -134,6 +201,11 @@ tasks:
     title: "Start a service at boot"
     description: "`lab-boot.service` must start in the normal multi-user boot, now and after a reboot."
     skills: ["boot"]
+    help:
+      hints:
+        - "The service must be in the running system and in the normal boot."
+        - "Look at which target the unit is wanted by, and which `systemctl` subcommand arranges that."
+      explanation: "`systemctl enable lab-boot.service` then `systemctl start lab-boot.service` (or `enable --now`). If the unit has `WantedBy=multi-user.target`, enabling links it into that target. Verify with `is-enabled` and `is-active`."
     checks:
       - {"type": "service", "unit": "lab-boot.service", "active": true, "enabled": true}
       - {"type": "command", "run": "systemctl list-dependencies --plain multi-user.target | grep -q lab-boot.service", "label": "lab-boot is pulled in by multi-user.target"}
@@ -142,6 +214,10 @@ tasks:
     title: "Record the run level"
     description: "Write the output of the `runlevel` command into **`/root/b/09.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "The old SysV compatibility command is still available; it is named like the concept."
+      explanation: "`runlevel > /root/b/09.txt`. It prints the previous and current runlevel, for example `N 3` for a multi-user system. Check the result with `cat /root/b/09.txt`."
     checks:
       - {"type": "output_file", "path": "/root/b/09.txt", "reference": "runlevel", "sort": false, "persistent": false}
 
@@ -149,6 +225,10 @@ tasks:
     title: "Cancel a scheduled reboot"
     description: "Somebody scheduled a reboot for later. Cancel it, so that the machine stays up."
     skills: ["boot"]
+    help:
+      hints:
+        - "A scheduled reboot can be cancelled with the same family of commands that schedules it; see `man shutdown`."
+      explanation: "`shutdown -c`. It cancels a pending scheduled shutdown or reboot. Verify with `systemctl list-jobs` or by checking that `/run/systemd/shutdown/scheduled` no longer exists."
     checks:
       - {"type": "command", "run": "! test -e /run/systemd/shutdown/scheduled", "label": "No shutdown is scheduled", "persistent": false}
 
@@ -156,6 +236,10 @@ tasks:
     title: "Where the default target points"
     description: "Write the target of the symbolic link `/etc/systemd/system/default.target` (as `readlink` prints it) into **`/root/b/11.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "`readlink` prints the target of a symbolic link. Which link do you need?"
+      explanation: "`readlink /etc/systemd/system/default.target > /root/b/11.txt`. The path printed is the target unit file, for example under `/usr/lib/systemd/system`. Verify with `cat /root/b/11.txt`."
     checks:
       - {"type": "output_file", "path": "/root/b/11.txt", "reference": "readlink /etc/systemd/system/default.target", "sort": false}
 
@@ -163,6 +247,11 @@ tasks:
     title: "One entry only"
     description: "Add `lab.marker=1` to the default boot entry only, not to the others."
     skills: ["boot"]
+    help:
+      hints:
+        - "`grubby --update-kernel` does not have to be applied to every entry. See the values it accepts besides ALL."
+        - "DEFAULT selects the entry that boots by default."
+      explanation: "`grubby --update-kernel=DEFAULT --args=\"lab.marker=1\"`. Only the default entry gets the argument. Verify with `grubby --info=ALL | grep -E '^(kernel|args)'` and look at which entry holds it."
     checks:
       - {"type": "command", "run": "grubby --info=DEFAULT | grep '^args=' | grep -qw 'lab.marker=1'", "label": "The default entry has lab.marker=1"}
 
@@ -170,6 +259,11 @@ tasks:
     title: "Argument for future kernels"
     description: "Add `lab.audit=on` to the `GRUB_CMDLINE_LINUX` line in `/etc/default/grub`, so that it is used for kernels installed from now on. Keep the other arguments on that line."
     skills: ["boot"]
+    help:
+      hints:
+        - "The setting is the `GRUB_CMDLINE_LINUX` variable in `/etc/default/grub`. It is a quoted string."
+        - "Add the new argument inside the existing quotes without removing the old ones."
+      explanation: "Edit `/etc/default/grub` so the line keeps its present contents and ends with `lab.audit=on` before the closing quote (a `sed` expression or an editor both work). This only affects kernels installed later; existing entries are not changed. Verify with `grep GRUB_CMDLINE_LINUX /etc/default/grub`."
     checks:
       - {"type": "file_contains", "path": "/etc/default/grub", "pattern": "^GRUB_CMDLINE_LINUX=\".*lab\\.audit=on.*\""}
       - {"type": "file_contains", "path": "/etc/default/grub", "pattern": "^GRUB_CMDLINE_LINUX=\".*\\S.*\""}
@@ -178,6 +272,11 @@ tasks:
     title: "Saved GRUB environment"
     description: "Write the output of `grub2-editenv list` into **`/root/b/14.txt`**."
     skills: ["boot"]
+    help:
+      hints:
+        - "GRUB keeps small variables in an environment block; its tool is `grub2-editenv`."
+        - "The `list` subcommand prints all variables."
+      explanation: "`grub2-editenv list > /root/b/14.txt`. It prints variables such as `saved_entry`. Check with `cat /root/b/14.txt`; the exact content depends on the template, so verify it on your VM."
     checks:
       - {"type": "output_file", "path": "/root/b/14.txt", "reference": "grub2-editenv list", "sort": false}
 

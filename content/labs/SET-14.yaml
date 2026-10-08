@@ -32,6 +32,11 @@ tasks:
     title: "UID of a user from a file"
     description: "Write `/usr/local/bin/uidof`. `uidof FILE USER` reads a file in `/etc/passwd` format and prints the UID of USER. If USER is not in the file it prints nothing and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "The file is colon-separated; `awk` can select a line by its first field."
+        - "`awk -F:` with a condition on `$1`, printing `$3`; pass the user name with `-v`. Check whether anything was found."
+      explanation: "Script: `uid=$(awk -F: -v u=\"$2\" '$1==u {print $3}' \"$1\")`, `[ -n \"$uid\" ] || exit 1`, `echo \"$uid\"`. Passing the name with `-v` avoids quoting problems. Test with the sample file in `/srv/out` and an unknown user."
     checks:
       - type: script
         path: /usr/local/bin/uidof
@@ -45,6 +50,11 @@ tasks:
     title: "Home directories of regular users"
     description: "Write `/usr/local/bin/homes`. `homes FILE` reads a passwd-format file and prints, sorted alphabetically, the home directories of all users with a UID of 1000 or more."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Filter on the numeric UID field, then sort."
+        - "`awk -F:` with the condition `$3>=1000` printing field 6, piped into `sort`."
+      explanation: "Script: `awk -F: '$3>=1000 {print $6}' \"$1\" | sort`. awk compares the field numerically when it looks like a number. Check the output against the sample file by eye."
     checks:
       - type: script
         path: /usr/local/bin/homes
@@ -56,6 +66,11 @@ tasks:
     title: "Accounts without a login"
     description: "Write `/usr/local/bin/nologincount`. `nologincount FILE` prints how many users in a passwd-format file have a shell ending in `nologin`."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Count lines whose last characters are `nologin`."
+        - "`grep -c` counts matching lines; anchor the pattern with `$`."
+      explanation: "Script: `grep -c 'nologin$' \"$1\"`. `-c` prints the number of matching lines, and `$` anchors the end of the line, which is the shell field. `/sbin/nologin` and `/usr/sbin/nologin` both match."
     checks:
       - type: script
         path: /usr/local/bin/nologincount
@@ -67,6 +82,11 @@ tasks:
     title: "Users per shell"
     description: "Write `/usr/local/bin/shellstats`. `shellstats FILE` prints one line per distinct login shell, `SHELL COUNT`, sorted by shell name."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Count per distinct value of one field: that is an awk associative array."
+        - "Increment `c[$7]` for each line and print the array in an `END` block, then `sort`."
+      explanation: "Script: `awk -F: '{c[$7]++} END {for (s in c) print s, c[s]}' \"$1\" | sort`. awk arrays are unordered, hence the `sort` at the end. Output looks like `/bin/bash 3`."
     checks:
       - type: script
         path: /usr/local/bin/shellstats
@@ -78,6 +98,11 @@ tasks:
     title: "Nearly full file systems"
     description: "Write `/usr/local/bin/fullfs`. `fullfs FILE N` reads `df`-style output (first line is a header, column 5 is `Use%`, column 6 the mount point) and prints the mount points whose usage is N percent or more, one per line, in file order."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Skip the header with the record number and strip the percent sign before comparing."
+        - "`NR>1`, `sub(/%/,\"\",u)` on column 5, then compare `u+0>=n`; print column 6."
+      explanation: "Script: `awk -v n=\"$2\" 'NR>1 {u=$5; sub(/%/,\"\",u); if (u+0>=n) print $6}' \"$1\"`. The `+0` forces a numeric comparison. Output stays in file order. Test with thresholds near the values in the sample."
     checks:
       - type: script
         path: /usr/local/bin/fullfs
@@ -91,6 +116,11 @@ tasks:
     title: "Count error responses"
     description: "Write `/usr/local/bin/count404`. `count404 FILE` prints how many lines of a web access log have the status `404` (the fifth field)."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Select lines by a field value and count them."
+        - "`awk '$5==404'` prints matching lines; pipe to `wc -l`. A pattern like `grep 404` would also match other fields."
+      explanation: "Script: `awk '$5==404' \"$1\" | wc -l`. The comparison is on field 5 only, so a 404 elsewhere in the line (a byte count, for example) does not count. If it reports 0 for a file with matches, check the field numbering with `head -1`."
     checks:
       - type: script
         path: /usr/local/bin/count404
@@ -102,6 +132,11 @@ tasks:
     title: "The busiest client"
     description: "Write `/usr/local/bin/topip`. `topip FILE` prints the client address (first field) that appears most often in an access log."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "A frequency count: extract, group, count, order."
+        - "`awk` the first field, `sort`, `uniq -c`, `sort -nr`, `head -n 1`, and finally strip the count."
+      explanation: "Script: `awk '{print $1}' \"$1\" | sort | uniq -c | sort -nr | head -n 1 | awk '{print $2}'`. `uniq -c` only counts adjacent duplicates, so the first `sort` is essential. The last `awk` removes the count and keeps the address."
     checks:
       - type: script
         path: /usr/local/bin/topip
@@ -113,6 +148,11 @@ tasks:
     title: "Total bytes served"
     description: "Write `/usr/local/bin/bytesum`. `bytesum FILE` prints the sum of the last field of every line of an access log."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "awk can add up a field across all lines and print at the end."
+        - "`$NF` is the last field; accumulate in `s` and print it in the `END` block."
+      explanation: "Script: `awk '{s+=$NF} END {print s}' \"$1\"`. Cross-check the result with a manual sum of a few lines."
     checks:
       - type: script
         path: /usr/local/bin/bytesum
@@ -124,6 +164,11 @@ tasks:
     title: "Distinct request paths"
     description: "Write `/usr/local/bin/urls`. `urls FILE` prints the distinct request paths (fourth field) of an access log, sorted."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Take one field, sort it and remove duplicates."
+        - "Field 4 of each line, then `sort -u`."
+      explanation: "Script: `awk '{print $4}' \"$1\" | sort -u`. `sort -u` combines sorting and `uniq`. Compare with `cut -d' ' -f4` if you want to double-check the field."
     checks:
       - type: script
         path: /usr/local/bin/urls
@@ -135,6 +180,11 @@ tasks:
     title: "One column of a CSV"
     description: "Write `/usr/local/bin/csvcol`. `csvcol FILE N` prints column N of a comma-separated file, skipping the header line."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Skip the first line and cut one column by delimiter."
+        - "`tail -n +2` starts at line 2; `cut -d, -f` selects the column."
+      explanation: "Script: `tail -n +2 \"$1\" | cut -d, -f\"$2\"`. `-n +2` means \"starting from line 2\". This works as long as no field contains an embedded comma."
     checks:
       - type: script
         path: /usr/local/bin/csvcol
@@ -147,6 +197,11 @@ tasks:
     title: "Average salary"
     description: "Write `/usr/local/bin/avgsal`. `avgsal FILE` prints the integer average (rounded down) of the fifth column of a CSV with a header."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Sum a column and divide by the number of data rows, in awk."
+        - "Use `-F,`, `NR>1`, count rows in `n`, and `int(s/n)` in `END`."
+      explanation: "Script: `awk -F, 'NR>1 {s+=$5; n++} END {print int(s/n)}' \"$1\"`. `int()` rounds towards zero, which is a floor for positive values. Check by hand with a calculator."
     checks:
       - type: script
         path: /usr/local/bin/avgsal
@@ -158,6 +213,11 @@ tasks:
     title: "The last word of every line"
     description: "Write `/usr/local/bin/lastfield`. `lastfield FILE` prints the last whitespace-separated field of every line."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "A special awk variable always points to the last field."
+        - "It is `$NF`."
+      explanation: "Script: `awk '{print $NF}' \"$1\"`. `NF` is the number of fields, so `$NF` is the last, whatever the line length."
     checks:
       - type: script
         path: /usr/local/bin/lastfield
@@ -169,6 +229,11 @@ tasks:
     title: "Today in another format"
     description: "Write `/usr/local/bin/today`. It prints today's date as `YYYY/MM/DD`."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "`date` takes a `+FORMAT` argument."
+        - "Year `%Y`, month `%m`, day `%d`, with slashes between them."
+      explanation: "Script: `date +%Y/%m/%d`. Compare with the plain output of `date`."
     checks:
       - type: script
         path: /usr/local/bin/today
@@ -180,6 +245,11 @@ tasks:
     title: "Kernel major version"
     description: "Write `/usr/local/bin/kmajor`. It prints the major number of the running kernel (the part of `uname -r` before the first dot)."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "`uname` prints the kernel release; cut out the first part."
+        - "`uname -r` then `cut` with `.` as delimiter and field 1."
+      explanation: "Script: `uname -r | cut -d. -f1`. On a release such as `6.12.0-xx` it prints `6`; check against your own `uname -r` (do not assume the number for RHEL 10)."
     checks:
       - type: script
         path: /usr/local/bin/kmajor
@@ -191,6 +261,11 @@ tasks:
     title: "Total memory in MiB"
     description: "Write `/usr/local/bin/memmib`. It prints the total memory (`MemTotal` in `/proc/meminfo`) in whole MiB."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "The value is in `/proc/meminfo`, in kibibytes."
+        - "awk the `MemTotal:` line, take field 2 and divide by 1024 with `int()`."
+      explanation: "Script: `awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo`. The kernel reports kB, so dividing by 1024 gives MiB; `free -m` shows a similar total."
     checks:
       - type: script
         path: /usr/local/bin/memmib
@@ -202,6 +277,11 @@ tasks:
     title: "One-minute load average"
     description: "Write `/usr/local/bin/load1`. It prints the first number of `/proc/loadavg`."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "The first value in `/proc/loadavg` is the 1-minute load."
+        - "Take the first space-separated field with `cut` or `awk`."
+      explanation: "Script: `cut -d' ' -f1 /proc/loadavg`. `cat /proc/loadavg` shows the five values; the first is printed."
     checks:
       - type: script
         path: /usr/local/bin/load1
@@ -213,6 +293,11 @@ tasks:
     title: "Number of CPUs"
     description: "Write `/usr/local/bin/ncpu`. It prints the number of processors available."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "A coreutils command prints the number of available processing units."
+        - "Its name is short for \"number of processors\"."
+      explanation: "Script: `nproc`. It honours CPU restrictions of the process, which is what \"available\" means. Compare with `lscpu`."
     checks:
       - type: script
         path: /usr/local/bin/ncpu
@@ -224,6 +309,11 @@ tasks:
     title: "Short host name"
     description: "Write `/usr/local/bin/shorthost`. It prints the host name without the domain part (everything before the first dot)."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Print the host name and keep the part before the first dot."
+        - "`hostname` piped into `cut` with `.` as delimiter, field 1."
+      explanation: "Script: `hostname | cut -d. -f1`. For `servera.example.com` this prints `servera`; for a name without dots it is unchanged."
     checks:
       - type: script
         path: /usr/local/bin/shorthost
@@ -235,6 +325,11 @@ tasks:
     title: "Sum a column"
     description: "Write `/usr/local/bin/fieldsum`. `fieldsum FILE N` prints the sum of the numbers in whitespace-separated column N."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Pass the column number into awk as a variable."
+        - "`-v c=\"$2\"` and `$c` accumulate in `s`; print in `END`."
+      explanation: "Script: `awk -v c=\"$2\" '{s+=$c} END {print s}' \"$1\"`. `$c` with a variable index is valid awk. Test with different columns of a sample file."
     checks:
       - type: script
         path: /usr/local/bin/fieldsum
@@ -246,6 +341,11 @@ tasks:
     title: "Distinct words"
     description: "Write `/usr/local/bin/distinctwords`. `distinctwords FILE` prints how many different words the file has, ignoring capitalisation."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Put one word on each line, normalise the case, and count unique lines."
+        - "`tr -s '[:space:]' '\\n'`, then lowercase with another `tr`, `sort -u` and `wc -l`."
+      explanation: "Script: `tr -s '[:space:]' '\\n' < \"$1\" | tr 'A-Z' 'a-z' | grep -v '^$' | sort -u | wc -l`. The `grep -v '^$'` removes an empty line a leading blank could create. `The the THE` counts as one word."
     checks:
       - type: script
         path: /usr/local/bin/distinctwords

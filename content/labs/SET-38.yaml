@@ -31,6 +31,11 @@ tasks:
     title: "Label a web port"
     description: "Label the TCP port **8081** as **`http_port_t`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Port labels are managed with `semanage port`."
+        - "You need the add option, the type, the protocol and the port number."
+      explanation: "`semanage port -a -t http_port_t -p tcp 8081`. Verify with `semanage port -l -C`, which lists only your local additions."
     checks:
       - {"type": "selinux_port", "port": 8081, "protocol": "tcp", "setype": "http_port_t"}
 
@@ -38,6 +43,11 @@ tasks:
     title: "A second ssh port"
     description: "Label the TCP port **2222** as **`ssh_port_t`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Same tool as for the web port: `semanage port`."
+        - "Type `ssh_port_t`, protocol tcp."
+      explanation: "`semanage port -a -t ssh_port_t -p tcp 2222`. This only labels the port; sshd would also need to be configured for it. Verify with `semanage port -l -C`."
     checks:
       - {"type": "selinux_port", "port": 2222, "protocol": "tcp", "setype": "ssh_port_t"}
 
@@ -45,6 +55,11 @@ tasks:
     title: "A database port"
     description: "Label the TCP port **3307** as **`mysqld_port_t`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Add a local port rule with `semanage port`."
+        - "The type for MySQL/MariaDB is `mysqld_port_t`."
+      explanation: "`semanage port -a -t mysqld_port_t -p tcp 3307`. Check with `semanage port -l -C`."
     checks:
       - {"type": "selinux_port", "port": 3307, "protocol": "tcp", "setype": "mysqld_port_t"}
 
@@ -52,6 +67,11 @@ tasks:
     title: "A mail port"
     description: "Label the TCP port **2525** as **`smtp_port_t`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Add a local port rule; mail servers use the type `smtp_port_t`."
+        - "The protocol option is `-p tcp`."
+      explanation: "`semanage port -a -t smtp_port_t -p tcp 2525`. Verify with `semanage port -l -C`."
     checks:
       - {"type": "selinux_port", "port": 2525, "protocol": "tcp", "setype": "smtp_port_t"}
 
@@ -59,6 +79,11 @@ tasks:
     title: "A UDP port"
     description: "Label the **UDP** port **5514** as **`syslogd_port_t`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "The protocol matters: this is a UDP port."
+        - "Use `-p udp` together with the type `syslogd_port_t`."
+      explanation: "`semanage port -a -t syslogd_port_t -p udp 5514`. A TCP rule on the same number would be a different entry. Verify with `semanage port -l -C`."
     checks:
       - {"type": "selinux_port", "port": 5514, "protocol": "udp", "setype": "syslogd_port_t"}
 
@@ -66,6 +91,11 @@ tasks:
     title: "A PostgreSQL port"
     description: "Label the TCP port **5433** as **`postgresql_port_t`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Add a local port rule for PostgreSQL."
+        - "The type is `postgresql_port_t`; confirm it exists with `semanage port -l | grep postgresql`."
+      explanation: "`semanage port -a -t postgresql_port_t -p tcp 5433`. Verify with `semanage port -l -C`."
     checks:
       - {"type": "selinux_port", "port": 5433, "protocol": "tcp", "setype": "postgresql_port_t"}
 
@@ -73,6 +103,11 @@ tasks:
     title: "Change a port label"
     description: "The TCP port 9101 carries a local label `http_port_t`. Change that label to **`mysqld_port_t`** (modify the rule, do not add a second one)."
     skills: ["selinux"]
+    help:
+      hints:
+        - "A rule already exists for this port, so adding a second one would fail."
+        - "`semanage port` has a modify option, `-m`; keep the protocol and port the same and change the type."
+      explanation: "`semanage port -m -t mysqld_port_t -p tcp 9101`. `-m` rewrites the existing local rule. Verify with `semanage port -l -C`: 9101 appears once, with the new type."
     checks:
       - {"type": "selinux_port", "port": 9101, "protocol": "tcp", "setype": "mysqld_port_t"}
       - {"type": "command", "run": "[ \"$(semanage port -l -C | awk '$2==\"tcp\" && $3 ~ /(^|,)9101(,|$)/' | wc -l)\" -eq 1 ]", "label": "Exactly one local rule names 9101"}
@@ -81,6 +116,11 @@ tasks:
     title: "Remove a local port label"
     description: "The TCP port 9102 carries a local label `http_port_t`. Remove the local rule."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Local rules are removed with the delete option of `semanage port`."
+        - "You need `-d`, the type, the protocol and the port, matching the rule."
+      explanation: "`semanage port -d -t http_port_t -p tcp 9102`. Only local rules can be deleted; check with `semanage port -l -C` that 9102 is gone."
     checks:
       - {"type": "command", "run": "! semanage port -l -C | awk '$2==\"tcp\"' | grep -Eq '(^|[ ,])9102(,|$)'", "label": "No local rule for 9102"}
 
@@ -88,6 +128,11 @@ tasks:
     title: "A port range"
     description: "Label the TCP ports **9200-9205** as **`http_port_t`** with one rule for the range."
     skills: ["selinux"]
+    help:
+      hints:
+        - "`semanage port` accepts a range as one argument."
+        - "Write the range with a hyphen between the first and last port."
+      explanation: "`semanage port -a -t http_port_t -p tcp 9200-9205`. One rule covers all six ports. Verify with `semanage port -l -C`; the exact display of ranges is worth checking on the VM."
     checks:
       - {"type": "command", "run": "semanage port -l -C | awk '$1==\"http_port_t\" && $2==\"tcp\"' | grep -Eq '9200-9205'", "label": "A local rule labels 9200-9205 as http_port_t"}
 
@@ -95,6 +140,11 @@ tasks:
     title: "The ftp ports"
     description: "Write the line of `semanage port -l` for the type `ftp_port_t` and protocol `tcp` (the whole line) into **`/root/p/10.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "List all port rules and pick out one line."
+        - "`awk` can match the first column (type) and the second (protocol)."
+      explanation: "`semanage port -l | awk '$1==\"ftp_port_t\" && $2==\"tcp\"' > /root/p/10.txt`. The whole line is kept, including the port list. Check with `cat /root/p/10.txt`."
     checks:
       - {"type": "output_file", "path": "/root/p/10.txt", "reference": "semanage port -l | awk '$1==\"ftp_port_t\" && $2==\"tcp\"'", "sort": false}
 
@@ -102,6 +152,11 @@ tasks:
     title: "Let httpd connect out"
     description: "Turn the boolean **`httpd_can_network_connect`** on, now and permanently."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Booleans are set with `setsebool`."
+        - "Without one particular option the change is lost at reboot; look in `man setsebool` for `-P`."
+      explanation: "`setsebool -P httpd_can_network_connect on`. `-P` writes the value to the stored policy as well as changing the running one. Verify with `getsebool httpd_can_network_connect` and `semanage boolean -l | grep httpd_can_network_connect`."
     checks:
       - {"type": "selinux_boolean", "name": "httpd_can_network_connect", "value": true}
 
@@ -109,6 +164,11 @@ tasks:
     title: "Serve home directories"
     description: "Turn the boolean **`httpd_enable_homedirs`** on, now and permanently."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Set the boolean with `setsebool`, persistent and immediate."
+        - "Use `-P` and the value `on`."
+      explanation: "`setsebool -P httpd_enable_homedirs on`. Verify with `getsebool httpd_enable_homedirs`."
     checks:
       - {"type": "selinux_boolean", "name": "httpd_enable_homedirs", "value": true}
 
@@ -116,6 +176,11 @@ tasks:
     title: "Share home directories"
     description: "Turn the boolean **`samba_enable_home_dirs`** on, now and permanently."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Same procedure: `setsebool` with the persistent option."
+        - "The boolean name is in the ticket; do not mistype it."
+      explanation: "`setsebool -P samba_enable_home_dirs on`. Verify with `getsebool samba_enable_home_dirs`; `semanage boolean -l` shows both the current and the default value."
     checks:
       - {"type": "selinux_boolean", "name": "samba_enable_home_dirs", "value": true}
 
@@ -123,6 +188,11 @@ tasks:
     title: "NFS home directories"
     description: "Turn the boolean **`use_nfs_home_dirs`** on, now and permanently."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Use `setsebool` with the persistent flag."
+        - "`-P` plus the name and `on`."
+      explanation: "`setsebool -P use_nfs_home_dirs on`. Check with `getsebool use_nfs_home_dirs`."
     checks:
       - {"type": "selinux_boolean", "name": "use_nfs_home_dirs", "value": true}
 
@@ -130,6 +200,11 @@ tasks:
     title: "A boolean for now only"
     description: "Turn the boolean **`httpd_can_sendmail`** on for the running system only. After a reboot it must be off again (do not use `-P`)."
     skills: ["selinux"]
+    help:
+      hints:
+        - "The ticket deliberately wants a non-persistent change."
+        - "Simply leave out the persistent option."
+      explanation: "`setsebool httpd_can_sendmail on`. Without `-P` the value lives only until reboot. Verify with `semanage boolean -l | grep httpd_can_sendmail`: current is on, default is off."
     checks:
       - {"type": "selinux_boolean", "name": "httpd_can_sendmail", "value": true, "persistent": false}
       - {"type": "command", "run": "semanage boolean -l | awk '$1==\"httpd_can_sendmail\"' | grep -Eq '\\(on *, *off\\)'", "label": "The permanent default is still off", "persistent": false}
@@ -138,6 +213,11 @@ tasks:
     title: "Switch a boolean off"
     description: "Turn the boolean **`httpd_enable_cgi`** off, now and permanently."
     skills: ["selinux"]
+    help:
+      hints:
+        - "The value to set is `off`, still persistent."
+        - "`setsebool` with `-P`, the name and `off`."
+      explanation: "`setsebool -P httpd_enable_cgi off`. Verify with `getsebool httpd_enable_cgi`."
     checks:
       - {"type": "selinux_boolean", "name": "httpd_enable_cgi", "value": false}
 
@@ -145,6 +225,11 @@ tasks:
     title: "One permissive domain"
     description: "Make only the domain **`httpd_t`** permissive, permanently, while the system stays in enforcing mode."
     skills: ["selinux"]
+    help:
+      hints:
+        - "Do not use `setenforce`: that affects the whole system."
+        - "`semanage permissive` makes a single domain permissive and stores it."
+      explanation: "`semanage permissive -a httpd_t`. Only `httpd_t` logs instead of denying; the rest of the system stays enforcing. Verify with `semanage permissive -l` and `getenforce`."
     checks:
       - {"type": "command", "run": "semanage permissive -l | grep -qx httpd_t", "label": "httpd_t is a permissive domain"}
       - {"type": "selinux_mode", "runtime": "enforcing"}
@@ -153,6 +238,11 @@ tasks:
     title: "Read a boolean"
     description: "Write the output of `getsebool ftpd_anon_write` into **`/root/p/18.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "The command is in the task text; just redirect it."
+        - "Use `getsebool` with the name of the boolean."
+      explanation: "`getsebool ftpd_anon_write > /root/p/18.txt`. The output is one line such as `ftpd_anon_write --> off`. Check with `cat /root/p/18.txt`."
     checks:
       - {"type": "output_file", "path": "/root/p/18.txt", "reference": "getsebool ftpd_anon_write", "sort": false}
 
@@ -160,6 +250,11 @@ tasks:
     title: "How many booleans?"
     description: "Write the number of booleans on this system (`getsebool -a | wc -l`, only the number) into **`/root/p/19.txt`**."
     skills: ["selinux"]
+    help:
+      hints:
+        - "`getsebool -a` prints one boolean per line."
+        - "Count the lines and write only the number."
+      explanation: "`getsebool -a | wc -l > /root/p/19.txt`. `wc -l` prints just the number when it reads from a pipe. Check with `cat /root/p/19.txt`."
     checks:
       - {"type": "output_file", "path": "/root/p/19.txt", "reference": "getsebool -a | wc -l", "sort": false}
 
@@ -167,6 +262,12 @@ tasks:
     title: "The web server that cannot start"
     description: "The web server is configured for the TCP port **8090** with its content in `/srv/s20web`, but `httpd` is not running and SELinux is enforcing. Find out why and fix it with a **persistent** SELinux change; the server must answer on the port."
     skills: ["selinux", "web-server"]
+    help:
+      hints:
+        - "Start by looking at why the service does not start: `systemctl status httpd` and `journalctl -u httpd`."
+        - "If the error is a permission problem at bind time, search the audit log for AVC denials (`ausearch -m avc -ts recent`) and note which port is mentioned."
+        - "The port 8090 is not labelled for the web server domain; adding that label is the persistent fix."
+      explanation: "`ausearch -m avc -ts recent | tail` shows httpd denied `name_bind` on port 8090. Fix with `semanage port -a -t http_port_t -p tcp 8090` and `systemctl restart httpd`. Verify with `systemctl is-active httpd` and `curl http://localhost:8090/`; if the content is still denied, check the labels under `/srv/s20web` as well."
     checks:
       - {"type": "selinux_port", "port": 8090, "protocol": "tcp", "setype": "http_port_t"}
       - {"type": "service", "unit": "httpd", "active": true, "enabled": true}

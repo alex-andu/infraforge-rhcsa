@@ -26,6 +26,11 @@ tasks:
     title: "A greeting with a default"
     description: "Write `/usr/local/bin/greet`. `greet NAME` prints `Hello, NAME`; `greet NAME WORD` prints `WORD, NAME`. Without a name it prints `Usage: greet NAME [WORD]` on standard error and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Check that at least one argument exists; the usage text goes to standard error."
+        - "A default value for the second argument: `${2:-Hello}`."
+      explanation: "Script: `[ $# -ge 1 ] || { echo \"Usage: greet NAME [WORD]\" >&2; exit 2; }`, then `echo \"${2:-Hello}, $1\"`. `greet Ann` gives `Hello, Ann`; `greet Ann Hi` gives `Hi, Ann`."
     checks:
       - type: script
         path: /usr/local/bin/greet
@@ -39,6 +44,11 @@ tasks:
     title: "How many arguments?"
     description: "Write `/usr/local/bin/argcount`. It prints the number of arguments it received."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "A special parameter holds the number of arguments."
+        - "It is `$#`."
+      explanation: "Script: `echo $#`. `argcount a \"b c\"` prints 2 because quoting keeps `b c` as one argument."
     checks:
       - type: script
         path: /usr/local/bin/argcount
@@ -52,6 +62,11 @@ tasks:
     title: "The last argument"
     description: "Write `/usr/local/bin/lastarg`. It prints its last argument. With no arguments it prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Check for no arguments first, then take the last element of the argument list."
+        - "`${@: -1}` is the last positional parameter (note the space before the minus)."
+      explanation: "Script: `[ $# -gt 0 ] || exit 2`, then `echo \"${@: -1}\"`. The space after the colon matters, otherwise it is read as a default value."
     checks:
       - type: script
         path: /usr/local/bin/lastarg
@@ -65,6 +80,11 @@ tasks:
     title: "Swap two values"
     description: "Write `/usr/local/bin/swap2`. With exactly two arguments it prints them swapped, separated by a space. Otherwise it prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Only exactly two arguments are valid; check the count first."
+        - "`[ $# -eq 2 ] || exit 2`, then print the arguments in reverse order."
+      explanation: "Script: `[ $# -eq 2 ] || exit 2`, `echo \"$2 $1\"`. Test with 1, 2 and 3 arguments."
     checks:
       - type: script
         path: /usr/local/bin/swap2
@@ -78,6 +98,11 @@ tasks:
     title: "A default value"
     description: "Write `/usr/local/bin/whoareyou`. It prints its first argument, or `anonymous` if none is given or if the first argument is empty."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "A parameter expansion can substitute a default."
+        - "One of the forms `${1-x}` and `${1:-x}` also replaces an empty value; you need that one."
+      explanation: "Script: `echo \"${1:-anonymous}\"`. The `:-` form covers both unset and empty; plain `-` would only handle a missing argument. Test `whoareyou`, `whoareyou \"\"` and `whoareyou Zoe`."
     checks:
       - type: script
         path: /usr/local/bin/whoareyou
@@ -91,6 +116,11 @@ tasks:
     title: "All but the first"
     description: "Write `/usr/local/bin/rest`. It prints every argument after the first, one per line, using `shift`."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "`shift` removes the first positional parameter."
+        - "After `shift`, loop over `\"$@\"`. Guard against being called without arguments."
+      explanation: "Script: `[ $# -gt 0 ] && shift`, `for a in \"$@\"; do echo \"$a\"; done`, `exit 0`. The last `exit 0` hides the status of the failed guard when no argument was given. Test `rest a b c`."
     checks:
       - type: script
         path: /usr/local/bin/rest
@@ -104,6 +134,11 @@ tasks:
     title: "A tiny calculator"
     description: "Write `/usr/local/bin/calc`. `calc A OP B` with OP one of `+`, `-`, `x`, `/` prints the integer result. Division by zero prints nothing and exits 3; any other operator prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "`case` on the operator, with `$(( ))` for the arithmetic."
+        - "The multiply sign is the letter `x`, so no escaping of `*` is needed. Check for a zero divisor before dividing."
+      explanation: "Script: `case \"$2\" in +) echo $(($1 + $3)) ;; -) echo $(($1 - $3)) ;; x) echo $(($1 * $3)) ;; /) [ \"$3\" -eq 0 ] && exit 3; echo $(($1 / $3)) ;; *) exit 2 ;; esac`. Test `calc 6 x 7`, `calc 1 / 0` (status 3) and `calc 1 ^ 2` (status 2)."
     checks:
       - type: script
         path: /usr/local/bin/calc
@@ -120,6 +155,11 @@ tasks:
     title: "Check a file argument"
     description: "Write `/usr/local/bin/readable`. `readable FILE` prints `yes` and exits 0 if FILE is a readable regular file, otherwise `no` and exit 1. With no argument it prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Combine two file tests: regular file and readable."
+        - "`-f` and `-r`; handle the no-argument case first."
+      explanation: "Script: `[ $# -ge 1 ] || exit 2`, then `if [ -f \"$1\" ] && [ -r \"$1\" ]; then echo yes; else echo no; exit 1; fi`. As root every existing file is readable, so test with a directory or a missing path for the `no` case."
     checks:
       - type: script
         path: /usr/local/bin/readable
@@ -133,6 +173,11 @@ tasks:
     title: "An optional -v flag"
     description: "Write `/usr/local/bin/flagv` with `getopts`. `flagv NAME` prints `NAME`; `flagv -v NAME` prints `verbose: NAME`. An unknown option prints nothing on standard output and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "The task names `getopts`; it works in a `while` loop with a `case`."
+        - "Use the option string `\":v\"`, then `shift $((OPTIND-1))` to reach the operand. Unknown options arrive as `?` in the loop variable."
+      explanation: "Script: `v=0`, `while getopts \":v\" o; do case $o in v) v=1 ;; *) exit 2 ;; esac; done`, `shift $((OPTIND-1))`, then print `verbose: $1` or `$1` depending on `v`. With the leading colon `getopts` stays silent on errors, so nothing reaches standard output."
     checks:
       - type: script
         path: /usr/local/bin/flagv
@@ -146,6 +191,11 @@ tasks:
     title: "Options with values"
     description: "Write `/usr/local/bin/optnum` with `getopts`. It accepts `-n NUMBER` (required) and `-s TEXT` (optional, default `none`) and prints `num=NUMBER str=TEXT`. Without `-n` it prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Two options, one required: collect the values in variables while parsing."
+        - "Option string `\":n:s:\"` (a colon after a letter means it takes a value); the value is in `$OPTARG`. Set `s=none` before the loop."
+      explanation: "Script: `s=none; n=`, `while getopts \":n:s:\" o; do case $o in n) n=$OPTARG ;; s) s=$OPTARG ;; *) exit 2 ;; esac; done`, `[ -n \"$n\" ] || exit 2`, `echo \"num=$n str=$s\"`. Test `optnum -n 5`, `optnum -s x -n 5` and `optnum -s x`."
     checks:
       - type: script
         path: /usr/local/bin/optnum
@@ -159,6 +209,11 @@ tasks:
     title: "Drop first and last"
     description: "Write `/usr/local/bin/middle`. It prints all arguments except the first and the last, one per line. With fewer than three arguments it prints nothing."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Loop over the positions between the first and the last."
+        - "Counter from 2 while `i<$#`; `${!i}` expands the argument at position i."
+      explanation: "Script: `for ((i=2; i<$#; i++)); do echo \"${!i}\"; done`, `exit 0`. With fewer than three arguments the loop does not run, so nothing is printed. `middle a b c d` prints `b` and `c`."
     checks:
       - type: script
         path: /usr/local/bin/middle
@@ -172,6 +227,11 @@ tasks:
     title: "Greet a name from standard input"
     description: "Write `/usr/local/bin/hellostdin`. It reads one line from standard input and prints `Hello, LINE`. If the line is empty or there is no input it prints nothing and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Read one line from standard input, then test whether it is empty."
+        - "`read -r name`, `[ -n \"$name\" ] || exit 1`."
+      explanation: "Script: `read -r name`, `[ -n \"$name\" ] || exit 1`, `echo \"Hello, $name\"`. With closed or empty input `read` leaves the variable empty, so the same test covers both. Try `echo Bob | hellostdin` and `hellostdin < /dev/null`."
     checks:
       - type: script
         path: /usr/local/bin/hellostdin
@@ -185,6 +245,11 @@ tasks:
     title: "Sum the numbers on standard input"
     description: "Write `/usr/local/bin/sumstdin`. It reads lines from standard input, ignores blank lines, adds up the integers and prints the sum."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Loop with `read` and skip empty lines."
+        - "`[ -z \"$n\" ] && continue` before adding."
+      explanation: "Script: `s=0`, `while read -r n; do [ -z \"$n\" ] && continue; s=$((s+n)); done`, `echo \"$s\"`. Test `printf '1\\n\\n2\\n' | sumstdin` (3)."
     checks:
       - type: script
         path: /usr/local/bin/sumstdin
@@ -198,6 +263,11 @@ tasks:
     title: "Arguments or standard input"
     description: "Write `/usr/local/bin/shout`. If it has arguments it prints them upper-cased on one line separated by spaces; with no arguments it upper-cases standard input instead."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Decide between arguments and standard input by checking `$#`."
+        - "For arguments, `${*^^}` uppercases the joined list; for stdin use `tr` with character classes."
+      explanation: "Script: `if [ $# -gt 0 ]; then echo \"${*^^}\"; else tr \"[:lower:]\" \"[:upper:]\"; fi`. `\"$*\"` joins the arguments with a space. Test `shout a b` and `echo hi | shout`."
     checks:
       - type: script
         path: /usr/local/bin/shout
@@ -210,6 +280,11 @@ tasks:
     title: "The script knows its name"
     description: "Write `/usr/local/bin/myname`. It prints the base name of the file it was started as (`$0`), nothing else."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "`$0` is the name the script was started with, usually including its path."
+        - "`basename` removes the directory part."
+      explanation: "Script: `basename \"$0\"`. Called through `/usr/local/bin/myname` it prints just `myname`; a symlink with another name would print that name instead."
     checks:
       - type: script
         path: /usr/local/bin/myname
@@ -221,6 +296,11 @@ tasks:
     title: "Join standard input"
     description: "Write `/usr/local/bin/commajoin`. It reads lines from standard input and prints them on one line joined with commas."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "A single standard tool can merge the lines of its input into one line."
+        - "`paste` with `-s` (serial) and `-d` to choose the delimiter; `-` means standard input."
+      explanation: "Script: `paste -sd, -`. `printf 'a\\nb\\nc\\n' | commajoin` prints `a,b,c`."
     checks:
       - type: script
         path: /usr/local/bin/commajoin
@@ -233,6 +313,11 @@ tasks:
     title: "Validate a port number"
     description: "Write `/usr/local/bin/portcheck`. If the argument is an integer from 1 to 65535 it prints `valid`; otherwise `invalid` and exit status 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Two conditions: the value is digits only, and it is within the range."
+        - "Test with a regex first; otherwise `-ge` would complain about non-numbers."
+      explanation: "Script: `if [[ $1 =~ ^[0-9]+$ ]] && [ \"$1\" -ge 1 ] && [ \"$1\" -le 65535 ]; then echo valid; else echo invalid; exit 1; fi`. `&&` stops at the first failing test, so the numeric comparison only runs on digits. Try 0, 1, 65535, 65536 and `abc`."
     checks:
       - type: script
         path: /usr/local/bin/portcheck
@@ -248,6 +333,11 @@ tasks:
     title: "Validate a dotted address"
     description: "Write `/usr/local/bin/ipcheck`. If the argument is four numbers from 0 to 255 separated by dots it prints `valid`; otherwise `invalid` and exit status 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Match the overall shape with a regex first, then check each octet."
+        - "A regex with four captures leaves them in the array `BASH_REMATCH`; compare each with `-le 255`."
+      explanation: "Script: `if [[ $1 =~ ^([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})$ ]]; then for o in \"${BASH_REMATCH[@]:1}\"; do [ \"$o\" -le 255 ] || { echo invalid; exit 1; }; done; echo valid; else echo invalid; exit 1; fi`. Test 10.0.0.1, 256.1.1.1, 1.2.3 and 1.2.3.4.5."
     checks:
       - type: script
         path: /usr/local/bin/ipcheck
@@ -262,6 +352,11 @@ tasks:
     title: "A range of numbers"
     description: "Write `/usr/local/bin/span`. `span A B` prints the integers from A to B inclusive on one line separated by spaces. If A is greater than B it prints nothing and exits 2."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Check the order of the two numbers first."
+        - "`seq` prints a range; its `-s` option sets the separator."
+      explanation: "Script: `[ \"$1\" -le \"$2\" ] || exit 2`, then `seq -s \" \" \"$1\" \"$2\"`. `span 3 6` prints `3 4 5 6`; `span 6 3` prints nothing and exits 2."
     checks:
       - type: script
         path: /usr/local/bin/span
@@ -275,6 +370,11 @@ tasks:
     title: "The longest argument"
     description: "Write `/usr/local/bin/longest`. It prints the longest argument (the first one if several are equally long). With no arguments it prints nothing and exits 1."
     skills: [shell-scripting]
+    help:
+      hints:
+        - "Keep the longest argument seen so far and compare lengths."
+        - "`${#a}` is the length. Use a strict `-gt` so that the first of equal-length ones is kept."
+      explanation: "Script: `[ $# -gt 0 ] || exit 1`, `m=$1`, `for a in \"$@\"; do [ ${#a} -gt ${#m} ] && m=$a; done`, `echo \"$m\"`. With `-gt` an equally long later argument does not replace the earlier one."
     checks:
       - type: script
         path: /usr/local/bin/longest
