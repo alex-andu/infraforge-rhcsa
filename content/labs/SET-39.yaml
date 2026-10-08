@@ -1,0 +1,224 @@
+id: SET-39
+title: "Task set 39: the Apache web server"
+version: 1
+mode: independent
+level: intermediate
+minutes: 70
+summary: "Twenty independent httpd tasks - sites on their own ports with SELinux and firewall, directory listings and index files, aliases, redirects, access control, error pages, logging, global options, a restart policy and reading server facts."
+story: |
+  **servera** runs Apache with the default site on port 80. Each ticket brings its own configuration file under `/etc/httpd/conf.d` and its own port or option, so the order is free; **but a syntax error in any file stops the whole server**, so run `apachectl configtest` before every reload. Content for the tickets is prepared under `/var/www` (default labels) and `/srv`. Pages are checked from servera itself.
+objectives: ["DEPLOY-02", "SEC-05", "SEC-07", "SEC-01"]
+skills: ["web-server", "selinux", "firewalld"]
+commands: ["apachectl", "curl", "systemctl", "semanage", "restorecon", "firewall-cmd"]
+prerequisites: ["WEB-01"]
+learning:
+  - "Serve content from several document roots and ports"
+  - "Use Alias, Redirect, DirectoryIndex, ErrorDocument and access control"
+  - "Set global options and a restart policy"
+  - "Read server facts"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Web server"}
+setup:
+  - {"component": "httpd-site", "with": {}}
+  - {"component": "file-content", "with": {"path": "/srv/w01/index.html", "content": "Site 8001 root"}}
+  - {"component": "file-content", "with": {"path": "/srv/w02/index.html", "content": "Site 8002 root"}}
+  - {"component": "file-content", "with": {"path": "/var/www/w03/report.txt", "content": "report w03"}}
+  - {"component": "file-content", "with": {"path": "/var/www/w04/home.html", "content": "Home w04"}}
+  - {"component": "file-content", "with": {"path": "/var/www/w06docs/guide.html", "content": "Guide w06"}}
+  - {"component": "file-content", "with": {"path": "/var/www/w07/new/index.html", "content": "new page w07"}}
+  - {"component": "file-content", "with": {"path": "/var/www/w08/index.html", "content": "Site w08 (local only)"}}
+  - {"component": "file-content", "with": {"path": "/var/www/w09/index.html", "content": "Site w09"}}
+  - {"component": "file-content", "with": {"path": "/var/www/w09/missing.html", "content": "custom missing page"}}
+  - {"component": "file-content", "with": {"path": "/var/www/w05/index.html", "content": "Site w05"}}
+  - {"component": "directory", "with": {"path": "/root/q"}}
+tasks:
+  - id: site-8001
+    title: "A site on its own port"
+    description: "Serve the content of **`/srv/w01`** on the TCP port **8001** (a new `Listen` and a virtual host in a file of its own). SELinux stays enforcing; the port must also be open in the firewall (public zone)."
+    skills: ["web-server", "selinux", "firewalld"]
+    checks:
+      - {"type": "http", "url": "http://localhost:8001/", "status": 200, "body_regex": "Site 8001 root"}
+      - {"type": "selinux_port", "port": 8001, "protocol": "tcp", "setype": "http_port_t"}
+      - {"type": "selinux_default_type", "path": "/srv/w01/index.html", "setype": "httpd_sys_content_t"}
+      - {"type": "firewall_port", "port": 8001, "protocol": "tcp"}
+
+  - id: site-8002
+    title: "A second site on its own port"
+    description: "Serve the content of **`/srv/w02`** on the TCP port **8002**, with a persistent SELinux label for the content and the port and the firewall port open (public zone)."
+    skills: ["web-server", "selinux", "firewalld"]
+    checks:
+      - {"type": "http", "url": "http://localhost:8002/", "status": 200, "body_regex": "Site 8002 root"}
+      - {"type": "selinux_port", "port": 8002, "protocol": "tcp", "setype": "http_port_t"}
+      - {"type": "selinux_default_type", "path": "/srv/w02/index.html", "setype": "httpd_sys_content_t"}
+      - {"type": "firewall_port", "port": 8002, "protocol": "tcp"}
+
+  - id: autoindex
+    title: "A directory listing"
+    description: "Serve **`/var/www/w03`** (it has no index file) on port **81** so that a request for `/` shows a **directory listing** that includes `report.txt`."
+    skills: ["web-server"]
+    checks:
+      - {"type": "http", "url": "http://localhost:81/", "status": 200, "body_regex": "report.txt"}
+
+  - id: directory-index
+    title: "A different index file"
+    description: "Serve **`/var/www/w04`** on port **488**. The page to show for `/` is `home.html` (there is no `index.html`)."
+    skills: ["web-server"]
+    checks:
+      - {"type": "http", "url": "http://localhost:488/", "status": 200, "body_regex": "Home w04"}
+
+  - id: custom-log
+    title: "A log of its own"
+    description: "Serve **`/var/www/w05`** on port **8008** and write its requests to the access log **`/var/log/httpd/w05_access.log`**."
+    skills: ["web-server"]
+    checks:
+      - {"type": "http", "url": "http://localhost:8008/", "status": 200, "body_regex": "Site w05"}
+      - {"type": "command", "run": "curl -s -o /dev/null http://localhost:8008/; sleep 1; test -s /var/log/httpd/w05_access.log", "label": "The w05 access log has entries"}
+
+  - id: alias
+    title: "An alias outside the site"
+    description: "On port **8009** the URL `/docs/guide.html` must show the file `/var/www/w06docs/guide.html` (an `Alias`). The port needs a virtual host of its own with any document root below `/var/www`."
+    skills: ["web-server"]
+    checks:
+      - {"type": "http", "url": "http://localhost:8009/docs/guide.html", "status": 200, "body_regex": "Guide w06"}
+
+  - id: redirect
+    title: "A permanent redirect"
+    description: "Serve **`/var/www/w07`** on port **9000**. A request for `/old/` must be answered with **301** and send the browser to `/new/`; `/new/` must show `new page w07`."
+    skills: ["web-server"]
+    checks:
+      - {"type": "command", "run": "[ \"$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9000/old/)\" = 301 ]", "label": "/old/ answers 301"}
+      - {"type": "command", "run": "curl -s -L http://localhost:9000/old/ | grep -q 'new page w07'", "label": "Following the redirect shows the new page"}
+
+  - id: require-ip
+    title: "Only the local machine"
+    description: "Serve **`/var/www/w08`** on port **8443** (plain HTTP) so that only requests from the local machine (127.0.0.1 and ::1) are allowed; requests that come from the machine's other address must get **403**."
+    skills: ["web-server"]
+    checks:
+      - {"type": "http", "url": "http://localhost:8443/", "status": 200, "body_regex": "local only"}
+      - {"type": "http", "url": "http://{{servera.ip}}:8443/", "status": 403}
+
+  - id: error-page
+    title: "A custom 404 page"
+    description: "Serve **`/var/www/w09`** on port **8010** (it needs a persistent SELinux port label). A request for a page that does not exist must return **404** with the content of `/missing.html`."
+    skills: ["web-server", "selinux"]
+    checks:
+      - {"type": "http", "url": "http://localhost:8010/nope", "status": 404, "body_regex": "custom missing page"}
+      - {"type": "selinux_port", "port": 8010, "protocol": "tcp", "setype": "http_port_t"}
+
+  - id: server-tokens
+    title: "Hide the version"
+    description: "Make Apache report only `Server: Apache` in its response headers (without version and modules), through a file in `/etc/httpd/conf.d`."
+    skills: ["web-server"]
+    checks:
+      - {"type": "command", "run": "curl -sI http://localhost/ | tr -d '\\r' | grep -qix 'Server: Apache'", "label": "The Server header is just Apache"}
+
+  - id: keepalive
+    title: "A keep-alive timeout"
+    description: "Set `KeepAliveTimeout` to **3** seconds in a file under `/etc/httpd/conf.d` and keep the configuration valid."
+    skills: ["web-server"]
+    checks:
+      - {"type": "command", "run": "grep -rhEq '^[[:space:]]*KeepAliveTimeout[[:space:]]+3([[:space:]]|$)' /etc/httpd/conf.d", "label": "KeepAliveTimeout 3 is configured"}
+      - {"type": "command", "run": "apachectl configtest 2>&1 | grep -q 'Syntax OK'", "label": "The configuration is valid"}
+
+  - id: default-page
+    title: "Change the default page"
+    description: "The default site on port 80 must show the text **`Welcome Contoso`** on its front page (and nothing may break)."
+    skills: ["web-server"]
+    checks:
+      - {"type": "http", "url": "http://localhost/", "status": 200, "body_regex": "Welcome Contoso"}
+
+  - id: restart-policy
+    title: "Restart after a crash"
+    description: "Give the `httpd` service a systemd **drop-in** (not a change to the unit file) so that it restarts on failure: `Restart=on-failure`."
+    skills: ["web-server", "systemd"]
+    checks:
+      - {"type": "command", "run": "[ \"$(systemctl show -p Restart --value httpd)\" = on-failure ]", "label": "httpd has Restart=on-failure"}
+      - {"type": "command", "run": "ls /etc/systemd/system/httpd.service.d/*.conf >/dev/null 2>&1", "label": "A drop-in file exists"}
+
+  - id: report-version
+    title: "The server version"
+    description: "Write the first line of `httpd -v` (the `Server version:` line) into **`/root/q/14.txt`**."
+    skills: ["web-server"]
+    checks:
+      - {"type": "output_file", "path": "/root/q/14.txt", "reference": "httpd -v | head -n 1", "sort": false}
+
+  - id: report-modules
+    title: "How many modules?"
+    description: "Write the number of lines that `httpd -M` prints (only the number) into **`/root/q/15.txt`**."
+    skills: ["web-server"]
+    checks:
+      - {"type": "output_file", "path": "/root/q/15.txt", "reference": "httpd -M 2>/dev/null | wc -l", "sort": false}
+
+  - id: report-configtest
+    title: "Test the configuration"
+    description: "Write the output of `apachectl configtest` (both streams) into **`/root/q/16.txt`**."
+    skills: ["web-server"]
+    checks:
+      - {"type": "output_file", "path": "/root/q/16.txt", "reference": "apachectl configtest 2>&1", "sort": false}
+
+  - id: report-listen
+    title: "Who listens on port 80?"
+    description: "Write the number of TCP sockets in the listening state on port 80 (`ss -ltnH 'sport = :80' | wc -l`) into **`/root/q/17.txt`**."
+    skills: ["web-server"]
+    checks:
+      - {"type": "output_file", "path": "/root/q/17.txt", "reference": "ss -ltnH 'sport = :80' | wc -l", "sort": false}
+
+  - id: report-docroot
+    title: "The main document root"
+    description: "Write the `DocumentRoot` line of `/etc/httpd/conf/httpd.conf` (only the line that is not commented out) into **`/root/q/18.txt`**."
+    skills: ["web-server"]
+    checks:
+      - {"type": "output_file", "path": "/root/q/18.txt", "reference": "grep -E '^DocumentRoot' /etc/httpd/conf/httpd.conf", "sort": false}
+
+  - id: trace-off
+    title: "Disable TRACE"
+    description: "Make Apache refuse the HTTP `TRACE` method (`TraceEnable off`) through a file in `/etc/httpd/conf.d`."
+    skills: ["web-server"]
+    checks:
+      - {"type": "command", "run": "[ \"$(curl -s -o /dev/null -w '%{http_code}' -X TRACE http://localhost/)\" = 405 ]", "label": "TRACE is answered with 405"}
+
+  - id: server-admin
+    title: "The administrator contact"
+    description: "Set `ServerAdmin` to **`webmaster@contoso.example`** through a file in `/etc/httpd/conf.d` (or the main file) and keep the configuration valid."
+    skills: ["web-server"]
+    checks:
+      - {"type": "command", "run": "grep -rhE '^[[:space:]]*ServerAdmin[[:space:]]+webmaster@contoso.example' /etc/httpd/conf.d /etc/httpd/conf/httpd.conf | grep -q .", "label": "ServerAdmin is configured"}
+      - {"type": "command", "run": "apachectl configtest 2>&1 | grep -q 'Syntax OK'", "label": "The configuration is valid"}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  # a typical drop-in, here for port 81; one file per ticket
+  cat > /etc/httpd/conf.d/w03.conf <<'EOF2'
+  Listen 81
+  <VirtualHost *:81>
+      DocumentRoot /var/www/w03
+      <Directory /var/www/w03>
+          Options +Indexes
+          Require all granted
+      </Directory>
+  </VirtualHost>
+  EOF2
+  apachectl configtest && systemctl reload httpd
+  # 8001: add 'Listen 8001' + vhost for /srv/w01; then
+  semanage fcontext -a -t httpd_sys_content_t '/srv/w01(/.*)?'; restorecon -R /srv/w01
+  semanage port -a -t http_port_t -p tcp 8001; firewall-cmd --permanent --add-port=8001/tcp; firewall-cmd --reload
+  # 488: DirectoryIndex home.html      8008: CustomLog /var/log/httpd/w05_access.log combined
+  # 8009: Alias /docs /var/www/w06docs  (+ <Directory> Require all granted)
+  # 9000: Redirect permanent /old/ /new/
+  # 8443: <Directory ...> Require ip 127.0.0.1 ::1 </Directory>     8010: ErrorDocument 404 /missing.html
+  echo 'ServerTokens Prod' > /etc/httpd/conf.d/tokens.conf
+  echo 'KeepAliveTimeout 3' > /etc/httpd/conf.d/keepalive.conf
+  echo 'Welcome Contoso' > /var/www/html/index.html
+  mkdir -p /etc/systemd/system/httpd.service.d; printf '[Service]\nRestart=on-failure\n' > /etc/systemd/system/httpd.service.d/restart.conf; systemctl daemon-reload
+  echo 'TraceEnable off' > /etc/httpd/conf.d/trace.conf
+  echo 'ServerAdmin webmaster@contoso.example' > /etc/httpd/conf.d/admin.conf
+  httpd -v | head -n 1 > /root/q/14.txt; httpd -M 2>/dev/null | wc -l > /root/q/15.txt
+  apachectl configtest > /root/q/16.txt 2>&1; ss -ltnH 'sport = :80' | wc -l > /root/q/17.txt
+  grep -E '^DocumentRoot' /etc/httpd/conf/httpd.conf > /root/q/18.txt
+  apachectl configtest && systemctl reload httpd
+  - Ports 80, 81, 443, 488, 8008, 8009, 8443 and 9000 are already `http_port_t` in the targeted policy; any other port (8001, 8002, 8010) needs `semanage port -a -t http_port_t`.
+  - Content outside `/var/www` needs `semanage fcontext` plus `restorecon` (type `httpd_sys_content_t`); `Require all granted` is needed in a `<Directory>` block outside the default tree.
+  - `apachectl configtest` finds syntax errors before a reload turns them into an outage. Global directives (`ServerTokens`, `KeepAliveTimeout`, `TraceEnable`, `ServerAdmin`) may live in any `conf.d/*.conf` file.
+  - Needs verification on a real RHEL 10 VM: that the listed ports are `http_port_t` by default, that `ServerTokens Prod` yields exactly `Server: Apache`, that TRACE returns 405 with `TraceEnable off`, that the default `httpd.conf` contains an uncommented `DocumentRoot` line, and that the `http` check accepts a non-200 `status`.
+tags: [httpd, apache, selinux, firewall]

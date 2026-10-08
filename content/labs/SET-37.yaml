@@ -1,0 +1,229 @@
+id: SET-37
+title: "Task set 37: SELinux file contexts"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty independent SELinux file-labelling tasks - chcon versus persistent semanage fcontext rules, restorecon, equivalence rules, copies that keep or lose labels, and reading contexts of files and processes."
+story: |
+  SELinux is in enforcing mode on **servera**. Files for the tickets are prepared under `/srv/s01` to `/srv/s20`, `/root/s` and the web root. Each ticket names its own path, so the order is free. A label that has to survive a relabel needs a policy rule (`semanage fcontext`); a plain `chcon` is only a temporary label. Do not switch SELinux to permissive and do not create `/.autorelabel`.
+objectives: ["SEC-05", "SEC-06", "SEC-04"]
+skills: ["selinux"]
+commands: ["semanage", "restorecon", "chcon", "ls", "getenforce"]
+prerequisites: ["SEL-01"]
+learning:
+  - "Read and set SELinux file types"
+  - "Create persistent rules with semanage fcontext and apply them with restorecon"
+  - "Fix labels of moved and copied files"
+  - "Read contexts of files and processes"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "file-content", "with": {"path": "/srv/s01/data.txt", "content": "data of s01"}}
+  - {"component": "file-content", "with": {"path": "/srv/s01/sub/more.txt", "content": "more of s01"}}
+  - {"component": "file-content", "with": {"path": "/srv/s02/data.txt", "content": "data of s02"}}
+  - {"component": "file-content", "with": {"path": "/srv/s02/sub/more.txt", "content": "more of s02"}}
+  - {"component": "file-content", "with": {"path": "/srv/s03/data.txt", "content": "data of s03"}}
+  - {"component": "file-content", "with": {"path": "/srv/s03/sub/more.txt", "content": "more of s03"}}
+  - {"component": "file-content", "with": {"path": "/srv/s04/data.txt", "content": "data of s04"}}
+  - {"component": "file-content", "with": {"path": "/srv/s04/sub/more.txt", "content": "more of s04"}}
+  - {"component": "file-content", "with": {"path": "/srv/s05/data.txt", "content": "data of s05"}}
+  - {"component": "file-content", "with": {"path": "/srv/s05/sub/more.txt", "content": "more of s05"}}
+  - {"component": "file-content", "with": {"path": "/srv/s07/data.txt", "content": "data of s07"}}
+  - {"component": "file-content", "with": {"path": "/srv/s07/sub/more.txt", "content": "more of s07"}}
+  - {"component": "file-content", "with": {"path": "/srv/s08/data.txt", "content": "data of s08"}}
+  - {"component": "file-content", "with": {"path": "/srv/s08/sub/more.txt", "content": "more of s08"}}
+  - {"component": "file-content", "with": {"path": "/srv/s09/data.txt", "content": "data of s09"}}
+  - {"component": "file-content", "with": {"path": "/srv/s09/sub/more.txt", "content": "more of s09"}}
+  - {"component": "file-content", "with": {"path": "/srv/s20/data.txt", "content": "data of s20"}}
+  - {"component": "file-content", "with": {"path": "/srv/s20/sub/more.txt", "content": "more of s20"}}
+  - {"component": "file-content", "with": {"path": "/srv/s10web/html/index.html", "content": "site s10"}}
+  - {"component": "file-content", "with": {"path": "/root/s/page6.html", "content": "page six"}}
+  - {"component": "file-content", "with": {"path": "/var/www/html/site19/index.html", "content": "site nineteen"}}
+  - {"component": "file-content", "with": {"path": "/srv/s20/pub/pubfile.txt", "content": "public file"}}
+  - {"component": "file-content", "with": {"path": "/srv/s07/src.txt", "content": "source seven"}}
+  - {"component": "directory", "with": {"path": "/srv/s07b"}}
+  - {"component": "directory", "with": {"path": "/root/r"}}
+  - {"component": "selinux-fcontext-rule", "with": {"path_regex": "/srv/s08(/.*)?", "setype": "httpd_sys_content_t"}}
+  - {"component": "selinux-fcontext-rule", "with": {"path_regex": "/srv/s09(/.*)?", "setype": "httpd_sys_content_t"}}
+faults:
+  - {"component": "selinux-mislabel", "with": {"path": "/srv/s05", "setype": "user_home_t"}}
+  - {"component": "selinux-mislabel", "with": {"path": "/srv/s07/src.txt", "setype": "httpd_sys_content_t"}}
+  - {"component": "selinux-mislabel", "with": {"path": "/var/www/html/site19", "setype": "var_t"}}
+tasks:
+  - id: chcon-temp
+    title: "A temporary label"
+    description: "Give the directory `/srv/s01` the type **`httpd_sys_content_t`** with `chcon` (the directory itself, not its contents)."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_file_type", "path": "/srv/s01", "setype": "httpd_sys_content_t"}
+
+  - id: chcon-recursive
+    title: "Label a whole tree"
+    description: "Give `/srv/s02` and everything below it the type **`httpd_sys_content_t`** with `chcon`."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_file_type", "path": "/srv/s02", "setype": "httpd_sys_content_t", "recursive": true}
+
+  - id: fcontext-web
+    title: "A persistent web rule"
+    description: "Make `/srv/s03` and everything below it **`httpd_sys_content_t`** with a **policy rule** that survives a relabel, and apply it to the existing files."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_default_type", "path": "/srv/s03/data.txt", "setype": "httpd_sys_content_t"}
+      - {"type": "selinux_file_type", "path": "/srv/s03", "setype": "httpd_sys_content_t", "recursive": true}
+
+  - id: fcontext-samba
+    title: "A persistent Samba rule"
+    description: "Make `/srv/s04` and everything below it **`samba_share_t`** with a policy rule, and apply it to the existing files."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_default_type", "path": "/srv/s04/sub/more.txt", "setype": "samba_share_t"}
+      - {"type": "selinux_file_type", "path": "/srv/s04", "setype": "samba_share_t", "recursive": true}
+
+  - id: restore
+    title: "Put the default label back"
+    description: "The files below `/srv/s05` carry the wrong type `user_home_t`. Restore the default types (the policy default there is `var_t`)."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_file_type", "path": "/srv/s05", "setype": "var_t", "recursive": true}
+
+  - id: moved-file
+    title: "A file moved into the web root"
+    description: "Move `/root/s/page6.html` to **`/var/www/html/page6.html`** (it must no longer be in `/root/s`) and make sure it has the type `httpd_sys_content_t`."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_file_type", "path": "/var/www/html/page6.html", "setype": "httpd_sys_content_t"}
+      - {"type": "path_absent", "path": "/root/s/page6.html"}
+
+  - id: copy-context
+    title: "Copy and keep the label"
+    description: "`/srv/s07/src.txt` has the type `httpd_sys_content_t`. Copy it to **`/srv/s07b/src.txt`** so that the copy has the **same** type."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_file_type", "path": "/srv/s07b/src.txt", "setype": "httpd_sys_content_t"}
+      - {"type": "selinux_file_type", "path": "/srv/s07/src.txt", "setype": "httpd_sys_content_t"}
+
+  - id: delete-rule
+    title: "Remove a local rule"
+    description: "A local rule gives `/srv/s08` and below the type `httpd_sys_content_t`. Delete the rule and put the default type (`var_t`) back on the files."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_default_type", "path": "/srv/s08/data.txt", "setype": "var_t"}
+      - {"type": "selinux_file_type", "path": "/srv/s08", "setype": "var_t", "recursive": true}
+
+  - id: modify-rule
+    title: "Change a local rule"
+    description: "A local rule gives `/srv/s09` and below the type `httpd_sys_content_t`. Change the **rule** to `httpd_sys_rw_content_t` and apply it to the files."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_default_type", "path": "/srv/s09/data.txt", "setype": "httpd_sys_rw_content_t"}
+      - {"type": "selinux_file_type", "path": "/srv/s09", "setype": "httpd_sys_rw_content_t", "recursive": true}
+
+  - id: equivalence
+    title: "Label like another tree"
+    description: "Make `/srv/s10web` labelled exactly like `/var/www` with **one equivalence rule** (not one rule per type), and apply it, so that `/srv/s10web/html/index.html` gets `httpd_sys_content_t`."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_default_type", "path": "/srv/s10web/html/index.html", "setype": "httpd_sys_content_t"}
+      - {"type": "selinux_file_type", "path": "/srv/s10web/html/index.html", "setype": "httpd_sys_content_t"}
+
+  - id: report-passwd
+    title: "The type of /etc/passwd"
+    description: "Write only the **type** of `/etc/passwd` (third field of its context) into **`/root/r/11.txt`**."
+    skills: ["selinux"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/11.txt", "reference": "ls -Zd /etc/passwd | awk '{print $1}' | awk -F: '{print $3}'", "sort": false}
+
+  - id: report-hosts
+    title: "A whole context"
+    description: "Write the complete SELinux context of `/etc/hosts` (as `stat -c %C` prints it) into **`/root/r/12.txt`**."
+    skills: ["selinux"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/12.txt", "reference": "stat -c %C /etc/hosts", "sort": false}
+
+  - id: report-sshd
+    title: "The context of a daemon"
+    description: "Write the SELinux context of the main process of the `sshd` service (`ps -o label=` for its main PID) into **`/root/r/13.txt`**."
+    skills: ["selinux"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/13.txt", "reference": "ps -o label= -p $(systemctl show -p MainPID --value sshd) | tr -d ' '", "sort": false}
+
+  - id: report-home
+    title: "The type of /home"
+    description: "Write only the type of the directory `/home` into **`/root/r/14.txt`**."
+    skills: ["selinux"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/14.txt", "reference": "ls -Zd /home | awk '{print $1}' | awk -F: '{print $3}'", "sort": false}
+
+  - id: report-id
+    title: "My own context"
+    description: "Write the output of `id -Z` into **`/root/r/15.txt`**."
+    skills: ["selinux"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/15.txt", "reference": "id -Z", "sort": false}
+
+  - id: report-mode
+    title: "The running mode"
+    description: "Write the output of `getenforce` into **`/root/r/16.txt`**."
+    skills: ["selinux"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/16.txt", "reference": "getenforce", "sort": false}
+
+  - id: report-tmp
+    title: "The type of /tmp"
+    description: "Write only the type of the directory `/tmp` into **`/root/r/17.txt`**."
+    skills: ["selinux"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/17.txt", "reference": "ls -Zd /tmp | awk '{print $1}' | awk -F: '{print $3}'", "sort": false}
+
+  - id: report-login
+    title: "Which SELinux user is root?"
+    description: "Write the SELinux user that `semanage login -l` maps to the Linux user `root` (only the SELinux user name) into **`/root/r/18.txt`**."
+    skills: ["selinux"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/18.txt", "reference": "semanage login -l | awk '$1==\"root\" {print $2}'", "sort": false}
+
+  - id: restore-web
+    title: "Restore a web site"
+    description: "The files below `/var/www/html/site19` have the wrong type `var_t`, so the web server cannot read them. Restore the default types."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_file_type", "path": "/var/www/html/site19", "setype": "httpd_sys_content_t", "recursive": true}
+
+  - id: subdir-rule
+    title: "A rule for one subdirectory only"
+    description: "Make **only** `/srv/s20/pub` and everything below it **`public_content_t`** (policy rule, applied). `/srv/s20` itself and `/srv/s20/data.txt` keep the default type `var_t`."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_default_type", "path": "/srv/s20/pub/pubfile.txt", "setype": "public_content_t"}
+      - {"type": "selinux_file_type", "path": "/srv/s20/pub/pubfile.txt", "setype": "public_content_t"}
+      - {"type": "selinux_file_type", "path": "/srv/s20/data.txt", "setype": "var_t"}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  chcon -t httpd_sys_content_t /srv/s01
+  chcon -R -t httpd_sys_content_t /srv/s02
+  semanage fcontext -a -t httpd_sys_content_t '/srv/s03(/.*)?'; restorecon -Rv /srv/s03
+  semanage fcontext -a -t samba_share_t '/srv/s04(/.*)?'; restorecon -Rv /srv/s04
+  restorecon -Rv /srv/s05
+  mv /root/s/page6.html /var/www/html/; restorecon -v /var/www/html/page6.html      # mv keeps the old label
+  cp --preserve=context /srv/s07/src.txt /srv/s07b/                                 # a plain cp takes the label of the target directory
+  semanage fcontext -d '/srv/s08(/.*)?'; restorecon -Rv /srv/s08
+  semanage fcontext -m -t httpd_sys_rw_content_t '/srv/s09(/.*)?'; restorecon -Rv /srv/s09
+  semanage fcontext -a -e /var/www /srv/s10web; restorecon -Rv /srv/s10web
+  ls -Zd /etc/passwd | awk '{print $1}' | awk -F: '{print $3}' > /root/r/11.txt
+  stat -c %C /etc/hosts > /root/r/12.txt
+  ps -o label= -p $(systemctl show -p MainPID --value sshd) | tr -d ' ' > /root/r/13.txt
+  ls -Zd /home | awk '{print $1}' | awk -F: '{print $3}' > /root/r/14.txt
+  id -Z > /root/r/15.txt; getenforce > /root/r/16.txt
+  ls -Zd /tmp | awk '{print $1}' | awk -F: '{print $3}' > /root/r/17.txt
+  semanage login -l | awk '$1=="root" {print $2}' > /root/r/18.txt
+  restorecon -Rv /var/www/html/site19
+  semanage fcontext -a -t public_content_t '/srv/s20/pub(/.*)?'; restorecon -Rv /srv/s20
+  - `chcon` changes the label on disk only; a `restorecon` or relabel replaces it by the policy default, so anything that must stay needs `semanage fcontext` plus `restorecon`.
+  - `mv` keeps the label of the source, `cp` gives the copy the default label of the target directory unless `--preserve=context` is used.
+  - `semanage fcontext -l -C` lists only the local customizations; `-d` deletes a rule, `-m` modifies one, `-e` adds an equivalence to another tree.
+  - Needs verification on a real RHEL 10 VM: that the default type below `/srv` is `var_t`, that `/home` is `home_root_t` and `/tmp` is `tmp_t` (the reports are computed, so only the wording of the tickets depends on it), that `semanage login -l` has a `root` line, and that `ps -o label=` prints the context of the main sshd process.
+tags: [selinux, fcontext, restorecon, chcon]

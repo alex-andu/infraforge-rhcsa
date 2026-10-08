@@ -1,0 +1,204 @@
+id: SET-35
+title: "Task set 35: host names and name resolution"
+version: 1
+mode: independent
+level: intermediate
+minutes: 55
+summary: "Twenty independent tasks on the static, pretty and metadata host names, /etc/hosts entries (single, alias, IPv6, canonical name, change and removal), the resolver order and DNS settings of a profile."
+story: |
+  **servera** needs a proper identity and local name resolution. Each ticket concerns one name, one hosts entry or one profile, so the order is free. Use only `/etc/hosts`, `hostnamectl` and NetworkManager: there is no DNS server for the lab names. Some entries already exist (`old`, `gone`, `ref1`) and some NetworkManager profiles on virtual interfaces (`dns-p`, `dns-q`, `dns-r`). Do not touch the block of lab host names that the platform maintains in `/etc/hosts`.
+objectives: ["NET-02", "NET-01"]
+skills: ["name-resolution", "networkmanager"]
+commands: ["hostnamectl", "getent", "nmcli"]
+prerequisites: ["NET-01"]
+learning:
+  - "Set the static, pretty and descriptive host names"
+  - "Maintain /etc/hosts entries"
+  - "Read what the resolver returns"
+  - "Change DNS settings in a profile"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "nm-dummy-profile", "with": {"name": "dns-p", "ifname": "dummy20", "address4": "10.77.20.1/24"}}
+  - {"component": "nm-dummy-profile", "with": {"name": "dns-q", "ifname": "dummy21", "address4": "10.77.21.1/24"}}
+  - {"component": "nm-dummy-profile", "with": {"name": "dns-r", "ifname": "dummy22", "address4": "10.77.22.1/24"}}
+  - {"component": "directory", "with": {"path": "/root/h"}}
+faults:
+  - {"component": "hosts-entry", "with": {"address": "10.50.0.20", "names": "old"}}
+  - {"component": "hosts-entry", "with": {"address": "10.50.0.30", "names": "gone"}}
+  - {"component": "hosts-entry", "with": {"address": "10.50.0.50", "names": "ref1.lab.example ref1"}}
+tasks:
+  - id: static
+    title: "The static host name"
+    description: "Set the static host name to **`app01.lab.example`**, permanently."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "command", "run": "hostnamectl --static | grep -qx app01.lab.example", "label": "The static host name is app01.lab.example"}
+      - {"type": "file_contains", "path": "/etc/hostname", "pattern": "^app01.lab.example$"}
+
+  - id: pretty
+    title: "The pretty host name"
+    description: "Set the pretty host name to **`Contoso App Server 01`**. The static host name stays as it is."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "command", "run": "hostnamectl --pretty | grep -qx 'Contoso App Server 01'", "label": "The pretty host name is set"}
+
+  - id: chassis
+    title: "The machine chassis"
+    description: "Set the chassis type of the machine to **`server`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "command", "run": "hostnamectl status | grep -E '^ *Chassis:' | grep -qw server", "label": "The chassis is server"}
+
+  - id: location
+    title: "The machine location"
+    description: "Set the location of the machine to **`Rack 7`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "command", "run": "hostnamectl status | grep -E '^ *Location:' | grep -q 'Rack 7'", "label": "The location is Rack 7"}
+
+  - id: hosts-add
+    title: "A local name"
+    description: "The name **`db1.lab.example`** (short name `db1`) must resolve to **10.50.0.11** through `/etc/hosts`."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "resolves", "name": "db1", "address": "10.50.0.11"}
+      - {"type": "resolves", "name": "db1.lab.example", "address": "10.50.0.11"}
+
+  - id: hosts-alias
+    title: "Several names for one address"
+    description: "The names `cache1`, `cache` and `cache1.lab.example` must all resolve to **10.50.0.12**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "resolves", "name": "cache1", "address": "10.50.0.12"}
+      - {"type": "resolves", "name": "cache", "address": "10.50.0.12"}
+      - {"type": "resolves", "name": "cache1.lab.example", "address": "10.50.0.12"}
+
+  - id: hosts-change
+    title: "Correct an entry"
+    description: "The name `old` resolves to the wrong address. It must resolve to **10.50.0.21**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "resolves", "name": "old", "address": "10.50.0.21"}
+
+  - id: hosts-remove
+    title: "Remove an entry"
+    description: "The name `gone` still resolves although the machine was decommissioned. Remove the entry so that `getent hosts gone` finds nothing."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "command", "run": "! getent hosts gone >/dev/null", "label": "gone no longer resolves"}
+
+  - id: hosts-v6
+    title: "An IPv6 entry"
+    description: "The name **`v6host`** must resolve to the IPv6 address **fd00:50::13**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "command", "run": "getent ahostsv6 v6host | awk '{print $1}' | grep -qx fd00:50::13", "label": "v6host resolves to fd00:50::13"}
+
+  - id: hosts-canonical
+    title: "A canonical name first"
+    description: "The address **10.50.0.14** must be reported by `getent hosts` with the canonical name **`mail.lab.example`**, and the short name `mail` must also resolve to it."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "command", "run": "getent hosts 10.50.0.14 | awk '{print $2}' | grep -qx mail.lab.example", "label": "The canonical name of 10.50.0.14 is mail.lab.example"}
+      - {"type": "resolves", "name": "mail", "address": "10.50.0.14"}
+
+  - id: report-nss
+    title: "Where are names looked up?"
+    description: "Write the `hosts:` line of `/etc/nsswitch.conf` (the whole line) into **`/root/h/11.txt`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "output_file", "path": "/root/h/11.txt", "reference": "grep '^hosts:' /etc/nsswitch.conf", "sort": false}
+
+  - id: report-localhost
+    title: "What is localhost?"
+    description: "Write the first field of the answer to `getent hosts localhost` (only the address) into **`/root/h/12.txt`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "output_file", "path": "/root/h/12.txt", "reference": "getent hosts localhost | awk '{print $1}'", "sort": false}
+
+  - id: report-canonical
+    title: "The canonical name"
+    description: "Write the canonical (first) name that `getent hosts ref1` reports into **`/root/h/13.txt`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "output_file", "path": "/root/h/13.txt", "reference": "getent hosts ref1 | awk '{print $2}'", "sort": false}
+
+  - id: report-reverse
+    title: "A reverse lookup"
+    description: "Write the name that `getent hosts 10.50.0.50` returns (only the first name) into **`/root/h/14.txt`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "output_file", "path": "/root/h/14.txt", "reference": "getent hosts 10.50.0.50 | awk '{print $2}'", "sort": false}
+
+  - id: report-resolv
+    title: "How many DNS servers?"
+    description: "Write the number of `nameserver` lines in `/etc/resolv.conf` (only the number) into **`/root/h/15.txt`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "output_file", "path": "/root/h/15.txt", "reference": "grep -c '^nameserver' /etc/resolv.conf", "sort": false}
+
+  - id: dns-search
+    title: "A search domain"
+    description: "Add the search domain **`corp.example`** to the profile `dns-p` (`ipv4.dns-search`) and activate it again."
+    skills: ["networkmanager", "name-resolution"]
+    checks:
+      - {"type": "command", "run": "nmcli -g ipv4.dns-search connection show dns-p | grep -qw corp.example", "label": "dns-p has the search domain corp.example"}
+
+  - id: two-dns
+    title: "Two DNS servers"
+    description: "Give the profile `dns-q` the DNS servers **10.77.21.53** and **10.77.21.54** (in this order) and activate it again."
+    skills: ["networkmanager", "name-resolution"]
+    checks:
+      - {"type": "nm_connection", "name": "dns-q", "device": "dummy21", "dns4": ["10.77.21.53", "10.77.21.54"]}
+
+  - id: ignore-auto
+    title: "Ignore automatic DNS"
+    description: "Make the profile `dns-r` ignore DNS servers that come from DHCP (`ipv4.ignore-auto-dns`) and activate it again."
+    skills: ["networkmanager", "name-resolution"]
+    checks:
+      - {"type": "command", "run": "nmcli -g ipv4.ignore-auto-dns connection show dns-r | grep -qx yes", "label": "dns-r ignores automatic DNS"}
+
+  - id: report-ahosts
+    title: "The first IPv4 address"
+    description: "Write the first IPv4 address of `getent ahostsv4 ref1` (only the address) into **`/root/h/19.txt`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "output_file", "path": "/root/h/19.txt", "reference": "getent ahostsv4 ref1 | awk 'NR==1 {print $1}'", "sort": false}
+
+  - id: report-short
+    title: "The short host name"
+    description: "Write the short host name of the machine (`hostname -s`) into **`/root/h/20.txt`**."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "output_file", "path": "/root/h/20.txt", "reference": "hostname -s", "sort": false}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  hostnamectl set-hostname app01.lab.example
+  hostnamectl set-hostname --pretty "Contoso App Server 01"       # --static is the default for the plain form
+  hostnamectl chassis server; hostnamectl location "Rack 7"
+  cat >> /etc/hosts <<'EOF2'
+  10.50.0.11 db1.lab.example db1
+  10.50.0.12 cache1.lab.example cache1 cache
+  fd00:50::13 v6host
+  10.50.0.14 mail.lab.example mail
+  EOF2
+  sed -i 's/^10.50.0.20 /10.50.0.21 /' /etc/hosts               # the line of 'old'
+  sed -i '/^10.50.0.30 /d' /etc/hosts                           # the line of 'gone'
+  grep '^hosts:' /etc/nsswitch.conf > /root/h/11.txt
+  getent hosts localhost | awk '{print $1}' > /root/h/12.txt
+  getent hosts ref1 | awk '{print $2}' > /root/h/13.txt
+  getent hosts 10.50.0.50 | awk '{print $2}' > /root/h/14.txt
+  grep -c '^nameserver' /etc/resolv.conf > /root/h/15.txt
+  nmcli connection modify dns-p ipv4.dns-search corp.example; nmcli connection up dns-p
+  nmcli connection modify dns-q ipv4.dns 10.77.21.53,10.77.21.54; nmcli connection up dns-q
+  nmcli connection modify dns-r ipv4.ignore-auto-dns yes; nmcli connection up dns-r
+  getent ahostsv4 ref1 | awk 'NR==1 {print $1}' > /root/h/19.txt
+  hostname -s > /root/h/20.txt
+  - `hostnamectl set-hostname NAME` sets the static name (in `/etc/hostname`) and the transient name; `--pretty` is free text; chassis and location are descriptive metadata.
+  - `/etc/hosts` lines are `address canonical-name alias...`; `getent hosts` follows the order in `/etc/nsswitch.conf` (`files` before `dns`), which is why a local entry wins over DNS.
+  - `getent hosts ADDRESS` looks up the name the other way; `ahostsv4` and `ahostsv6` restrict the address family.
+  - Needs verification on a real RHEL 10 VM: that `hostnamectl status` prints `Chassis:` and `Location:` lines in that form, that `hostnamectl chassis server` and `hostnamectl location` are accepted, and the `hosts:` line of the template nsswitch.conf.
+tags: [hostname, hosts, getent, dns]

@@ -1,0 +1,258 @@
+id: SET-40
+title: "Task set 40: the marathon"
+version: 1
+mode: independent
+level: advanced
+minutes: 150
+summary: "Twenty-four independent tasks across every RHCSA domain - users and groups, permissions and ACLs, links and archives, services and scheduling, software, storage, LVM, swap, networking, hosts, firewall and SELinux - graded after a reboot."
+story: |
+  A long shift on **servera**: the requests below come from different teams and have nothing to do with each other, so you may take them in any order and a mistake in one does not hurt the others. The accounts `sara` and `tom` and the group `team26` exist. **{{servera.disk1}}** has six 300 MiB partitions (`{{servera.disk1}}1` to `{{servera.disk1}}6`); `{{servera.disk1}}4` already holds a mounted logical volume, the others are empty. The repositories are the lab mirror. Everything must still be right after a reboot.
+objectives: ["USERS-01", "USERS-02", "USERS-03", "USERS-04", "SEC-01", "SEC-05", "SEC-06", "SEC-07", "SEC-08", "STOR-01", "STOR-04", "STOR-05", "STOR-06", "FS-04", "NET-01", "NET-02", "DEPLOY-01", "DEPLOY-02", "DEPLOY-05"]
+skills: ["users", "groups", "passwords", "sudo", "permissions", "files", "archives", "systemd", "scheduling", "dnf", "partitions", "filesystems", "fstab", "swap", "lvm", "networkmanager", "name-resolution", "firewalld", "selinux"]
+commands: ["useradd", "chage", "setfacl", "ln", "tar", "find", "systemctl", "dnf", "mkfs", "lvextend", "nmcli", "firewall-cmd", "semanage"]
+prerequisites: ["FUND-01"]
+learning:
+  - "Complete a long, mixed list of administration tasks without hints"
+  - "Work out the order and the details yourself"
+  - "Verify the result before the reboot"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-storage", "role": "Server to administer"}
+requires: ["repo"]
+setup:
+  - {"component": "local-users", "with": {"users": "sara tom", "group": "team26"}}
+  - {"component": "directory", "with": {"path": "/srv/team"}}
+  - {"component": "file-content", "with": {"path": "/srv/report.txt", "content": "quarterly report"}}
+  - {"component": "user-files", "with": {"user": "tom", "paths": "/srv/findme/a.txt /srv/findme/deep/b.txt", "decoy": "/srv/findme/decoy.txt"}}
+  - {"component": "stopped-service", "with": {"unit": "atd"}}
+  - {"component": "directory", "with": {"path": "/root/m"}}
+  - {"component": "file-content", "with": {"path": "/srv/web40/index.html", "content": "site 40"}}
+  - {"component": "raw-partitions", "with": {"disk": "{{servera.disk1}}", "count": 6, "size_mib": 300, "prefix": "mar"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}4", "vg": "vgr40", "lv": "lvr40", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/mnt/r40"}}
+faults:
+  - {"component": "repo-file", "with": {"id": "lab-baseos", "name": "Lab mirror - BaseOS", "baseurl": "{{lab.baseos_url}}"}}
+  - {"component": "repo-file", "with": {"id": "lab-appstream", "name": "Lab mirror - AppStream", "baseurl": "{{lab.appstream_url}}"}}
+  - {"component": "default-target", "with": {"target": "graphical.target"}}
+tasks:
+  - id: user
+    title: "A service account"
+    description: "Create the user **`marco`** with UID **2501**, the login shell `/sbin/nologin` and the comment `Marco Report`."
+    skills: ["users"]
+    checks:
+      - {"type": "user_exists", "user": "marco", "uid": 2501, "shell": "/sbin/nologin", "comment": "Marco Report"}
+
+  - id: group
+    title: "A group with a member"
+    description: "Create the group **`ops26`** with GID **3100** and make `sara` a member (keep her other groups)."
+    skills: ["groups"]
+    checks:
+      - {"type": "group_exists", "group": "ops26", "gid": 3100}
+      - {"type": "group_member", "user": "sara", "group": "ops26"}
+      - {"type": "group_member", "user": "sara", "group": "team26"}
+
+  - id: aging
+    title: "Password aging"
+    description: "For the user `tom` set the maximum password age to **60** days and the warning period to **7** days."
+    skills: ["passwords"]
+    checks:
+      - {"type": "password_aging", "user": "tom", "max_days": 60, "warn_days": 7}
+
+  - id: sudo
+    title: "A restricted sudo rule"
+    description: "Let `sara` run **only** `/usr/bin/systemctl restart sshd` as root without a password (a file under `/etc/sudoers.d`, valid syntax)."
+    skills: ["sudo"]
+    checks:
+      - {"type": "sudo_privilege", "user": "sara", "command": "/usr/bin/systemctl restart sshd", "nopasswd": true}
+      - {"type": "sudo_privilege", "user": "sara", "all": false}
+      - {"type": "sudoers_valid"}
+
+  - id: setgid-dir
+    title: "A shared directory"
+    description: "Make `/srv/team` belong to the group `team26` with the mode **2770** (group members work together; others have no access)."
+    skills: ["permissions"]
+    checks:
+      - {"type": "owner", "path": "/srv/team", "group": "team26"}
+      - {"type": "mode", "path": "/srv/team", "mode": "2770"}
+
+  - id: acl
+    title: "A read-only ACL"
+    description: "Give the user `tom` **read-only** access to `/srv/report.txt` with an ACL, without changing the owner, group or mode bits for others."
+    skills: ["permissions"]
+    checks:
+      - {"type": "command", "run": "getfacl -p /srv/report.txt 2>/dev/null | grep -qx 'user:tom:r--'", "label": "tom has an ACL entry with r--"}
+      - {"type": "command", "run": "[ \"$(stat -c %U /srv/report.txt)\" = root ]", "label": "The owner is still root"}
+
+  - id: symlink
+    title: "A symbolic link to a tool"
+    description: "Create the executable script `/opt/tool40/run.sh` (any content, mode 0755) and a symbolic link **`/usr/local/bin/tool40`** that points to it."
+    skills: ["files"]
+    checks:
+      - {"type": "path_exists", "path": "/opt/tool40/run.sh", "kind": "file"}
+      - {"type": "mode", "path": "/opt/tool40/run.sh", "mode": "0755"}
+      - {"type": "symlink", "path": "/usr/local/bin/tool40", "target": "/opt/tool40/run.sh"}
+
+  - id: archive
+    title: "An xz archive"
+    description: "Create the archive **`/root/backup40.tar.xz`** (compressed with xz) that contains `/etc/hosts` and `/etc/hostname`."
+    skills: ["archives"]
+    checks:
+      - {"type": "archive", "path": "/root/backup40.tar.xz", "compression": "xz", "contains": ["etc/hosts", "etc/hostname"]}
+
+  - id: find
+    title: "Find a user's files"
+    description: "Write the paths of all regular files below `/srv/findme` that are owned by `tom` (one per line) into **`/root/m/09.txt`**."
+    skills: ["files"]
+    checks:
+      - {"type": "output_file", "path": "/root/m/09.txt", "reference": "find /srv/findme -type f -user tom"}
+
+  - id: tuned
+    title: "A tuned profile"
+    description: "Make **`throughput-performance`** the active tuned profile."
+    skills: ["tuning"]
+    checks:
+      - {"type": "tuned_profile", "profile": "throughput-performance"}
+
+  - id: cron
+    title: "A weekly job"
+    description: "Create the script `/usr/local/bin/cleanup40.sh` (executable, any harmless content) and a crontab entry for **root** that runs it every **Monday at 03:30**."
+    skills: ["scheduling"]
+    checks:
+      - {"type": "cron", "user": "root", "pattern": "^30 3 \\* \\* (1|mon|Mon) /usr/local/bin/cleanup40.sh"}
+      - {"type": "mode", "path": "/usr/local/bin/cleanup40.sh", "mode": "0755"}
+
+  - id: target
+    title: "The default target"
+    description: "Make **`multi-user.target`** the default boot target."
+    skills: ["boot"]
+    checks:
+      - {"type": "default_target", "target": "multi-user.target"}
+
+  - id: atd
+    title: "A service that is down"
+    description: "The `atd` service is stopped and disabled. Start it and make it start at boot."
+    skills: ["systemd"]
+    checks:
+      - {"type": "service", "unit": "atd", "active": true, "enabled": true}
+
+  - id: partition
+    title: "A mounted data partition"
+    description: "Create an XFS file system on **{{servera.disk1}}1** and mount it at **`/mnt/m14`** by UUID, permanently."
+    skills: ["filesystems", "fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}1", "fstype": "xfs"}
+      - {"type": "fstab", "mountpoint": "/mnt/m14", "by": "uuid", "fstype": "xfs"}
+      - {"type": "mount", "mountpoint": "/mnt/m14", "fstype": "xfs"}
+
+  - id: swap
+    title: "Swap space"
+    description: "Make **{{servera.disk1}}2** a swap area, active now and at every boot."
+    skills: ["swap"]
+    checks:
+      - {"type": "swap", "device": "{{servera.disk1}}2"}
+
+  - id: lvm
+    title: "A logical volume"
+    description: "On **{{servera.disk1}}3** create the group **`vgm40`** and the volume **`lvm40`** (**120 MiB**) with ext4, mounted at **`/mnt/m40`** by UUID, permanently."
+    skills: ["lvm", "fstab"]
+    checks:
+      - {"type": "lv", "vg": "vgm40", "lv": "lvm40", "size_mib": 120}
+      - {"type": "filesystem", "device": "/dev/vgm40/lvm40", "fstype": "ext4"}
+      - {"type": "fstab", "mountpoint": "/mnt/m40", "by": "uuid"}
+      - {"type": "mount", "mountpoint": "/mnt/m40", "fstype": "ext4"}
+
+  - id: resize
+    title: "Grow a mounted volume"
+    description: "Make the volume `lvr40` (XFS, mounted at `/mnt/r40`) **200 MiB** in size, with its file system. The data stays."
+    skills: ["lvm"]
+    checks:
+      - {"type": "lv", "vg": "vgr40", "lv": "lvr40", "size_mib": 200}
+      - {"type": "fs_size", "mountpoint": "/mnt/r40", "min_mib": 185}
+      - {"type": "file_contains", "path": "/mnt/r40/IMPORTANT.txt", "pattern": "."}
+
+  - id: nm
+    title: "A virtual network profile"
+    description: "Create the profile **`net-40`** for the interface **`dummy40`** (type dummy) with IPv4 **10.77.40.1/24** and DNS server **10.77.40.53**, and activate it."
+    skills: ["networkmanager"]
+    checks:
+      - {"type": "nm_connection", "name": "net-40", "device": "dummy40", "method4": "manual", "address4": "10.77.40.1/24", "dns4": ["10.77.40.53"]}
+      - {"type": "ip_address", "device": "dummy40", "cidr": "10.77.40.1/24"}
+
+  - id: hosts
+    title: "A local name"
+    description: "The name **`app40.lab.example`** (short name `app40`) must resolve to **10.50.40.1** through `/etc/hosts`."
+    skills: ["name-resolution"]
+    checks:
+      - {"type": "resolves", "name": "app40.lab.example", "address": "10.50.40.1"}
+      - {"type": "resolves", "name": "app40", "address": "10.50.40.1"}
+
+  - id: firewall
+    title: "Firewall rules"
+    description: "In the zone `public` allow the service **`https`** and the port **4040/tcp**, now and permanently."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "https", "zone": "public"}
+      - {"type": "firewall_port", "port": 4040, "protocol": "tcp", "zone": "public"}
+
+  - id: fcontext
+    title: "A persistent web label"
+    description: "Make `/srv/web40` and everything below it `httpd_sys_content_t` with a policy rule that survives a relabel, and apply it."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_default_type", "path": "/srv/web40/index.html", "setype": "httpd_sys_content_t"}
+      - {"type": "selinux_file_type", "path": "/srv/web40", "setype": "httpd_sys_content_t", "recursive": true}
+
+  - id: boolean
+    title: "A persistent boolean"
+    description: "Turn the SELinux boolean **`httpd_can_network_connect_db`** on, now and permanently."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_boolean", "name": "httpd_can_network_connect_db", "value": true}
+
+  - id: port
+    title: "A port label"
+    description: "Label the TCP port **4041** as **`http_port_t`**, persistently."
+    skills: ["selinux"]
+    checks:
+      - {"type": "selinux_port", "port": 4041, "protocol": "tcp", "setype": "http_port_t"}
+
+  - id: package
+    title: "Install a package"
+    description: "Install the packages **`tree`** and **`lsof`**."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "tree", "installed": true}
+      - {"type": "package", "name": "lsof", "installed": true}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  useradd -u 2501 -s /sbin/nologin -c "Marco Report" marco
+  groupadd -g 3100 ops26; usermod -aG ops26 sara
+  chage -M 60 -W 7 tom
+  echo 'sara ALL=(root) NOPASSWD: /usr/bin/systemctl restart sshd' > /etc/sudoers.d/sara; chmod 440 /etc/sudoers.d/sara; visudo -c
+  chgrp team26 /srv/team; chmod 2770 /srv/team
+  setfacl -m u:tom:r /srv/report.txt
+  mkdir -p /opt/tool40; printf '#!/bin/bash\necho tool40\n' > /opt/tool40/run.sh; chmod 755 /opt/tool40/run.sh; ln -s /opt/tool40/run.sh /usr/local/bin/tool40
+  tar -cJf /root/backup40.tar.xz /etc/hosts /etc/hostname
+  find /srv/findme -type f -user tom > /root/m/09.txt
+  tuned-adm profile throughput-performance
+  printf '#!/bin/bash\nfind /tmp -type f -mtime +7 -print\n' > /usr/local/bin/cleanup40.sh; chmod 755 /usr/local/bin/cleanup40.sh
+  (crontab -l 2>/dev/null; echo '30 3 * * 1 /usr/local/bin/cleanup40.sh') | crontab -
+  systemctl set-default multi-user.target
+  systemctl enable --now atd
+  mkfs.xfs {{servera.disk1}}1; mkdir /mnt/m14; echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /mnt/m14 xfs defaults 0 0" >> /etc/fstab
+  mkswap {{servera.disk1}}2; echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}2) none swap defaults 0 0" >> /etc/fstab
+  vgcreate vgm40 {{servera.disk1}}3; lvcreate -n lvm40 -L 120M vgm40; mkfs.ext4 /dev/vgm40/lvm40; mkdir /mnt/m40
+  echo "UUID=$(blkid -s UUID -o value /dev/vgm40/lvm40) /mnt/m40 ext4 defaults 0 0" >> /etc/fstab
+  systemctl daemon-reload; mount -a; swapon -a
+  lvextend -r -L 200M /dev/vgr40/lvr40
+  nmcli connection add type dummy ifname dummy40 con-name net-40 ipv4.method manual ipv4.addresses 10.77.40.1/24 ipv4.dns 10.77.40.53
+  echo '10.50.40.1 app40.lab.example app40' >> /etc/hosts
+  firewall-cmd --permanent --zone=public --add-service=https --add-port=4040/tcp; firewall-cmd --reload
+  semanage fcontext -a -t httpd_sys_content_t '/srv/web40(/.*)?'; restorecon -Rv /srv/web40
+  setsebool -P httpd_can_network_connect_db on
+  semanage port -a -t http_port_t -p tcp 4041
+  dnf install -y tree lsof
+  - Work through the list once, then re-read every ticket; after the storage and fstab tickets run `findmnt --verify`, `mount -a` and `swapon -a` as a rehearsal for the reboot.
+  - Services, mounts, swap, firewall rules, SELinux labels and booleans only count if they are persistent.
+  - Needs verification on a real RHEL 10 VM: the `crontab` check pattern against the way `crontab -e` stores `30 3 * * 1`, that `tuned-adm profile throughput-performance` exists on the template, that the `archive` check accepts the stored path form `etc/hosts`, and that a `sudo_privilege` check with `all: false` is accepted for a restricted rule.
+tags: [marathon, exam-practice, mixed]

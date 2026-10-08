@@ -1,0 +1,199 @@
+id: SET-36
+title: "Task set 36: firewalld"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty independent firewalld tasks - services and ports in named zones, ranges and protocols, runtime versus permanent configuration, removals, a custom service, rich rules, sources, the default zone and reading firewall facts."
+story: |
+  **servera** runs firewalld. To keep the tickets independent every ticket names its **zone** (mostly `public`) and either a service or a port of its own. Whatever a ticket asks for must be active now **and** survive a reload and a reboot unless the ticket says otherwise (runtime only or permanent only). Never remove `ssh` from the zone of the management interface and do not change the zone of the interface.
+objectives: ["SEC-01", "NET-04"]
+skills: ["firewalld"]
+commands: ["firewall-cmd"]
+prerequisites: ["FW-01"]
+learning:
+  - "Open services and ports in named zones, runtime and permanent"
+  - "Remove and repair rules"
+  - "Create a custom service and use rich rules and sources"
+  - "Read firewall facts"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "firewall-open", "with": {"zone": "public", "services": "ftp", "ports": "8888/tcp"}}
+  - {"component": "directory", "with": {"path": "/root/w"}}
+faults:
+  - {"component": "firewall-runtime-only", "with": {"service": "dns", "zone": "public"}}
+  - {"component": "firewall-port-wrong-zone", "with": {"port": 8443, "protocol": "tcp", "zone": "work"}}
+tasks:
+  - id: http
+    title: "Open http"
+    description: "Allow the service **`http`** in the zone **`public`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "http", "zone": "public"}
+
+  - id: https
+    title: "Open https"
+    description: "Allow the service **`https`** in the zone **`public`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "https", "zone": "public"}
+
+  - id: port-tcp
+    title: "Open a TCP port"
+    description: "Allow the port **8080/tcp** in the zone **`public`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_port", "port": 8080, "zone": "public", "protocol": "tcp"}
+
+  - id: port-udp
+    title: "Open a UDP port"
+    description: "Allow the port **6000/udp** in the zone **`public`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_port", "port": 6000, "zone": "public", "protocol": "udp"}
+
+  - id: port-range
+    title: "Open a port range"
+    description: "Allow the ports **7000-7010/tcp** in the zone **`public`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_port", "port": "7000-7010", "zone": "public", "protocol": "tcp"}
+
+  - id: zone-work
+    title: "A service in another zone"
+    description: "Allow the service **`smtp`** in the zone **`work`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "smtp", "zone": "work"}
+
+  - id: zone-internal
+    title: "A port in another zone"
+    description: "Allow the port **9000/tcp** in the zone **`internal`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_port", "port": 9000, "zone": "internal", "protocol": "tcp"}
+
+  - id: remove-service
+    title: "Close a service"
+    description: "The service `ftp` is open in the zone `public`. Close it, now and permanently."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "ftp", "zone": "public", "allowed": false}
+
+  - id: remove-port
+    title: "Close a port"
+    description: "The port `8888/tcp` is open in the zone `public`. Close it, now and permanently."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_port", "port": 8888, "zone": "public", "protocol": "tcp", "allowed": false}
+
+  - id: runtime-only
+    title: "Open for now only"
+    description: "Allow the service **`ntp`** in the zone `public` in the **runtime** configuration only. It must **not** be in the permanent configuration."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "ntp", "zone": "public", "permanent": false, "persistent": false}
+      - {"type": "command", "run": "! firewall-cmd --permanent --zone=public --query-service=ntp", "label": "ntp is not in the permanent configuration"}
+
+  - id: permanent-only
+    title: "Configure for the next start only"
+    description: "Add the service **`imap`** to the zone `public` in the **permanent** configuration only (do not change the running firewall yet)."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "imap", "zone": "public", "runtime": false}
+
+  - id: make-permanent
+    title: "Make a runtime rule permanent"
+    description: "The service `dns` works in the zone `public` right now but is not saved: a reload would remove it. Make it permanent without closing it."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "dns", "zone": "public"}
+
+  - id: wrong-zone
+    title: "A rule in the wrong zone"
+    description: "The port **8443/tcp** was opened in the zone `work`, which no interface uses, so it does nothing. Open it in the zone **`public`** (runtime and permanent)."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_port", "port": 8443, "zone": "public", "protocol": "tcp"}
+
+  - id: default-zone
+    title: "Change the default zone"
+    description: "Make **`home`** the default zone, permanently."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_default_zone", "zone": "home"}
+      - {"type": "firewall_running"}
+
+  - id: rich-rule
+    title: "A rich rule"
+    description: "In the zone `public` add a **rich rule** (permanently and at runtime) that accepts the service `mysql` only from the network **192.0.2.0/24**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "command", "run": "firewall-cmd --permanent --zone=public --list-rich-rules | grep -Eq 'source address=\"192.0.2.0/24\".*service name=\"mysql\".*accept'", "label": "The permanent rich rule exists"}
+      - {"type": "command", "run": "firewall-cmd --zone=public --list-rich-rules | grep -Eq 'source address=\"192.0.2.0/24\".*service name=\"mysql\".*accept'", "label": "The rich rule is active"}
+
+  - id: source
+    title: "Trust a network"
+    description: "Add the source network **198.51.100.0/24** to the zone **`trusted`**, now and permanently."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "command", "run": "firewall-cmd --permanent --zone=trusted --list-sources | tr ' ' '\\n' | grep -qx 198.51.100.0/24", "label": "The permanent configuration has the source"}
+      - {"type": "command", "run": "firewall-cmd --zone=trusted --list-sources | tr ' ' '\\n' | grep -qx 198.51.100.0/24", "label": "The source is active"}
+
+  - id: report-zones
+    title: "The active zones"
+    description: "Write the names of the active zones (as `firewall-cmd --get-active-zones` prints them on lines that do not start with a space), sorted, into **`/root/w/17.txt`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "output_file", "path": "/root/w/17.txt", "reference": "firewall-cmd --get-active-zones | grep -v '^ ' | sort", "sort": false}
+
+  - id: report-services
+    title: "The permanent services"
+    description: "Write the services allowed in the permanent configuration of the zone `public`, one per line, sorted, into **`/root/w/18.txt`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "output_file", "path": "/root/w/18.txt", "reference": "firewall-cmd --permanent --zone=public --list-services | tr ' ' '\\n' | sort", "sort": false}
+
+  - id: report-ssh
+    title: "Which port is ssh?"
+    description: "Write the ports of the predefined service `ssh` (only `port/protocol`, as in `firewall-cmd --info-service=ssh`) into **`/root/w/19.txt`**."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "output_file", "path": "/root/w/19.txt", "reference": "firewall-cmd --info-service=ssh | awk '/^ *ports:/ {print $2}'", "sort": false}
+
+  - id: custom-service
+    title: "A custom service"
+    description: "Create the permanent service definition **`myapp`** for the port **9999/tcp**, then allow it in the zone `public` (runtime and permanent)."
+    skills: ["firewalld"]
+    checks:
+      - {"type": "firewall_service", "service": "myapp", "zone": "public"}
+      - {"type": "command", "run": "firewall-cmd --permanent --info-service=myapp | grep -Eq 'ports:.*9999/tcp'", "label": "myapp defines 9999/tcp"}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  firewall-cmd --permanent --zone=public --add-service=http --add-service=https
+  firewall-cmd --permanent --zone=public --add-port=8080/tcp --add-port=6000/udp --add-port=7000-7010/tcp
+  firewall-cmd --permanent --zone=work --add-service=smtp
+  firewall-cmd --permanent --zone=internal --add-port=9000/tcp
+  firewall-cmd --permanent --zone=public --remove-service=ftp --remove-port=8888/tcp
+  firewall-cmd --zone=public --add-service=ntp                   # runtime only
+  firewall-cmd --permanent --zone=public --add-service=imap      # permanent only
+  firewall-cmd --permanent --zone=public --add-service=dns       # make the runtime rule permanent
+  firewall-cmd --permanent --zone=work --remove-port=8443/tcp; firewall-cmd --permanent --zone=public --add-port=8443/tcp
+  firewall-cmd --set-default-zone=home
+  firewall-cmd --permanent --zone=public --add-rich-rule='rule family="ipv4" source address="192.0.2.0/24" service name="mysql" accept'
+  firewall-cmd --permanent --zone=trusted --add-source=198.51.100.0/24
+  firewall-cmd --permanent --new-service=myapp; firewall-cmd --permanent --service=myapp --add-port=9999/tcp
+  firewall-cmd --permanent --zone=public --add-service=myapp
+  firewall-cmd --reload                                          # copies permanent to runtime (the ntp rule disappears)
+  firewall-cmd --zone=public --add-service=ntp                   # redo the runtime-only ticket after the reload
+  firewall-cmd --get-active-zones | grep -v '^ ' | sort > /root/w/17.txt
+  firewall-cmd --permanent --zone=public --list-services | tr ' ' '\n' | sort > /root/w/18.txt
+  firewall-cmd --info-service=ssh | awk '/^ *ports:/ {print $2}' > /root/w/19.txt
+  - Without `--permanent` a rule changes only the running firewall; with it only the stored one until `firewall-cmd --reload`. Do the permanent edits first, reload, then add the runtime-only rule.
+  - Every rule belongs to a **zone**; `firewall-cmd --get-active-zones` shows which zones have interfaces or sources, and a rule in an unused zone matches nothing.
+  - A custom service is defined with `--new-service` and `--service=NAME --add-port=...` (permanent only), then allowed like any other.
+  - Needs verification on a real RHEL 10 VM: the wording of `--info-service` and `--list-rich-rules` output, that the default zone of the template is `public` and holds the management interface, that moving the default zone to `home` keeps SSH reachable for grading, and that `--new-service` takes effect after `--reload`.
+tags: [firewalld, firewall-cmd, zones]
