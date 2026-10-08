@@ -1,0 +1,93 @@
+components:
+  # Building blocks for the "Task set" labs (SET-xx): many independent exercises on one disk.
+  - id: raw-partitions
+    kind: setup
+    title: GPT label with equal-sized empty partitions
+    description: >
+      Writes a GPT label on a blank disk and creates COUNT partitions of SIZE_MIB each, named PREFIX1, PREFIX2 and so
+      on, without file systems. Partition N is device DISK followed by N (the usual lab naming). With count 0 only
+      the label is written. Used by task-set labs so that every task can work on its own partition and one mistake
+      cannot spoil the others.
+    params:
+      disk: { type: device }
+      count: { type: int, default: 0 }
+      size_mib: { type: int, default: 100 }
+      prefix: { type: name, default: part }
+    script: |
+      disk={{disk}}; count={{count}}; size={{size_mib}}; prefix={{prefix}}
+      [ -b "$disk" ] || { echo "$disk is not a block device" >&2; exit 1; }
+      if lsblk -nro TYPE "$disk" | grep -q part; then echo "$disk already has partitions" >&2; exit 1; fi
+      parted -s "$disk" mklabel gpt
+      start=1
+      for ((i=1; i<=count; i++)); do
+        end=$((start + size))
+        parted -s "$disk" mkpart "$prefix$i" "${start}MiB" "${end}MiB"
+        start=$end
+      done
+      udevadm settle
+    verify: |
+      [ "$(lsblk -nlo TYPE {{disk}} | grep -c part)" -eq {{count}} ]
+
+  - id: vg-lv
+    kind: setup
+    title: Volume group and logical volume on given partitions
+    description: >
+      Turns the listed partitions (space-separated device paths) into physical volumes, builds a volume group and one
+      logical volume with a file system, mounts it persistently by UUID and writes a seed file. The partitions must
+      exist and be empty (see raw-partitions). Used by task-set labs that resize or inspect existing LVM.
+    params:
+      pvs: { type: string, description: "Space-separated partition device paths" }
+      vg: { type: name }
+      lv: { type: name }
+      lv_mib: { type: int }
+      fstype: { type: name, default: xfs }
+      mountpoint: { type: path }
+      seed: { type: string, default: "Application content: must survive the resize" }
+    script: |
+      read -r -a parts <<< {{pvs}}
+      vg={{vg}}; lv={{lv}}; mp={{mountpoint}}; fstype={{fstype}}
+      for p in "${parts[@]}"; do [[ $p =~ ^/dev/[A-Za-z0-9/_.-]+$ ]] && [ -b "$p" ] || { echo "$p is not a block device" >&2; exit 1; }; done
+      pvcreate -q -y "${parts[@]}"
+      vgcreate -q "$vg" "${parts[@]}"
+      lvcreate -q -y -n "$lv" -L {{lv_mib}}M "$vg"
+      case "$fstype" in
+        xfs) mkfs.xfs -q -f "/dev/$vg/$lv" ;;
+        ext4) mkfs.ext4 -q -F "/dev/$vg/$lv" ;;
+        *) echo "unsupported fstype $fstype" >&2; exit 1 ;;
+      esac
+      mkdir -p "$mp"
+      uuid=$(blkid -s UUID -o value "/dev/$vg/$lv")
+      echo "UUID=$uuid $mp $fstype defaults 0 0" >> /etc/fstab
+      systemctl daemon-reload
+      mount "$mp"
+      printf '%s\n' {{seed}} > "$mp/IMPORTANT.txt"
+    verify: |
+      findmnt -n {{mountpoint}} >/dev/null && grep -q . {{mountpoint}}/IMPORTANT.txt
+
+  - id: swap-on
+    kind: setup
+    title: Active swap area on a partition
+    description: >
+      Formats the given partition as swap and activates it (or leaves it inactive), optionally with an /etc/fstab entry by UUID. Used by
+      task-set labs that deactivate, remove or inspect existing swap. The partition must be empty.
+    params:
+      device: { type: device }
+      in_fstab: { type: bool, default: false }
+      active: { type: bool, default: true, description: "Leave the area active; false runs swapoff afterwards" }
+    script: |
+      dev={{device}}
+      [ -b "$dev" ] || { echo "$dev is not a block device" >&2; exit 1; }
+      mkswap -f "$dev" >/dev/null
+      if [ {{in_fstab}} = true ]; then
+        echo "UUID=$(blkid -s UUID -o value "$dev") none swap defaults 0 0" >> /etc/fstab
+        systemctl daemon-reload
+      fi
+      swapon "$dev"
+      [ {{active}} = true ] || swapoff "$dev"
+    verify: |
+      if [ {{active}} = true ]; then
+        swapon --show=NAME --noheadings | grep -qx "$(readlink -f {{device}})"
+      else
+        ! swapon --show=NAME --noheadings | grep -qx "$(readlink -f {{device}})"
+      fi
+      [ "$(blkid -s TYPE -o value {{device}})" = swap ]

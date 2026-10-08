@@ -1,0 +1,216 @@
+id: SET-26
+title: "Task set 26: file systems and mounting"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty independent tasks on mkfs, labels, UUIDs, mount options, relabeling and reading file system facts, each on its own partition."
+story: |
+  **{{servera.disk1}}** carries fourteen empty 150 MiB partitions, `{{servera.disk1}}1` to `{{servera.disk1}}14`. **{{servera.disk2}}** holds an XFS file system labeled `olddata` mounted at `/data2` and **{{servera.disk3}}** an ext4 file system labeled `oldext` mounted at `/data3`; both are mounted persistently and hold data that must survive. Every ticket names its own partition, so one mistake does not hurt the others. Runtime-only mounts are fine unless a ticket says otherwise.
+objectives: ["FS-01", "STOR-05"]
+skills: ["filesystems", "fstab"]
+commands: ["mkfs", "mount", "umount", "blkid", "findmnt"]
+prerequisites: ["STG-01"]
+learning:
+  - "Create XFS, ext4 and VFAT file systems with options"
+  - "Mount with options and read what is mounted"
+  - "Change labels of mounted and unmounted file systems"
+  - "Read UUIDs, labels and types"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-storage", "role": "Storage server"}
+setup:
+  - {"component": "raw-partitions", "with": {"disk": "{{servera.disk1}}", "count": 14, "size_mib": 150, "prefix": "fs"}}
+  - {"component": "data-partition", "with": {"disk": "{{servera.disk2}}", "size_mib": 300, "fstype": "xfs", "fs_label": "olddata", "mountpoint": "/data2"}}
+  - {"component": "data-partition", "with": {"disk": "{{servera.disk3}}", "size_mib": 300, "fstype": "ext4", "fs_label": "oldext", "mountpoint": "/data3"}}
+  - {"component": "directory", "with": {"path": "/root/f"}}
+tasks:
+  - id: xfs
+    title: "An XFS file system"
+    description: "Create an **XFS** file system on **{{servera.disk1}}1**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}1", "fstype": "xfs"}
+
+  - id: ext4
+    title: "An ext4 file system"
+    description: "Create an **ext4** file system on **{{servera.disk1}}2**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}2", "fstype": "ext4"}
+
+  - id: vfat
+    title: "A VFAT file system"
+    description: "Create a **VFAT** (FAT32-compatible) file system on **{{servera.disk1}}3**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}3", "fstype": "vfat"}
+
+  - id: xfs-label
+    title: "XFS with a label"
+    description: "Create an XFS file system labeled **`fs04`** on **{{servera.disk1}}4**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}4", "fstype": "xfs", "fs_label": "fs04"}
+
+  - id: ext4-label
+    title: "ext4 with a label"
+    description: "Create an ext4 file system labeled **`fs05`** on **{{servera.disk1}}5**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}5", "fstype": "ext4", "fs_label": "fs05"}
+
+  - id: mount-now
+    title: "Mount for now"
+    description: "Create an ext4 file system on **{{servera.disk1}}6** and mount it at **`/mnt/m06`** (create the directory). The mount does not have to survive a reboot."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}6", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/mnt/m06", "fstype": "ext4", "source": "{{servera.disk1}}6", "persistent": false}
+
+  - id: mount-ro
+    title: "Mount read-only"
+    description: "Create an XFS file system on **{{servera.disk1}}7** and mount it read-only at **`/mnt/m07`** (runtime only)."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}7", "fstype": "xfs"}
+      - {"type": "mount", "mountpoint": "/mnt/m07", "fstype": "xfs", "source": "{{servera.disk1}}7", "options": ["ro"], "persistent": false}
+
+  - id: mount-noatime
+    title: "Mount with an option"
+    description: "Create an ext4 file system on **{{servera.disk1}}8** and mount it at **`/mnt/m08`** with the option `noatime` (runtime only)."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}8", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/mnt/m08", "fstype": "ext4", "source": "{{servera.disk1}}8", "options": ["noatime"], "persistent": false}
+
+  - id: mount-file
+    title: "Use what you mounted"
+    description: "Create an ext4 file system on **{{servera.disk1}}9**, mount it at **`/mnt/m09`** and create the file `/mnt/m09/hello.txt` containing the line `ok` (runtime only)."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}9", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/mnt/m09", "fstype": "ext4", "source": "{{servera.disk1}}9", "persistent": false}
+      - {"type": "file_contains", "path": "/mnt/m09/hello.txt", "pattern": "^ok$", "persistent": false}
+
+  - id: relabel-ext4
+    title: "Change an ext4 label"
+    description: "The ext4 file system on **{{servera.disk3}}** (mounted at `/data3`) is labeled `oldext`. Change its label to **`newext`** without unmounting it. The data stays."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk3}}1", "fstype": "ext4", "fs_label": "newext"}
+      - {"type": "file_contains", "path": "/data3/IMPORTANT.txt", "pattern": "."}
+
+  - id: relabel-xfs
+    title: "Change an XFS label"
+    description: "The XFS file system on **{{servera.disk2}}** (mounted at `/data2`) is labeled `olddata`. Change its label to **`newdata`**; it must be mounted at `/data2` again at the end and its data must be intact. (An XFS label can only be changed while unmounted.)"
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk2}}1", "fstype": "xfs", "fs_label": "newdata"}
+      - {"type": "mount", "mountpoint": "/data2", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/data2/IMPORTANT.txt", "pattern": "."}
+
+  - id: report-uuid
+    title: "Record a UUID"
+    description: "After the ticket that creates the XFS file system on **{{servera.disk1}}1**, write its UUID (only the UUID) into **`/root/f/12.txt`**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "output_file", "path": "/root/f/12.txt", "reference": "blkid -s UUID -o value {{servera.disk1}}1", "sort": false}
+
+  - id: report-type
+    title: "Record a file system type"
+    description: "After the ticket that creates the ext4 file system on **{{servera.disk1}}2**, write its type (only the word) into **`/root/f/13.txt`**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "output_file", "path": "/root/f/13.txt", "reference": "lsblk -no FSTYPE {{servera.disk1}}2", "sort": false}
+
+  - id: report-source
+    title: "What is mounted at /data2?"
+    description: "Write the device that is mounted at `/data2` (only the device path, `findmnt -n -o SOURCE`) into **`/root/f/14.txt`**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "output_file", "path": "/root/f/14.txt", "reference": "findmnt -n -o SOURCE /data2", "sort": false}
+
+  - id: report-df
+    title: "Which type is /data3?"
+    description: "Write the file system type of `/data3` as `df --output=fstype` reports it (value only, no header) into **`/root/f/15.txt`**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "output_file", "path": "/root/f/15.txt", "reference": "df --output=fstype /data3 | tail -n 1 | tr -d ' '", "sort": false}
+
+  - id: mount-noexec
+    title: "Forbid execution"
+    description: "Create an ext4 file system on **{{servera.disk1}}10** and mount it at **`/mnt/m10`** with the options `noexec,nosuid` (runtime only)."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}10", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/mnt/m10", "fstype": "ext4", "source": "{{servera.disk1}}10", "options": ["noexec", "nosuid"], "persistent": false}
+
+  - id: blocksize
+    title: "A given block size"
+    description: "Create an ext4 file system on **{{servera.disk1}}11** with a block size of **4096** bytes."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}11", "fstype": "ext4"}
+      - {"type": "command", "run": "tune2fs -l {{servera.disk1}}11 | grep -E '^Block size:' | grep -qw 4096", "label": "The block size is 4096"}
+
+  - id: nojournal
+    title: "ext4 without a journal"
+    description: "Create an ext4 file system on **{{servera.disk1}}12** that has **no journal**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}12", "fstype": "ext4"}
+      - {"type": "command", "run": "tune2fs -l {{servera.disk1}}12 | grep -E '^Filesystem features:' | grep -qv has_journal", "label": "The file system has no journal"}
+
+  - id: vfat-label
+    title: "VFAT with a label"
+    description: "Create a VFAT file system labeled **`VFAT13`** on **{{servera.disk1}}13**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}13", "fstype": "vfat"}
+      - {"type": "command", "run": "blkid -s LABEL -o value {{servera.disk1}}13 | grep -qx VFAT13", "label": "The VFAT label is VFAT13"}
+
+  - id: fixed-uuid
+    title: "A chosen UUID"
+    description: "Create an ext4 file system on **{{servera.disk1}}14** with the UUID **`11111111-2222-3333-4444-555555555555`**."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}14", "fstype": "ext4"}
+      - {"type": "command", "run": "blkid -s UUID -o value {{servera.disk1}}14 | grep -qx 11111111-2222-3333-4444-555555555555", "label": "The UUID is the requested one"}
+
+  - id: report-label
+    title: "Record a label"
+    description: "Write the label of the file system on **{{servera.disk3}}1** (only the label) into **`/root/f/20.txt`**. Do this after the relabel ticket for /data3."
+    skills: ["filesystems"]
+    checks:
+      - {"type": "output_file", "path": "/root/f/20.txt", "reference": "blkid -s LABEL -o value {{servera.disk3}}1", "sort": false}
+
+grading: {"reboot": false, "pass_score": 90}
+solution: |
+  mkfs.xfs {{servera.disk1}}1
+  mkfs.ext4 {{servera.disk1}}2
+  mkfs.vfat {{servera.disk1}}3
+  mkfs.xfs -L fs04 {{servera.disk1}}4
+  mkfs.ext4 -L fs05 {{servera.disk1}}5
+  mkfs.ext4 {{servera.disk1}}6; mkdir /mnt/m06; mount {{servera.disk1}}6 /mnt/m06
+  mkfs.xfs {{servera.disk1}}7; mkdir /mnt/m07; mount -o ro {{servera.disk1}}7 /mnt/m07
+  mkfs.ext4 {{servera.disk1}}8; mkdir /mnt/m08; mount -o noatime {{servera.disk1}}8 /mnt/m08
+  mkfs.ext4 {{servera.disk1}}9; mkdir /mnt/m09; mount {{servera.disk1}}9 /mnt/m09; echo ok > /mnt/m09/hello.txt
+  e2label {{servera.disk3}}1 newext
+  umount /data2; xfs_admin -L newdata {{servera.disk2}}1; mount /data2        # the fstab entry uses the UUID, so it still works
+  blkid -s UUID -o value {{servera.disk1}}1 > /root/f/12.txt
+  lsblk -no FSTYPE {{servera.disk1}}2 > /root/f/13.txt
+  findmnt -n -o SOURCE /data2 > /root/f/14.txt
+  df --output=fstype /data3 | tail -n 1 | tr -d ' ' > /root/f/15.txt
+  mkfs.ext4 {{servera.disk1}}10; mkdir /mnt/m10; mount -o noexec,nosuid {{servera.disk1}}10 /mnt/m10
+  mkfs.ext4 -b 4096 {{servera.disk1}}11
+  mkfs.ext4 -O ^has_journal {{servera.disk1}}12
+  mkfs.vfat -n VFAT13 {{servera.disk1}}13
+  mkfs.ext4 -U 11111111-2222-3333-4444-555555555555 {{servera.disk1}}14
+  blkid -s LABEL -o value {{servera.disk3}}1 > /root/f/20.txt
+  - `mkfs.xfs` and `mkfs.ext4` refuse to overwrite an existing file system unless forced; the task partitions are empty so no force is needed.
+  - `e2label` changes an ext4 label online; `xfs_admin -L` needs the file system unmounted. Mounting by UUID in fstab is unaffected by label changes.
+  - A runtime `mount` is lost at reboot; the persistent versions are in the fstab task set.
+  - `tune2fs -l` shows ext4 block size and features; `blkid` shows label, UUID and type.
+  - Needs verification on a real RHEL 10 VM: the partition device names `<disk>N` for the task partitions (they follow the disk naming of the template), `mkfs.vfat` availability (dosfstools), and the wording of `tune2fs -l` fields.
+tags: [filesystems, mkfs, mount]

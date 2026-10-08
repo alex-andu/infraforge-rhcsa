@@ -1,0 +1,200 @@
+id: SET-23
+title: "Task set 23: installing software and querying packages"
+version: 1
+mode: independent
+level: intermediate
+minutes: 55
+summary: "Twenty independent package tasks - installing single and multiple packages, querying with dnf and rpm, downloading without installing, and excluding a package."
+story: |
+  **servera** has no Red Hat subscription; its repositories are the lab mirror, already configured. Each ticket is independent. Do not remove anything the system needs, and do not edit the repository definitions.
+objectives: ["SW-01", "SW-02", "DEPLOY-05"]
+skills: ["dnf"]
+commands: ["dnf", "rpm"]
+prerequisites: ["SW-01"]
+learning:
+  - "Install packages from the configured repositories"
+  - "Answer questions about packages with rpm and dnf queries"
+  - "Download a package without installing it"
+  - "Keep a package out of dnf with an exclusion"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+requires: ["repo"]
+setup:
+  - {"component": "directory", "with": {"path": "/root/k"}}
+faults:
+  - {"component": "repo-file", "with": {"id": "lab-baseos", "name": "Lab mirror - BaseOS", "baseurl": "{{lab.baseos_url}}"}}
+  - {"component": "repo-file", "with": {"id": "lab-appstream", "name": "Lab mirror - AppStream", "baseurl": "{{lab.appstream_url}}"}}
+tasks:
+  - id: tree
+    title: "Install a package"
+    description: "Install `tree`."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "tree", "installed": true}
+
+  - id: two
+    title: "Two packages at once"
+    description: "Install `tmux` and `zsh` with one command."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "tmux", "installed": true}
+      - {"type": "package", "name": "zsh", "installed": true}
+
+  - id: strace
+    title: "Install a debugging tool"
+    description: "Install `strace`."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "strace", "installed": true}
+
+  - id: monitoring
+    title: "Monitoring tools"
+    description: "Install `tcpdump` and `sysstat`."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "tcpdump", "installed": true}
+      - {"type": "package", "name": "sysstat", "installed": true}
+
+  - id: nmap
+    title: "Install nmap"
+    description: "Install `nmap`."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "nmap", "installed": true}
+
+  - id: lsof
+    title: "Install lsof"
+    description: "Install `lsof`."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "lsof", "installed": true}
+
+  - id: bind-utils
+    title: "Name-server query tools"
+    description: "Install the package that provides the `dig` command. Find out which package it is."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "bind-utils", "installed": true}
+      - {"type": "command", "run": "command -v dig >/dev/null", "label": "dig is available"}
+
+  - id: archivers
+    title: "Archive tools"
+    description: "Install `zip` and `unzip`."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "zip", "installed": true}
+      - {"type": "package", "name": "unzip", "installed": true}
+
+  - id: wget
+    title: "Install wget"
+    description: "Install `wget`."
+    skills: ["dnf"]
+    checks:
+      - {"type": "package", "name": "wget", "installed": true}
+
+  - id: provides
+    title: "Which package provides a file?"
+    description: "Write the name of the package that provides `/usr/bin/dig` (only the package name without version, as `dnf provides` reports it first) into **`/root/k/10.txt`**. You may query the repositories."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/10.txt", "reference": "dnf -q provides /usr/bin/dig 2>/dev/null | head -n 1 | awk '{print $1}' | sed 's/-[0-9].*//'", "sort": false}
+
+  - id: rpm-version
+    title: "Version of an installed package"
+    description: "Write the full package name of the installed `bash` (as `rpm -q bash` prints it) into **`/root/k/11.txt`**."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/11.txt", "reference": "rpm -q bash", "sort": false}
+
+  - id: rpm-files
+    title: "Files of a package"
+    description: "Write the first five files of the package `bash` (as `rpm -ql bash` lists them) into **`/root/k/12.txt`**."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/12.txt", "reference": "rpm -ql bash | head -n 5", "sort": false}
+
+  - id: owner
+    title: "Who owns this file?"
+    description: "Write the package that owns `/etc/passwd` (as `rpm -qf` prints it) into **`/root/k/13.txt`**."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/13.txt", "reference": "rpm -qf /etc/passwd", "sort": false}
+
+  - id: summary
+    title: "One-line summary"
+    description: "Write the one-line summary of the package `bash` (only the summary text) into **`/root/k/14.txt`**."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/14.txt", "reference": "rpm -q --qf '%{SUMMARY}\\n' bash", "sort": false}
+
+  - id: verify
+    title: "Verify an installed package"
+    description: "Run the package verification for `bash` and write the output followed by a line with its exit status (`echo $?`) into **`/root/k/15.txt`**."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/15.txt", "reference": "rpm -V bash; echo $?", "sort": false}
+
+  - id: repolist
+    title: "Enabled repositories"
+    description: "Write the ids of the enabled repositories, one per line and sorted, into **`/root/k/16.txt`**. Ids only, no header, no names."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/16.txt", "reference": "dnf repolist --enabled -q | tail -n +2 | awk '{print $1}' | sort", "sort": false}
+
+  - id: dnf-info
+    title: "Version from dnf"
+    description: "Write the version number (the value of the `Version` field, only that) of the package `bash` as `dnf info bash` shows it into **`/root/k/17.txt`**. Use the first record."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/17.txt", "reference": "dnf info bash 2>/dev/null | awk '/^Version/ {print $3; exit}'", "sort": false}
+
+  - id: download
+    title: "Download without installing"
+    description: "Download the RPM file of `lsof` into the new directory `/root/dl` without installing or changing the installed software for this ticket (the package may already be installed by another ticket)."
+    skills: ["dnf"]
+    checks:
+      - {"type": "command", "run": "ls /root/dl/lsof-*.rpm >/dev/null", "label": "The lsof RPM file is in /root/dl"}
+      - {"type": "command", "run": "rpm -K --nosignature /root/dl/lsof-*.rpm >/dev/null 2>&1 || rpm -qp /root/dl/lsof-*.rpm >/dev/null", "label": "The file is a valid RPM"}
+
+  - id: requires
+    title: "What does bash need?"
+    description: "Write the first three requirements printed by `rpm -qR bash` into **`/root/k/19.txt`**."
+    skills: ["dnf"]
+    checks:
+      - {"type": "output_file", "path": "/root/k/19.txt", "reference": "rpm -qR bash | head -n 3", "sort": false}
+
+  - id: exclude
+    title: "Keep a package out"
+    description: "Configure dnf so that the package `telnet` is never installed or updated (the `exclude` option in `/etc/dnf/dnf.conf`)."
+    skills: ["dnf"]
+    checks:
+      - {"type": "file_contains", "path": "/etc/dnf/dnf.conf", "pattern": "^exclude\\s*=.*\\btelnet\\b"}
+      - {"type": "package", "name": "telnet", "installed": false}
+
+grading: {"reboot": false, "pass_score": 90}
+solution: |
+  dnf install -y tree
+  dnf install -y tmux zsh
+  dnf install -y strace
+  dnf install -y tcpdump sysstat
+  dnf install -y nmap lsof
+  dnf provides '*/bin/dig'            # bind-utils
+  dnf install -y bind-utils zip unzip wget
+  dnf -q provides /usr/bin/dig | head -n 1 | awk '{print $1}' | sed 's/-[0-9].*//' > /root/k/10.txt
+  rpm -q bash > /root/k/11.txt
+  rpm -ql bash | head -n 5 > /root/k/12.txt
+  rpm -qf /etc/passwd > /root/k/13.txt
+  rpm -q --qf '%{SUMMARY}\n' bash > /root/k/14.txt
+  { rpm -V bash; echo $?; } > /root/k/15.txt
+  dnf repolist --enabled -q | tail -n +2 | awk '{print $1}' | sort > /root/k/16.txt
+  dnf info bash | awk '/^Version/ {print $3; exit}' > /root/k/17.txt
+  dnf download --destdir /root/dl lsof
+  rpm -qR bash | head -n 3 > /root/k/19.txt
+  echo 'exclude=telnet' >> /etc/dnf/dnf.conf
+  - `dnf provides` accepts file patterns; `rpm -qf` only works for files of installed packages, `rpm -ql` lists the files of an installed package, `rpm -qp` works on an RPM file.
+  - `rpm -V` prints nothing and exits 0 when all files match the package database.
+  - `dnf download` fetches the RPM file only; `--destdir` chooses the folder.
+  - An `exclude=` line in `[main]` of `dnf.conf` hides the packages from every dnf transaction.
+  - Needs verification on a real RHEL 10 VM: that all named packages (tree, tmux, zsh, strace, tcpdump, sysstat, nmap, lsof, bind-utils, zip, unzip, wget, telnet) exist in the DVD mirror, the wording of `dnf provides`, `dnf info` and `dnf repolist` output on this dnf version, and `dnf download`.
+tags: [dnf, rpm, packages]
