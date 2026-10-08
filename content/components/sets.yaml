@@ -1,0 +1,242 @@
+components:
+  # Building blocks for the "Task set" labs (SET-xx): many independent exercises on one disk.
+  - id: raw-partitions
+    kind: setup
+    title: GPT label with equal-sized empty partitions
+    description: >
+      Writes a GPT label on a blank disk and creates COUNT partitions of SIZE_MIB each, named PREFIX1, PREFIX2 and so
+      on, without file systems. Partition N is device DISK followed by N (the usual lab naming). With count 0 only
+      the label is written. Used by task-set labs so that every task can work on its own partition and one mistake
+      cannot spoil the others.
+    params:
+      disk: { type: device }
+      count: { type: int, default: 0 }
+      size_mib: { type: int, default: 100 }
+      prefix: { type: name, default: part }
+    script: |
+      disk={{disk}}; count={{count}}; size={{size_mib}}; prefix={{prefix}}
+      [ -b "$disk" ] || { echo "$disk is not a block device" >&2; exit 1; }
+      if lsblk -nro TYPE "$disk" | grep -q part; then echo "$disk already has partitions" >&2; exit 1; fi
+      parted -s "$disk" mklabel gpt
+      start=1
+      for ((i=1; i<=count; i++)); do
+        end=$((start + size))
+        parted -s "$disk" mkpart "$prefix$i" "${start}MiB" "${end}MiB"
+        start=$end
+      done
+      udevadm settle
+    verify: |
+      [ "$(lsblk -nlo TYPE {{disk}} | grep -c part)" -eq {{count}} ]
+
+  - id: vg-lv
+    kind: setup
+    title: Volume group and logical volume on given partitions
+    description: >
+      Turns the listed partitions (space-separated device paths) into physical volumes, builds a volume group and one
+      logical volume with a file system, mounts it persistently by UUID and writes a seed file. The partitions must
+      exist and be empty (see raw-partitions). Used by task-set labs that resize or inspect existing LVM.
+    params:
+      pvs: { type: string, description: "Space-separated partition device paths" }
+      vg: { type: name }
+      lv: { type: name }
+      lv_mib: { type: int }
+      fstype: { type: name, default: xfs }
+      mountpoint: { type: path }
+      seed: { type: string, default: "Application content: must survive the resize" }
+    script: |
+      read -r -a parts <<< {{pvs}}
+      vg={{vg}}; lv={{lv}}; mp={{mountpoint}}; fstype={{fstype}}
+      for p in "${parts[@]}"; do [[ $p =~ ^/dev/[A-Za-z0-9/_.-]+$ ]] && [ -b "$p" ] || { echo "$p is not a block device" >&2; exit 1; }; done
+      pvcreate -q -y "${parts[@]}"
+      vgcreate -q "$vg" "${parts[@]}"
+      lvcreate -q -y -n "$lv" -L {{lv_mib}}M "$vg"
+      case "$fstype" in
+        xfs) mkfs.xfs -q -f "/dev/$vg/$lv" ;;
+        ext4) mkfs.ext4 -q -F "/dev/$vg/$lv" ;;
+        *) echo "unsupported fstype $fstype" >&2; exit 1 ;;
+      esac
+      mkdir -p "$mp"
+      uuid=$(blkid -s UUID -o value "/dev/$vg/$lv")
+      echo "UUID=$uuid $mp $fstype defaults 0 0" >> /etc/fstab
+      systemctl daemon-reload
+      mount "$mp"
+      printf '%s\n' {{seed}} > "$mp/IMPORTANT.txt"
+    verify: |
+      findmnt -n {{mountpoint}} >/dev/null && grep -q . {{mountpoint}}/IMPORTANT.txt
+
+  - id: swap-on
+    kind: setup
+    title: Active swap area on a partition
+    description: >
+      Formats the given partition as swap and activates it (or leaves it inactive), optionally with an /etc/fstab entry by UUID. Used by
+      task-set labs that deactivate, remove or inspect existing swap. The partition must be empty.
+    params:
+      device: { type: device }
+      in_fstab: { type: bool, default: false }
+      active: { type: bool, default: true, description: "Leave the area active; false runs swapoff afterwards" }
+    script: |
+      dev={{device}}
+      [ -b "$dev" ] || { echo "$dev is not a block device" >&2; exit 1; }
+      mkswap -f "$dev" >/dev/null
+      if [ {{in_fstab}} = true ]; then
+        echo "UUID=$(blkid -s UUID -o value "$dev") none swap defaults 0 0" >> /etc/fstab
+        systemctl daemon-reload
+      fi
+      swapon "$dev"
+      [ {{active}} = true ] || swapoff "$dev"
+    verify: |
+      if [ {{active}} = true ]; then
+        swapon --show=NAME --noheadings | grep -qx "$(readlink -f {{device}})"
+      else
+        ! swapon --show=NAME --noheadings | grep -qx "$(readlink -f {{device}})"
+      fi
+      [ "$(blkid -s TYPE -o value {{device}})" = swap ]
+
+  - id: nfs-mount
+    kind: setup
+    title: NFS share mounted on the client
+    description: >
+      Mounts an NFS share (the server must already export it) at the given mount point, optionally with an
+      /etc/fstab entry so that the mount is also persistent. Used by task-set labs that unmount, inspect or
+      remove existing NFS mounts.
+    params:
+      source: { type: string, description: "server:/export" }
+      mountpoint: { type: path }
+      options: { type: string, default: defaults }
+      in_fstab: { type: bool, default: false }
+    script: |
+      src={{source}}; mp={{mountpoint}}; opts={{options}}
+      [[ $src =~ ^[A-Za-z0-9.-]+:/[A-Za-z0-9/_.-]+$ ]] || { echo "invalid NFS source $src" >&2; exit 1; }
+      [[ $opts =~ ^[A-Za-z0-9_=,.-]+$ ]] || { echo "invalid mount options" >&2; exit 1; }
+      mkdir -p "$mp"
+      if [ {{in_fstab}} = true ]; then
+        echo "$src $mp nfs $opts 0 0" >> /etc/fstab
+        systemctl daemon-reload
+      fi
+      mount -t nfs -o "$opts" "$src" "$mp"
+    verify: |
+      findmnt -n --mountpoint {{mountpoint}} -t nfs,nfs4 >/dev/null
+
+  - id: nm-dummy-profile
+    kind: setup
+    title: NetworkManager profile on a virtual (dummy) interface
+    description: >
+      Creates (replacing any profile of the same name) a NetworkManager connection of type dummy with a static IPv4
+      address and optionally a static IPv6 address, a DNS server and autoconnect off, and activates it unless up is
+      false. A dummy interface needs no hardware and is never the default route, so task-set labs can give every
+      ticket its own interface without touching the management NIC.
+    params:
+      name: { type: name }
+      ifname: { type: name, description: "Interface name, e.g. dummy7" }
+      address4: { type: cidr4 }
+      address6: { type: string, default: "" }
+      dns4: { type: string, default: "" }
+      autoconnect: { type: bool, default: true }
+      up: { type: bool, default: true }
+    script: |
+      name={{name}}; ifn={{ifname}}; a4={{address4}}; a6={{address6}}; dns={{dns4}}
+      command -v nmcli >/dev/null || { echo "nmcli is missing" >&2; exit 1; }
+      [[ $ifn =~ ^dummy[0-9]+$ ]] || { echo "the interface name must be dummyN" >&2; exit 1; }
+      if [ -n "$a6" ] && ! [[ $a6 =~ ^[0-9A-Fa-f:]+/[0-9]{1,3}$ ]]; then echo "invalid IPv6 address $a6" >&2; exit 1; fi
+      if [ -n "$dns" ] && ! [[ $dns =~ ^[0-9.]+$ ]]; then echo "invalid DNS server $dns" >&2; exit 1; fi
+      nmcli connection delete "$name" >/dev/null 2>&1 || true
+      set -- type dummy ifname "$ifn" con-name "$name" connection.autoconnect "$([ {{autoconnect}} = true ] && echo yes || echo no)" \
+        ipv4.method manual ipv4.addresses "$a4"
+      if [ -n "$dns" ]; then set -- "$@" ipv4.dns "$dns"; fi
+      if [ -n "$a6" ]; then set -- "$@" ipv6.method manual ipv6.addresses "$a6"; else set -- "$@" ipv6.method disabled; fi
+      nmcli connection add "$@" >/dev/null
+      if [ {{up}} = true ]; then nmcli connection up "$name" >/dev/null; fi
+    verify: |
+      nmcli -g connection.id connection show {{name}} | grep -qx {{name}}
+
+  - id: firewall-open
+    kind: setup
+    title: Services and ports already open in a zone
+    description: >
+      Starts firewalld if needed and opens the given services and ports (space-separated, ports as NUMBER/PROTOCOL
+      or a range) in a zone, both in the runtime and in the permanent configuration. Used by task-set labs that
+      remove or inspect existing firewall rules.
+    params:
+      zone: { type: name, default: public }
+      services: { type: string, default: "" }
+      ports: { type: string, default: "" }
+    script: |
+      zone={{zone}}
+      systemctl enable -q --now firewalld
+      read -r -a svcs <<< {{services}}
+      read -r -a prts <<< {{ports}}
+      for s in "${svcs[@]}"; do
+        [[ $s =~ ^[a-z0-9-]+$ ]] || { echo "invalid service $s" >&2; exit 1; }
+        firewall-cmd -q --permanent --zone="$zone" --add-service="$s"
+      done
+      for p in "${prts[@]}"; do
+        [[ $p =~ ^[0-9]+(-[0-9]+)?/(tcp|udp)$ ]] || { echo "invalid port $p" >&2; exit 1; }
+        firewall-cmd -q --permanent --zone="$zone" --add-port="$p"
+      done
+      firewall-cmd -q --reload
+    verify: |
+      zone={{zone}}
+      read -r -a svcs <<< {{services}}
+      read -r -a prts <<< {{ports}}
+      for s in "${svcs[@]}"; do firewall-cmd -q --zone="$zone" --query-service="$s" || exit 1; done
+      for p in "${prts[@]}"; do firewall-cmd -q --zone="$zone" --query-port="$p" || exit 1; done
+
+  - id: selinux-mislabel
+    kind: fault
+    volatile: true
+    title: Files with a wrong SELinux type
+    description: >
+      Changes the SELinux type of a path (recursively when it is a directory) with chcon, as happens after files are
+      moved from another place. The policy is not changed, so restorecon puts the default type back.
+    params:
+      path: { type: path }
+      setype: { type: name, description: "Type to put on the path, e.g. user_home_t" }
+    script: |
+      p={{path}}
+      [ -e "$p" ] || { echo "$p does not exist" >&2; exit 1; }
+      getenforce >/dev/null 2>&1 || { echo "SELinux is not available" >&2; exit 1; }
+      chcon -R -t {{setype}} "$p"
+    verify: |
+      [ "$(stat -c %C {{path}} | awk -F: '{print $3}')" = {{setype}} ]
+
+  - id: selinux-fcontext-rule
+    kind: setup
+    title: Local file-context rule
+    description: >
+      Adds a local `semanage fcontext` rule for a path expression and, with apply true, runs restorecon on the
+      existing files so that the rule is also in effect on disk. Used by task-set labs that modify or delete
+      existing rules.
+    params:
+      path_regex: { type: string, description: "Path expression, e.g. /srv/s08(/.*)?" }
+      setype: { type: name }
+      apply: { type: bool, default: true }
+    script: |
+      rx={{path_regex}}
+      [[ $rx =~ ^/[A-Za-z0-9_./()?*+-]+$ ]] || { echo "invalid path expression $rx" >&2; exit 1; }
+      command -v semanage >/dev/null || { echo "semanage is missing (policycoreutils-python-utils)" >&2; exit 1; }
+      semanage fcontext -a -t {{setype}} "$rx"
+      if [ {{apply}} = true ]; then
+        base=${rx%%(*}
+        restorecon -R "$base"
+      fi
+    verify: |
+      semanage fcontext -l -C | grep -F -- {{path_regex}} | grep -q {{setype}}
+
+  - id: selinux-port-rule
+    kind: setup
+    title: Local SELinux port label
+    description: >
+      Adds a local `semanage port` rule that labels a port (or port range) with a type. Used by task-set labs that
+      modify or delete existing port labels.
+    params:
+      port: { type: string, description: "Port or range, e.g. 9101 or 9200-9205" }
+      protocol: { type: name, default: tcp }
+      setype: { type: name }
+    script: |
+      p={{port}}
+      [[ $p =~ ^[0-9]+(-[0-9]+)?$ ]] || { echo "invalid port $p" >&2; exit 1; }
+      case {{protocol}} in tcp|udp) ;; *) echo "protocol must be tcp or udp" >&2; exit 1 ;; esac
+      command -v semanage >/dev/null || { echo "semanage is missing (policycoreutils-python-utils)" >&2; exit 1; }
+      semanage port -a -t {{setype}} -p {{protocol}} "$p"
+    verify: |
+      semanage port -l -C | awk '$2=="{{protocol}}"' | grep -F -- {{setype}} | grep -qF -- {{port}}

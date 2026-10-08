@@ -1,0 +1,258 @@
+id: SET-22
+title: "Task set 22: rsync and moving data between systems"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty independent synchronisation tasks - rsync archive mode, trailing slashes, delete, exclude, dry runs, hard-linked snapshots, and transfers to and from serverb."
+story: |
+  Data under `/srv/r` on **servera** has to be copied, mirrored and backed up. Three tickets involve **serverb**: log in there as `bob` (password `Lab-Password-2026`; set up an SSH key first if you do not want to type it each time). Tickets are independent and use their own directories. Compare with `diff -r` before you finish.
+objectives: ["RUN-10", "TOOLS-08"]
+skills: ["remote-access", "files"]
+commands: ["rsync", "scp", "ssh", "tar"]
+prerequisites: ["TOOL-06"]
+learning:
+  - "Copy trees with rsync and understand the trailing slash"
+  - "Mirror, exclude, filter and limit transfers"
+  - "Preview a transfer without changing anything"
+  - "Transfer data to and from another machine"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Source server"}
+    - {"name": "serverb", "template": "rhel10-rhcsa-base", "role": "Backup target"}
+setup:
+  - {"node": "servera", "component": "local-users", "with": {"users": "bob"}}
+  - {"node": "serverb", "component": "local-users", "with": {"users": "bob"}}
+  - {"node": "serverb", "component": "sshd-password-auth", "with": {}}
+  - {"node": "serverb", "component": "directory", "with": {"path": "/srv/s2", "owner": "bob", "group": "bob"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src1/a.txt", "content": "a"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src1/sub/b.txt", "content": "b"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src2/a.txt", "content": "a"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src2/sub/b.txt", "content": "b"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src3/keep.txt", "content": "keep"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/dst3/keep.txt", "content": "old"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/dst3/stale.txt", "content": "stale"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src4/a.txt", "content": "a"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src4/junk.tmp", "content": "tmp"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src4/sub/b.tmp", "content": "tmp"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src5/new.txt", "content": "new"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src5/same.txt", "content": "same"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/dst5/same.txt", "content": "same"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src6/f.txt", "content": "from source"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src6/new.txt", "content": "brand new"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/dst6/f.txt", "content": "outdated text"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src7/x.txt", "content": "new content"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/dst7/x.txt", "content": "old content"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src8/y.txt", "content": "source y"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/dst8/y.txt", "content": "existing y"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src9/a.log", "content": "log"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src9/b.txt", "content": "txt"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src9/sub/c.log", "content": "log2"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src10/m.txt", "content": "move me"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/a11/same.txt", "content": "same"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/b11/same.txt", "content": "same"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/a11/only-a.txt", "content": "a"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/b11/only-b.txt", "content": "b"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src12/small.txt", "content": "tiny"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src12/large.txt", "content": "this file is clearly much larger than ten bytes"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src13/p.txt", "content": "p"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src14/q.txt", "content": "q"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src14/sub/r.txt", "content": "r"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src16/h.txt", "content": "hard"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src17/same.txt", "content": "same"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src17/changing.txt", "content": "v1"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/s18/z.txt", "content": "z"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src19/one.txt", "content": "1"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src19/two.txt", "content": "2"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src19/three.txt", "content": "3"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/list19.txt", "content": "one.txt\nthree.txt"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src20/a", "content": "a"}}
+  - {"node": "servera", "component": "file-content", "with": {"path": "/srv/r/src20/b", "content": "b"}}
+  - {"node": "serverb", "component": "file-content", "with": {"path": "/srv/r/remote15/n.txt", "content": "north"}}
+  - {"component": "directory", "with": {"path": "/root/r"}}
+tasks:
+  - id: archive-copy
+    title: "Copy the contents of a directory"
+    description: "Copy the **contents** of `/srv/r/src1` into the new directory `/srv/r/dst1` (so `dst1/a.txt` exists, not `dst1/src1/a.txt`), keeping permissions and times."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "command", "run": "diff -r /srv/r/src1 /srv/r/dst1", "label": "dst1 is an exact copy of src1"}
+
+  - id: no-slash
+    title: "Copy the directory itself"
+    description: "Copy the directory `/srv/r/src2` **into** `/srv/r/dst2` so that the result is `/srv/r/dst2/src2/a.txt`."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "command", "run": "diff -r /srv/r/src2 /srv/r/dst2/src2", "label": "dst2/src2 is a copy of src2"}
+
+  - id: mirror
+    title: "Mirror and delete"
+    description: "Make `/srv/r/dst3` an exact mirror of `/srv/r/src3`: files that exist only in dst3 must disappear, changed files must be updated."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "command", "run": "diff -r /srv/r/src3 /srv/r/dst3", "label": "dst3 mirrors src3"}
+
+  - id: exclude
+    title: "Leave temporary files out"
+    description: "Copy `/srv/r/src4` into the new directory `/srv/r/dst4`, but skip every file that ends in `.tmp`, in all subdirectories."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "path_exists", "path": "/srv/r/dst4/a.txt", "kind": "file"}
+      - {"type": "command", "run": "[ -z \"$(find /srv/r/dst4 -name '*.tmp')\" ]", "label": "No .tmp file was copied"}
+
+  - id: dry-run
+    title: "Preview a transfer"
+    description: "Without changing anything, record which files `rsync` would transfer from `/srv/r/src5/` to `/srv/r/dst5/` (file names only, sorted) in **`/root/r/05.txt`**. `dst5` must stay as it is."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/05.txt", "reference": "rsync -an --out-format=%n /srv/r/src5/ /srv/r/dst5/ | sort", "sort": false}
+      - {"type": "path_absent", "path": "/srv/r/dst5/new.txt"}
+
+  - id: existing-only
+    title: "Update, but create nothing"
+    description: "Synchronise `/srv/r/src6/` to `/srv/r/dst6/` so that files that already exist in dst6 are updated, but files that exist only in src6 are **not** created there."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "file_contains", "path": "/srv/r/dst6/f.txt", "pattern": "from source", "fixed": true}
+      - {"type": "path_absent", "path": "/srv/r/dst6/new.txt"}
+
+  - id: backup
+    title: "Keep the old version"
+    description: "Copy `/srv/r/src7/x.txt` over `/srv/r/dst7/x.txt`, but keep the previous version next to it as `x.txt~` (use rsync's backup option)."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "file_contains", "path": "/srv/r/dst7/x.txt", "pattern": "new content", "fixed": true}
+      - {"type": "file_contains", "path": "/srv/r/dst7/x.txt~", "pattern": "old content", "fixed": true}
+
+  - id: ignore-existing
+    title: "Do not touch existing files"
+    description: "Copy `/srv/r/src8/` to `/srv/r/dst8/` without overwriting files that already exist there. `dst8/y.txt` keeps its text."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "file_contains", "path": "/srv/r/dst8/y.txt", "pattern": "existing y", "fixed": true}
+
+  - id: filter
+    title: "Only log files"
+    description: "Copy only the `.log` files of `/srv/r/src9` (all depths, keeping the directory structure) into the new directory `/srv/r/dst9`. Nothing else may be copied."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "path_exists", "path": "/srv/r/dst9/a.log", "kind": "file"}
+      - {"type": "path_exists", "path": "/srv/r/dst9/sub/c.log", "kind": "file"}
+      - {"type": "path_absent", "path": "/srv/r/dst9/b.txt"}
+
+  - id: move
+    title: "Move with rsync"
+    description: "Transfer `/srv/r/src10/` to the new directory `/srv/r/dst10/` and remove the transferred files from the source (like a move)."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "path_exists", "path": "/srv/r/dst10/m.txt", "kind": "file"}
+      - {"type": "path_absent", "path": "/srv/r/src10/m.txt"}
+
+  - id: compare
+    title: "Compare two trees"
+    description: "Write the output of a recursive brief comparison of `/srv/r/a11` and `/srv/r/b11` (`diff -rq`), sorted, into **`/root/r/11.txt`**."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/11.txt", "reference": "diff -rq /srv/r/a11 /srv/r/b11 | sort", "sort": false}
+
+  - id: max-size
+    title: "Skip large files"
+    description: "Copy `/srv/r/src12/` to the new directory `/srv/r/dst12/` but skip files larger than 10 bytes."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "path_exists", "path": "/srv/r/dst12/small.txt", "kind": "file"}
+      - {"type": "path_absent", "path": "/srv/r/dst12/large.txt"}
+
+  - id: tar-pipe
+    title: "Tar over SSH"
+    description: "Send the directory `/srv/r/src13` to serverb with a tar archive streamed through SSH (no temporary file), extracting it in `/srv/s2` as `bob`."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "path_exists", "node": "serverb", "path": "/srv/s2/src13/p.txt", "kind": "file"}
+
+  - id: rsync-push
+    title: "Push to serverb"
+    description: "Copy the contents of `/srv/r/src14/` to `/srv/s2/dst14/` on serverb as `bob` with rsync over SSH."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "path_exists", "node": "serverb", "path": "/srv/s2/dst14/q.txt", "kind": "file"}
+      - {"type": "path_exists", "node": "serverb", "path": "/srv/s2/dst14/sub/r.txt", "kind": "file"}
+
+  - id: rsync-pull
+    title: "Pull from serverb"
+    description: "Copy the contents of `/srv/r/remote15/` from serverb (user `bob`) to `/srv/r/pulled15/` on servera."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "file_contains", "path": "/srv/r/pulled15/n.txt", "pattern": "north", "fixed": true}
+
+  - id: hardlink-snapshot
+    title: "A hard-link snapshot"
+    description: "Create `/srv/r/snap16` as a copy of `/srv/r/src16` in which every file is a **hard link** to the original (no data is duplicated)."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "hardlink", "path": "/srv/r/snap16/h.txt", "other": "/srv/r/src16/h.txt"}
+
+  - id: link-dest
+    title: "An incremental backup"
+    description: "Create `/srv/r/inc-1` as a full copy of `/srv/r/src17/`. Then change `src17/changing.txt` to contain `v2` and create `/srv/r/inc-2` with rsync so that **unchanged** files are hard-linked to `inc-1` and the changed one is a new file."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "file_contains", "path": "/srv/r/inc-1/changing.txt", "pattern": "v1", "fixed": true}
+      - {"type": "file_contains", "path": "/srv/r/inc-2/changing.txt", "pattern": "v2", "fixed": true}
+      - {"type": "hardlink", "path": "/srv/r/inc-2/same.txt", "other": "/srv/r/inc-1/same.txt"}
+
+  - id: verify-in-sync
+    title: "Prove that two trees are in sync"
+    description: "Synchronise `/srv/r/s18/` to the new directory `/srv/r/d18/`, and then write the number of lines that a **dry run** of the same command (`rsync -ani`) lists, only the number, into **`/root/r/18.txt`**. It must be 0."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/18.txt", "reference": "rsync -ani /srv/r/s18/ /srv/r/d18/ | wc -l", "sort": false}
+      - {"type": "file_contains", "path": "/root/r/18.txt", "pattern": "^0$"}
+
+  - id: files-from
+    title: "Copy a list of files"
+    description: "`/srv/r/list19.txt` names two files relative to `/srv/r/src19`. Copy exactly those files into the new directory `/srv/r/dst19`."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "path_exists", "path": "/srv/r/dst19/one.txt", "kind": "file"}
+      - {"type": "path_exists", "path": "/srv/r/dst19/three.txt", "kind": "file"}
+      - {"type": "path_absent", "path": "/srv/r/dst19/two.txt"}
+
+  - id: stats
+    title: "Transfer statistics"
+    description: "With a dry run of `rsync` from `/srv/r/src20/` to the non-existent directory `/srv/r/none20/`, write the line starting `Number of files:` from its statistics output into **`/root/r/20.txt`**. Nothing may be created."
+    skills: ["remote-access"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/20.txt", "reference": "rsync -an --stats /srv/r/src20/ /srv/r/none20/ | grep '^Number of files'", "sort": false}
+      - {"type": "path_absent", "path": "/srv/r/none20"}
+
+grading: {"reboot": false, "pass_score": 90}
+solution: |
+  rsync -a /srv/r/src1/ /srv/r/dst1/            # the trailing slash on the source means "the contents of"
+  rsync -a /srv/r/src2 /srv/r/dst2/             # no slash: the directory itself is copied into dst2
+  rsync -a --delete /srv/r/src3/ /srv/r/dst3/
+  rsync -a --exclude='*.tmp' /srv/r/src4/ /srv/r/dst4/
+  rsync -an --out-format=%n /srv/r/src5/ /srv/r/dst5/ | sort > /root/r/05.txt
+  rsync -a --existing /srv/r/src6/ /srv/r/dst6/    # --existing: skip files that do not exist on the receiving side
+  rsync -a --backup /srv/r/src7/x.txt /srv/r/dst7/x.txt
+  rsync -a --ignore-existing /srv/r/src8/ /srv/r/dst8/
+  rsync -a --include='*/' --include='*.log' --exclude='*' /srv/r/src9/ /srv/r/dst9/
+  rsync -a --remove-source-files /srv/r/src10/ /srv/r/dst10/
+  diff -rq /srv/r/a11 /srv/r/b11 | sort > /root/r/11.txt
+  rsync -a --max-size=10 /srv/r/src12/ /srv/r/dst12/
+  tar -czf - -C /srv/r src13 | ssh bob@serverb 'tar -xzf - -C /srv/s2'
+  rsync -a /srv/r/src14/ bob@serverb:/srv/s2/dst14/
+  rsync -a bob@serverb:/srv/r/remote15/ /srv/r/pulled15/
+  cp -al /srv/r/src16 /srv/r/snap16
+  rsync -a /srv/r/src17/ /srv/r/inc-1/; echo v2 > /srv/r/src17/changing.txt
+  rsync -a --link-dest=/srv/r/inc-1 /srv/r/src17/ /srv/r/inc-2/
+  rsync -a /srv/r/s18/ /srv/r/d18/; rsync -ani /srv/r/s18/ /srv/r/d18/ | wc -l > /root/r/18.txt
+  rsync -a --files-from=/srv/r/list19.txt /srv/r/src19/ /srv/r/dst19/
+  rsync -an --stats /srv/r/src20/ /srv/r/none20/ | grep '^Number of files' > /root/r/20.txt
+  - A trailing slash on the **source** changes the meaning: `src/` is its contents, `src` is the directory itself. A trailing slash on the destination does not matter.
+  - `-a` (archive) keeps permissions, owners, times and links; `--delete` removes extra files on the receiving side, so always rehearse it with `-n` (dry run).
+  - `--include` and `--exclude` are evaluated in order; include the directories (`*/`) and the wanted files before excluding everything else.
+  - `--link-dest` hard-links unchanged files to a previous copy: each snapshot looks complete but costs only the changed data.
+  - For the remote tickets the shell asks for the password of `bob` unless a key is installed; `rsync` and `scp` use SSH underneath.
+  - Needs verification on a real RHEL 10 VM: that `rsync` is installed on the template, and the wording of the `--stats` line.
+tags: [rsync, scp, backup]

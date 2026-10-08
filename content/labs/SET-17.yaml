@@ -1,0 +1,210 @@
+id: SET-17
+title: "Task set 17: processes, signals and priorities"
+version: 1
+mode: independent
+level: intermediate
+minutes: 50
+summary: "Twenty independent process tasks - kill by name or by owner, stop, renice, start with a priority, and reports about PIDs, parents and owners."
+story: |
+  Several test programs run on **servera**. Each ticket concerns its own program, so the order is free; do not touch processes a ticket does not mention. Processes live in memory only, so this lab does not reboot the machine for grading.
+objectives: ["RUN-04", "RUN-05"]
+skills: ["processes"]
+commands: ["ps", "kill", "nice", "pgrep"]
+prerequisites: ["SYS-01"]
+learning:
+  - "Find processes by name, owner and resource use"
+  - "Send the right signal and know which ones can be ignored"
+  - "Start processes with a priority and change it later"
+  - "Read PID, PPID, owner and nice value"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "background-process", "with": {"name": "lab-hog1", "source": "/usr/bin/sha1sum", "arg": "/dev/zero"}}
+  - {"component": "background-process", "with": {"name": "lab-multi", "count": 3}}
+  - {"component": "background-process", "with": {"name": "lab-user", "user": "procuser", "count": 2}}
+  - {"component": "background-process", "with": {"name": "lab-nice4"}}
+  - {"component": "background-process", "with": {"name": "lab-nice5"}}
+  - {"component": "background-process", "with": {"name": "lab-hog7", "source": "/usr/bin/sha1sum", "arg": "/dev/zero"}}
+  - {"component": "background-process", "with": {"name": "lab-stop8"}}
+  - {"component": "background-process", "with": {"name": "lab-pp9"}}
+  - {"component": "background-process", "with": {"name": "lab-user2", "user": "procuser2", "count": 2}}
+  - {"component": "background-process", "with": {"name": "lab-nice13", "nice": 7}}
+  - {"component": "background-process", "with": {"name": "lab-term14"}}
+  - {"component": "background-process", "with": {"name": "lab-cnt15", "count": 4}}
+  - {"component": "background-process", "with": {"name": "lab-old16", "count": 2}}
+  - {"component": "background-process", "with": {"name": "lab-batch17", "user": "batchuser", "count": 2}}
+  - {"component": "background-process", "with": {"name": "lab-own18", "user": "procuser3"}}
+  - {"component": "background-process", "with": {"name": "lab-list19", "user": "procuser4", "count": 2}}
+  - {"component": "directory", "with": {"path": "/root/p"}}
+tasks:
+  - id: kill-name
+    title: "Stop a runaway process"
+    description: "`lab-hog1` is burning a CPU. Terminate it."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "! pgrep -x lab-hog1 >/dev/null", "label": "lab-hog1 is gone"}
+
+  - id: kill-all
+    title: "Stop every instance"
+    description: "Three copies of `lab-multi` are running. End all of them with one command."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "! pgrep -x lab-multi >/dev/null", "label": "No lab-multi process is left"}
+
+  - id: kill-user
+    title: "Stop one user's processes"
+    description: "Every process of the user `procuser` must end. Do not delete the account."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "! pgrep -u procuser >/dev/null", "label": "procuser has no process"}
+      - {"persistent": false, "type": "user_exists", "user": "procuser"}
+
+  - id: renice-up
+    title: "Lower a priority"
+    description: "The running process `lab-nice4` must get the nice value **12**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "ps -o ni= -p \"$(pgrep -x lab-nice4 | head -n 1)\" | tr -d ' ' | grep -qx 12", "label": "lab-nice4 has nice 12"}
+
+  - id: renice-down
+    title: "Raise a priority"
+    description: "The running process `lab-nice5` must get the nice value **-5**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "ps -o ni= -p \"$(pgrep -x lab-nice5 | head -n 1)\" | tr -d ' ' | grep -qx -- -5", "label": "lab-nice5 has nice -5"}
+
+  - id: start-nice
+    title: "Start with a priority"
+    description: "Start `/usr/bin/sleep 4001` in the background with the nice value **15** and leave it running."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "pid=$(pgrep -f '^/usr/bin/sleep 4001$|^sleep 4001$' | head -n 1); [ -n \"$pid\" ] && [ \"$(ps -o ni= -p $pid | tr -d ' ')\" = 15 ]", "label": "sleep 4001 runs with nice 15"}
+
+  - id: pid-file
+    title: "Record a PID"
+    description: "Write the process ID of `lab-hog7` (only the number) into **`/root/p/07.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "output_file", "path": "/root/p/07.txt", "reference": "pgrep -x lab-hog7 | head -n 1", "sort": false}
+
+  - id: stop
+    title: "Pause a process"
+    description: "Pause `lab-stop8` (do not terminate it) so that it is in the stopped state."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "ps -o stat= -p \"$(pgrep -x lab-stop8 | head -n 1)\" | grep -q T", "label": "lab-stop8 is stopped"}
+
+  - id: ppid
+    title: "Record the parent"
+    description: "Write the parent process ID of `lab-pp9` (only the number) into **`/root/p/09.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "output_file", "path": "/root/p/09.txt", "reference": "ps -o ppid= -p \"$(pgrep -x lab-pp9 | head -n 1)\" | tr -d ' '", "sort": false}
+
+  - id: pids-user
+    title: "PIDs of one user"
+    description: "Write the PIDs of all processes of the user `procuser2`, sorted numerically, one per line, into **`/root/p/10.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "output_file", "path": "/root/p/10.txt", "reference": "pgrep -u procuser2 | sort -n", "sort": false}
+
+  - id: signal-number
+    title: "Signal numbers"
+    description: "Write the number of the signal named `TERM` (only the number, as `kill -l TERM` prints it) into **`/root/p/11.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"type": "output_file", "path": "/root/p/11.txt", "reference": "kill -l TERM", "sort": false}
+
+  - id: init-name
+    title: "What is process 1?"
+    description: "Write the command name of the process with PID 1 into **`/root/p/12.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"type": "output_file", "path": "/root/p/12.txt", "reference": "ps -p 1 -o comm=", "sort": false}
+
+  - id: nice-report
+    title: "Record a nice value"
+    description: "Write the nice value of `lab-nice13` (only the number) into **`/root/p/13.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "output_file", "path": "/root/p/13.txt", "reference": "ps -o ni= -p \"$(pgrep -x lab-nice13 | head -n 1)\" | tr -d ' '", "sort": false}
+
+  - id: kill-9
+    title: "Force it"
+    description: "End `lab-term14`."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "! pgrep -x lab-term14 >/dev/null", "label": "lab-term14 is gone"}
+
+  - id: count
+    title: "Count instances"
+    description: "Write the number of running `lab-cnt15` processes (only the number) into **`/root/p/15.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "output_file", "path": "/root/p/15.txt", "reference": "pgrep -c -x lab-cnt15", "sort": false}
+
+  - id: one-left
+    title: "Leave exactly one"
+    description: "Two copies of `lab-old16` run. End one of them and keep the other running."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "[ \"$(pgrep -x lab-old16 | wc -l)\" = 1 ]", "label": "exactly one lab-old16 is left"}
+
+  - id: renice-user
+    title: "Lower a whole user's priority"
+    description: "All processes of the user `batchuser` must have the nice value **10**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "pgrep -u batchuser >/dev/null && [ -z \"$(ps -u batchuser -o ni= | tr -d ' ' | grep -vx 10)\" ]", "label": "all batchuser processes have nice 10"}
+
+  - id: owner
+    title: "Who owns it?"
+    description: "Write the user name that owns `lab-own18` into **`/root/p/18.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "output_file", "path": "/root/p/18.txt", "reference": "ps -o user= -p \"$(pgrep -x lab-own18 | head -n 1)\"", "sort": false}
+
+  - id: list-user
+    title: "A process list"
+    description: "Write `PID COMMAND` (no header) for all processes of the user `procuser4`, ordered by PID, into **`/root/p/19.txt`**."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "output_file", "path": "/root/p/19.txt", "reference": "ps -u procuser4 -o pid=,comm= --sort=pid", "sort": false}
+
+  - id: start-as
+    title: "Start as another user"
+    description: "Start `/usr/bin/sleep 4003` in the background as the user `batchuser` with nice value **5** and leave it running."
+    skills: ["processes"]
+    checks:
+      - {"persistent": false, "type": "command", "run": "pid=$(pgrep -u batchuser -f 'sleep 4003' | head -n 1); [ -n \"$pid\" ] && [ \"$(ps -o ni= -p $pid | tr -d ' ')\" = 5 ]", "label": "batchuser runs sleep 4003 with nice 5"}
+
+grading: {"reboot": false, "pass_score": 90}
+solution: |
+  kill $(pgrep -x lab-hog1)            # or: pkill lab-hog1
+  pkill lab-multi
+  pkill -u procuser
+  renice -n 12 -p $(pgrep -x lab-nice4)
+  renice -n -5 -p $(pgrep -x lab-nice5)
+  nice -n 15 sleep 4001 &
+  pgrep -x lab-hog7 > /root/p/07.txt
+  kill -STOP $(pgrep -x lab-stop8)
+  ps -o ppid= -p $(pgrep -x lab-pp9) | tr -d ' ' > /root/p/09.txt
+  pgrep -u procuser2 | sort -n > /root/p/10.txt
+  kill -l TERM > /root/p/11.txt
+  ps -p 1 -o comm= > /root/p/12.txt
+  ps -o ni= -p $(pgrep -x lab-nice13) | tr -d ' ' > /root/p/13.txt
+  kill -9 $(pgrep -x lab-term14)
+  pgrep -c -x lab-cnt15 > /root/p/15.txt
+  kill $(pgrep -x lab-old16 | head -n 1)
+  renice -n 10 -u batchuser
+  ps -o user= -p $(pgrep -x lab-own18) > /root/p/18.txt
+  ps -u procuser4 -o pid=,comm= --sort=pid > /root/p/19.txt
+  runuser -u batchuser -- nice -n 5 sleep 4003 &
+  - `kill` sends SIGTERM by default, which a program can handle or ignore; `kill -9` (SIGKILL) cannot be ignored and gives no chance to clean up.
+  - `pkill NAME` and `pgrep NAME` match the process name (add `-x` for an exact match, `-u USER` to restrict the owner).
+  - A normal user can only raise the nice value (lower the priority) of their own processes; `-5` needs root.
+  - `renice -n VALUE -p PID` sets the value (absolute); `-u USER` changes all processes of a user.
+  - State `T` in `ps` means stopped; `kill -CONT` resumes.
+  - Needs verification on a real RHEL 10 VM: the exact process names `ps` shows for the copied programs (15-character limit applies), and that `pgrep -f` finds the `sleep` commands the way the checks expect.
+tags: [processes, signals, nice]

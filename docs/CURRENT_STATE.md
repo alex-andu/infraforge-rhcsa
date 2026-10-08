@@ -1,10 +1,23 @@
 # Current state
 
-Snapshot for a fresh working session. Last updated 2026-10-07 (main at `198f380`, PR #10 merged).
+Snapshot for a fresh working session. Last updated 2026-10-08 (40 task-set labs added on branch `claude/project-thread-wflm69`, pending review; main otherwise as of PR #12).
 Content numbers come from `npm run content:check`; test numbers from `npx vitest run`.
 
 ## Completed
 
+- **40 task-set labs SET-01..SET-40** (draft PR on branch `claude/project-thread-wflm69`): each has 20 or more
+  independent tasks (SET-40 has 24), mostly mode `independent` (SET-31 is `assisted` with three hints per task), all
+  graded with the existing check types and again after a reboot. Topics:
+  - accounts, passwords, sudo, permissions, ACLs, files and links, text tools, grep, archives, shell environment,
+    four scripting sets (SET-01..14)
+  - systemd, boot, processes, tuning and time, logs, scheduling, SSH, rsync (SET-15..22)
+  - packages and repositories (SET-23, 24), partitions, file systems, fstab, swap, LVM create and resize, mixed
+    storage (SET-25..31)
+  - NFS, autofs, NetworkManager, host names, firewalld (SET-32..36), SELinux contexts and ports/booleans (SET-37, 38),
+    Apache (SET-39) and a 24-task marathon across all domains (SET-40)
+
+  Nine new components in `content/components/sets.yaml` ([FAULTS](FAULTS.md)). Never run on a real VM: the items to
+  confirm are collected in [VM_VERIFICATION_PENDING](VM_VERIFICATION_PENDING.md) under "Task sets".
 - **Umask explanations** fixed (PR #10, merged): the six places that
   subtracted digits now describe the mask as clearing bits, and quiz question pm-09 (umask 0033) covers an odd digit.
 - **V1 platform** (PR #1): Fastify server, SQLite, auth, content loader with zod validation, Proxmox client, IPAM,
@@ -13,7 +26,7 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
   - 39 lessons, 6 of them Beyond RHCSA (about 58k words)
   - 276 quiz questions, 141 commands with drills and 150 glossary terms
-  - 88 labs and 78 exam tasks
+  - 128 labs (88 before, plus the 40 task sets) and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -61,7 +74,7 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Partially completed
 
-- **Real-VM verification of content.** Only USR-01, TRB-04 and SW-03 have run on real RHEL 10. The other 63 labs, the 72 exam tasks and
+- **Real-VM verification of content.** Only USR-01, TRB-04 and SW-03 have run on real RHEL 10. The other 63 labs, the 40 task-set labs, the 72 exam tasks and
   the mock exams have been tested only with these:
   - unit tests
   - `bash -n` rendering of every lab script and check

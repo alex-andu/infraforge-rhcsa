@@ -1,0 +1,229 @@
+id: SET-08
+title: "Task set 8: grep and regular expressions"
+version: 1
+mode: independent
+level: foundation
+minutes: 45
+summary: Twenty independent searches - basic and extended regular expressions, anchors, whole words, case, counts, line numbers, context, only-matching output, fixed strings and recursive search.
+story: |
+  Log and configuration samples are in `/srv/g` on **servera**. Each ticket asks for the result of a search in a named file under
+  `/root/g`. Results are compared with what the right grep would print on this machine. Do not modify the source files.
+objectives: [TOOLS-03, TOOLS-02]
+skills: [grep-regex, redirection]
+commands: [grep, sort, uniq, wc]
+prerequisites: [FUND-01]
+learning:
+  - Combine the grep options -i -v -c -n -w -o -F -E -A -r -l
+  - Write anchored and grouped patterns
+  - Strip comments and empty lines from a configuration
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: directory, with: { path: /root/g, mode: "0755" } }
+  - component: file-content
+    with:
+      path: /srv/g/app.log
+      content: |-
+        2026-10-01 08:00:01 INFO web started pid=101
+        2026-10-01 08:00:05 WARN db slow query 1200ms
+        2026-10-01 08:01:10 ERROR web timeout host=10.0.0.5
+        2026-10-01 08:02:00 INFO db connected host=10.0.0.9
+        2026-10-01 08:03:30 ERROR db refused host=10.0.0.9
+        2026-10-01 08:04:00 DEBUG cache hit key=abc
+        2026-10-01 09:10:00 INFO webserver reload pid=102
+        2026-10-02 07:00:00 WARN disk usage 91%
+        2026-10-02 07:05:00 ERROR web crash pid=102
+        2026-10-02 07:06:00 INFO web started pid=103
+  - component: file-content
+    with:
+      path: /srv/g/contacts.txt
+      content: |-
+        Ana Pop <ana.pop@example.com>
+        support: help@corp.example.org, sales@corp.example.org
+        no address on this line
+  - component: file-content
+    with:
+      path: /srv/g/sample.conf
+      content: |-
+        # main settings
+        port = 8080
+
+        # logging
+          # indented comment
+        level = info
+        path = /var/log/app.log
+  - { component: file-content, with: { path: /srv/g/tree/a/one.cfg, content: "listen host=10.1.1.1" } }
+  - { component: file-content, with: { path: /srv/g/tree/b/two.cfg, content: "peer host=10.1.1.2" } }
+  - { component: file-content, with: { path: /srv/g/tree/b/three.cfg, content: "nothing here" } }
+tasks:
+  - id: errors
+    title: Lines with ERROR
+    description: Save all lines of `/srv/g/app.log` that contain `ERROR` in **`/root/g/01.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/01.txt, reference: "grep ERROR /srv/g/app.log", sort: false }
+
+  - id: count-warn
+    title: Count WARN lines
+    description: Save only the number of lines containing `WARN` in **`/root/g/02.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/02.txt, reference: "grep -c WARN /srv/g/app.log", sort: false }
+
+  - id: not-info
+    title: Everything except INFO
+    description: Save all lines that do not contain `INFO` in **`/root/g/03.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/03.txt, reference: "grep -v INFO /srv/g/app.log", sort: false }
+
+  - id: either
+    title: One of two words
+    description: Save the lines that contain `ERROR` or `WARN` in **`/root/g/04.txt`**, with one grep command.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/04.txt, reference: "grep -E 'ERROR|WARN' /srv/g/app.log", sort: false }
+
+  - id: ignore-case
+    title: Ignore capitalisation
+    description: Save the lines that contain `WEB` in any capitalisation in **`/root/g/05.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/05.txt, reference: "grep -i web /srv/g/app.log", sort: false }
+
+  - id: line-numbers
+    title: With line numbers
+    description: Save the lines containing ` db ` (with the line number in front, as grep prints it) in **`/root/g/06.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/06.txt, reference: "grep -n ' db ' /srv/g/app.log", sort: false }
+
+  - id: only-ips
+    title: Extract addresses
+    description: Save every IPv4-looking address found in `app.log` (only the address, one per line, in file order, duplicates kept) in **`/root/g/07.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/07.txt, reference: "grep -oE '([0-9]{1,3}\\.){3}[0-9]{1,3}' /srv/g/app.log", sort: false }
+
+  - id: anchor-start
+    title: Lines that begin with a date
+    description: Save the lines that begin with `2026-10-02` in **`/root/g/08.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/08.txt, reference: "grep '^2026-10-02' /srv/g/app.log", sort: false }
+
+  - id: anchor-end
+    title: Lines that end with a percent sign
+    description: Save the lines of `app.log` that end with `%` in **`/root/g/09.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/09.txt, reference: "grep '%$' /srv/g/app.log", sort: false }
+
+  - id: pids
+    title: Only the matching part
+    description: Save every `pid=NNN` token (only that token) in **`/root/g/10.txt`**, in file order.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/10.txt, reference: "grep -o 'pid=[0-9]*' /srv/g/app.log", sort: false }
+
+  - id: whole-word
+    title: Whole words only
+    description: Save the lines that contain the word `web`, but not `webserver`, in **`/root/g/11.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/11.txt, reference: "grep -w web /srv/g/app.log", sort: false }
+
+  - id: after-context
+    title: A line of context
+    description: Save every `ERROR` line together with the one line that follows it in **`/root/g/12.txt`**, as `grep -A 1` prints it.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/12.txt, reference: "grep -A 1 ERROR /srv/g/app.log", sort: false }
+
+  - id: recursive-list
+    title: Which files mention a host?
+    description: Save the names of the files below `/srv/g/tree` that contain the text `host=`, one per line (full paths), in **`/root/g/13.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/13.txt, reference: "grep -rl 'host=' /srv/g/tree" }
+
+  - id: per-level
+    title: Messages per level
+    description: Save how many log lines each level (`INFO`, `WARN`, `ERROR`, `DEBUG`) has, as `uniq -c` prints it (count and level), in **`/root/g/14.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/14.txt, reference: "grep -oE ' (INFO|WARN|ERROR|DEBUG) ' /srv/g/app.log | tr -d ' ' | sort | uniq -c", sort: false }
+
+  - id: emails
+    title: Extract e-mail addresses
+    description: Save every e-mail address in `/srv/g/contacts.txt` (only the address, one per line, in file order) in **`/root/g/15.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/15.txt, reference: "grep -oE '[A-Za-z0-9._]+@[A-Za-z0-9.]+\\.[a-z]+' /srv/g/contacts.txt", sort: false }
+
+  - id: durations
+    title: Numbers followed by a unit
+    description: Save every duration written like `1200ms` (digits followed by `ms`) found in `app.log` in **`/root/g/16.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/16.txt, reference: "grep -oE '[0-9]+ms' /srv/g/app.log", sort: false }
+
+  - id: fixed
+    title: A fixed string with special characters
+    description: Save the lines containing the literal text `usage 91%` in **`/root/g/17.txt`**, treating the text as a plain string, not a pattern.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/17.txt, reference: "grep -F 'usage 91%' /srv/g/app.log", sort: false }
+
+  - id: blank-count
+    title: Count the empty lines
+    description: Save the number of empty lines in `/srv/g/sample.conf` in **`/root/g/18.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/18.txt, reference: "grep -c '^$' /srv/g/sample.conf", sort: false }
+
+  - id: strip-comments
+    title: The effective configuration
+    description: Save `sample.conf` without comment lines (including indented ones) and without empty lines in **`/root/g/19.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/19.txt, reference: "grep -Ev '^[[:space:]]*(#|$)' /srv/g/sample.conf", sort: false }
+
+  - id: count-files
+    title: Matches per file
+    description: Save the number of lines with `host=` for every file below `/srv/g/tree`, as `grep -rc` prints it (file name, colon, count), sorted by file name, in **`/root/g/20.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/g/20.txt, reference: "grep -rc 'host=' /srv/g/tree | sort", sort: false }
+grading: { reboot: false, pass_score: 90 }
+solution: |
+  ```bash
+  cd /srv/g
+  grep ERROR app.log > /root/g/01.txt
+  grep -c WARN app.log > /root/g/02.txt
+  grep -v INFO app.log > /root/g/03.txt
+  grep -E 'ERROR|WARN' app.log > /root/g/04.txt
+  grep -i web app.log > /root/g/05.txt
+  grep -n ' db ' app.log > /root/g/06.txt
+  grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' app.log > /root/g/07.txt
+  grep '^2026-10-02' app.log > /root/g/08.txt
+  grep '%$' app.log > /root/g/09.txt
+  grep -o 'pid=[0-9]*' app.log > /root/g/10.txt
+  grep -w web app.log > /root/g/11.txt
+  grep -A 1 ERROR app.log > /root/g/12.txt
+  grep -rl 'host=' tree > /root/g/13.txt          # use /srv/g/tree to get full paths
+  grep -oE ' (INFO|WARN|ERROR|DEBUG) ' app.log | tr -d ' ' | sort | uniq -c > /root/g/14.txt
+  grep -oE '[A-Za-z0-9._]+@[A-Za-z0-9.]+\.[a-z]+' contacts.txt > /root/g/15.txt
+  grep -oE '[0-9]+ms' app.log > /root/g/16.txt
+  grep -F 'usage 91%' app.log > /root/g/17.txt
+  grep -c '^$' sample.conf > /root/g/18.txt
+  grep -Ev '^[[:space:]]*(#|$)' sample.conf > /root/g/19.txt
+  grep -rc 'host=' /srv/g/tree | sort > /root/g/20.txt
+  ```
+  - `-E` switches to extended expressions (`|`, `+`, `{n}` without backslashes).
+  - `-w` matches whole words, so `webserver` is not `web`; `-F` turns off pattern meaning altogether.
+  - `-o` prints only the matched part, one match per line, which is what makes address and e-mail extraction possible.
+  - `-A n` adds lines after a match, `-B n` before, `-C n` both.
+  - With `-r`, use the absolute directory name to get absolute file names in the output.
+tags: [grep, regex, text-tools]

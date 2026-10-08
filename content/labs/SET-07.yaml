@@ -1,0 +1,223 @@
+id: SET-07
+title: "Task set 7: redirection, pipes and text tools"
+version: 1
+mode: independent
+level: foundation
+minutes: 45
+summary: Twenty independent text-processing tasks on one small data set - head, tail, cut, sort, uniq, tr, sed, awk, wc, redirection of both streams, tee and here-documents.
+story: |
+  The HR export `/srv/t/people.csv` (header line, then one employee per line: `id,name,dept,city,salary`) and a few other files
+  live on **servera**. Each ticket asks for the result of some processing in a named file under `/root/t`. Results are compared
+  with what the command would print on this machine, so the way you get there is up to you. Never edit the source files unless
+  a ticket says so.
+objectives: [TOOLS-02, TOOLS-01, TOOLS-03]
+skills: [redirection, shell-basics]
+commands: [head, tail, cut, sort, uniq, tr, sed, awk, wc, tee]
+prerequisites: [FUND-01]
+learning:
+  - Redirect standard output and standard error to the same or different files
+  - Build pipelines from small filters
+  - Choose the right field and sort options for delimited data
+  - Create files with a here-document
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: directory, with: { path: /root/t, mode: "0755" } }
+  - { component: file-content, with: { path: /srv/t/people.csv, content: "id,name,dept,city,salary\n1,Ana,IT,Cluj,5200\n2,Bogdan,HR,Iasi,4100\n3,Carmen,IT,Cluj,6100\n4,Dan,Sales,Brasov,3900\n5,Elena,HR,Cluj,4500\n6,Florin,IT,Iasi,5800\n7,Gina,Sales,Cluj,4200\n8,Horia,IT,Brasov,6500" } }
+  - { component: file-content, with: { path: /srv/t/extra.csv, content: "9,Ioana,HR,Iasi,4300" } }
+  - { component: file-content, with: { path: /srv/t/words.txt, content: "apple banana apple cherry banana apple date\napple banana egg" } }
+  - { component: file-content, with: { path: /srv/t/notes.txt, content: "DEBUG start\nINFO ready\ndebug cache warm\nERROR disk full\nINFO done" } }
+  - { component: file-content, with: { path: /srv/t/tree/a.txt, content: a } }
+  - { component: file-content, with: { path: /srv/t/tree/sub/b.txt, content: b } }
+  - { component: file-content, with: { path: /srv/t/tree/sub/deep/c.txt, content: c } }
+tasks:
+  - id: head3
+    title: The first lines
+    description: Save the first **3** lines of `/srv/t/people.csv` in **`/root/t/01.txt`**.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/t/01.txt, reference: "head -n 3 /srv/t/people.csv", sort: false }
+
+  - id: tail2
+    title: The last lines
+    description: Save the last **2** lines of `/srv/t/people.csv` in **`/root/t/02.txt`**.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/t/02.txt, reference: "tail -n 2 /srv/t/people.csv", sort: false }
+
+  - id: names
+    title: One column without the header
+    description: Save the names (second field) of all employees, without the header, one per line, in **`/root/t/03.txt`**, in file order.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/03.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f2", sort: false }
+
+  - id: salary-sort
+    title: Sort numerically, highest first
+    description: Save `name,salary` for every employee, highest salary first, in **`/root/t/04.txt`**.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/04.txt, reference: "tail -n +2 /srv/t/people.csv | sort -t, -k5 -nr | cut -d, -f2,5", sort: false }
+
+  - id: count-it
+    title: Count matching lines
+    description: Save the number of employees in the `IT` department (only the number) in **`/root/t/05.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/t/05.txt, reference: "grep -c ',IT,' /srv/t/people.csv", sort: false }
+
+  - id: city-count
+    title: Employees per city
+    description: Save, for every city, how many employees live there, as `uniq -c` prints it, in **`/root/t/06.txt`**.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/06.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f4 | sort | uniq -c", sort: false }
+
+  - id: salary-sum
+    title: Add a column
+    description: Save the total of all salaries (only the number) in **`/root/t/07.txt`**.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/07.txt, reference: "awk -F, 'NR>1 {s+=$5} END {print s}' /srv/t/people.csv", sort: false }
+
+  - id: upper
+    title: Change the case
+    description: Save the employee names in capital letters, one per line and without the header, in **`/root/t/08.txt`**, in file order.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/08.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f2 | tr a-z A-Z", sort: false }
+
+  - id: sed-sub
+    title: Replace text in a stream
+    description: Save a copy of `people.csv` in which every `Cluj` is replaced by `Cluj-Napoca` in **`/root/t/09.txt`**. The original file must stay unchanged.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/09.txt, reference: "sed 's/Cluj/Cluj-Napoca/' /srv/t/people.csv", sort: false }
+      - { type: file_contains, path: /srv/t/people.csv, pattern: "Cluj-Napoca", negate: true }
+
+  - id: two-streams
+    title: Separate the two output streams
+    description: |
+      Run `ls /srv/t /nonexistent` so that its normal output goes to **`/root/t/10.out`** and its error messages go to **`/root/t/10.err`**.
+    skills: [redirection]
+    checks:
+      - { type: file_contains, path: /root/t/10.out, pattern: "people.csv", fixed: true }
+      - { type: file_contains, path: /root/t/10.out, pattern: "No such file", negate: true }
+      - { type: file_contains, path: /root/t/10.err, pattern: "No such file or directory", fixed: true }
+      - { type: file_contains, path: /root/t/10.err, pattern: "people.csv", negate: true }
+
+  - id: append
+    title: Append a line
+    description: Add the line `10,Jana,IT,Cluj,5100` to the end of `/srv/t/extra.csv` without losing its existing line.
+    skills: [redirection]
+    checks:
+      - { type: file_contains, path: /srv/t/extra.csv, pattern: "9,Ioana,HR,Iasi,4300", fixed: true }
+      - { type: file_contains, path: /srv/t/extra.csv, pattern: "^10,Jana,IT,Cluj,5100$" }
+      - { type: command, run: "[ \"$(wc -l < /srv/t/extra.csv)\" = 2 ]", label: "extra.csv has exactly two lines" }
+
+  - id: tee-depts
+    title: Show and save
+    description: Save the distinct department names in alphabetical order in **`/root/t/12.txt`** while also seeing them on the screen (one pipeline).
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/12.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f3 | sort -u", sort: false }
+
+  - id: wc-words
+    title: Count words
+    description: Save the number of words in `/srv/t/words.txt` (only the number, no file name) in **`/root/t/13.txt`**.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/t/13.txt, reference: "wc -w < /srv/t/words.txt", sort: false }
+
+  - id: grep-v
+    title: Exclude lines, ignoring case
+    description: Save all lines of `/srv/t/notes.txt` that do **not** contain `debug` in any capitalisation in **`/root/t/14.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/t/14.txt, reference: "grep -iv debug /srv/t/notes.txt", sort: false }
+
+  - id: top-words
+    title: Most frequent words
+    description: Save the two most frequent words of `/srv/t/words.txt` with their counts, as `uniq -c` prints them, most frequent first, in **`/root/t/15.txt`**.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/15.txt, reference: "tr -s ' ' '\\n' < /srv/t/words.txt | sort | uniq -c | sort -nr | head -n 2", sort: false }
+
+  - id: count-files
+    title: Count regular files in a tree
+    description: Save the number of regular files below `/srv/t/tree` (all depths, only the number) in **`/root/t/16.txt`**.
+    skills: [files]
+    checks:
+      - { type: output_file, path: /root/t/16.txt, reference: "find /srv/t/tree -type f | wc -l", sort: false }
+
+  - id: heredoc
+    title: A file from a here-document
+    description: |
+      Create **`/root/t/17.txt`** with exactly these three lines, using a here-document:
+
+      ```
+      Welcome to servera
+      Authorized use only
+      Contact: ops@example.com
+      ```
+    skills: [redirection]
+    checks:
+      - { type: command, run: "[ \"$(cat /root/t/17.txt)\" = \"$(printf 'Welcome to servera\\nAuthorized use only\\nContact: ops@example.com')\" ]", label: "17.txt has exactly the three lines" }
+
+  - id: both-streams
+    title: Both streams into one file
+    description: Run `ls /srv/t /nonexistent` so that normal output and error messages together end up in **`/root/t/18.txt`**.
+    skills: [redirection]
+    checks:
+      - { type: file_contains, path: /root/t/18.txt, pattern: "people.csv", fixed: true }
+      - { type: file_contains, path: /root/t/18.txt, pattern: "No such file or directory", fixed: true }
+
+  - id: delete-lines
+    title: Delete lines matching a pattern
+    description: Save `people.csv` without the `HR` employees (the header stays) in **`/root/t/19.txt`**.
+    skills: [grep-regex]
+    checks:
+      - { type: output_file, path: /root/t/19.txt, reference: "grep -v ',HR,' /srv/t/people.csv", sort: false }
+
+  - id: join-names
+    title: Names on one line
+    description: Save all employee names on **one line**, separated by commas, without the header, in **`/root/t/20.txt`**.
+    skills: [redirection]
+    checks:
+      - { type: output_file, path: /root/t/20.txt, reference: "tail -n +2 /srv/t/people.csv | cut -d, -f2 | paste -sd,", sort: false }
+grading: { reboot: false, pass_score: 90 }
+solution: |
+  ```bash
+  cd /srv/t
+  head -n 3 people.csv > /root/t/01.txt
+  tail -n 2 people.csv > /root/t/02.txt
+  tail -n +2 people.csv | cut -d, -f2 > /root/t/03.txt
+  tail -n +2 people.csv | sort -t, -k5 -nr | cut -d, -f2,5 > /root/t/04.txt
+  grep -c ',IT,' people.csv > /root/t/05.txt
+  tail -n +2 people.csv | cut -d, -f4 | sort | uniq -c > /root/t/06.txt
+  awk -F, 'NR>1 {s+=$5} END {print s}' people.csv > /root/t/07.txt
+  tail -n +2 people.csv | cut -d, -f2 | tr a-z A-Z > /root/t/08.txt
+  sed 's/Cluj/Cluj-Napoca/' people.csv > /root/t/09.txt
+  ls /srv/t /nonexistent > /root/t/10.out 2> /root/t/10.err
+  echo '10,Jana,IT,Cluj,5100' >> extra.csv
+  tail -n +2 people.csv | cut -d, -f3 | sort -u | tee /root/t/12.txt
+  wc -w < words.txt > /root/t/13.txt
+  grep -iv debug notes.txt > /root/t/14.txt
+  tr -s ' ' '\n' < words.txt | sort | uniq -c | sort -nr | head -n 2 > /root/t/15.txt
+  find /srv/t/tree -type f | wc -l > /root/t/16.txt
+  cat > /root/t/17.txt <<'EOF'
+  Welcome to servera
+  Authorized use only
+  Contact: ops@example.com
+  EOF
+  ls /srv/t /nonexistent > /root/t/18.txt 2>&1
+  grep -v ',HR,' people.csv > /root/t/19.txt
+  tail -n +2 people.csv | cut -d, -f2 | paste -sd, > /root/t/20.txt
+  ```
+  - `>` truncates, `>>` appends. `2>` redirects only standard error; `2>&1` after `> file` sends it to the same place.
+    The order matters: `2>&1 > file` would send errors to the terminal.
+  - `sort -t, -k5 -nr` splits on commas, sorts by field 5, numerically, reversed.
+  - `wc -w < file` prints no file name; `wc -w file` does.
+  - `tail -n +2` starts at line 2, which skips a header.
+tags: [redirection, pipes, text-tools]

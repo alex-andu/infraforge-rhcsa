@@ -1,0 +1,449 @@
+id: SET-11
+title: "Task set 11: scripts that decide (if, case, test)"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty small scripts that make decisions with test, if and case: numbers, files, strings, input and exit codes."
+story: |
+  The operations team collects tiny helper commands on **servera**. Each ticket specifies one script: its path in `/usr/local/bin`, what it prints on standard output and which exit status it returns. The grader runs every script with several arguments, including error cases. Scripts are independent; write them in any order. Start each with `#!/bin/bash` and make it executable.
+objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
+skills: [shell-scripting]
+commands: [bash, test]
+prerequisites: [SCRIPT-01]
+learning:
+  - Compare numbers and strings with test and [[ ]]
+  - Choose between branches with if/elif and case
+  - Return meaningful exit codes and send diagnostics to standard error
+  - Read a line from standard input
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  []
+tasks:
+  - id: sign
+    title: "Positive, negative or zero"
+    description: "Write `/usr/local/bin/sign`. With one integer argument it prints `positive`, `negative` or `zero` and exits 0. Without exactly one argument it prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/sign
+        label: "sign behaves as specified"
+        runs:
+          - { args: ["5"], expect_exit: 0, stdout_equals: "positive" }
+          - { args: ["-3"], expect_exit: 0, stdout_equals: "negative" }
+          - { args: ["0"], expect_exit: 0, stdout_equals: "zero" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+
+  - id: evenodd
+    title: "Even or odd"
+    description: "Write `/usr/local/bin/evenodd`. With one non-negative integer it prints `even` or `odd` (exit 0). With no argument it exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/evenodd
+        label: "evenodd behaves as specified"
+        runs:
+          - { args: ["10"], expect_exit: 0, stdout_equals: "even" }
+          - { args: ["7"], expect_exit: 0, stdout_equals: "odd" }
+          - { args: ["0"], expect_exit: 0, stdout_equals: "even" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+
+  - id: kind
+    title: "File, directory or nothing"
+    description: "Write `/usr/local/bin/kind`. For one path argument it prints `dir` if it is a directory (exit 0), `file` if it is a regular file (exit 0), and `missing` with exit 1 if it does not exist."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/kind
+        label: "kind behaves as specified"
+        runs:
+          - { args: ["/etc"], expect_exit: 0, stdout_equals: "dir" }
+          - { args: ["/etc/hostname"], expect_exit: 0, stdout_equals: "file" }
+          - { args: ["/no/such/path"], expect_exit: 1, stdout_equals: "missing" }
+
+  - id: grade
+    title: "Letter grades"
+    description: "Write `/usr/local/bin/grade`. For a score from 0 to 100 it prints `A` (90 and up), `B` (80-89), `C` (70-79) or `F` (below 70). A score outside 0-100 prints nothing and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/grade
+        label: "grade behaves as specified"
+        runs:
+          - { args: ["95"], expect_exit: 0, stdout_equals: "A" }
+          - { args: ["90"], expect_exit: 0, stdout_equals: "A" }
+          - { args: ["85"], expect_exit: 0, stdout_equals: "B" }
+          - { args: ["70"], expect_exit: 0, stdout_equals: "C" }
+          - { args: ["12"], expect_exit: 0, stdout_equals: "F" }
+          - { args: ["101"], expect_exit: 1, stdout_equals: "" }
+          - { args: ["-1"], expect_exit: 1, stdout_equals: "" }
+
+  - id: leap
+    title: "Leap years"
+    description: "Write `/usr/local/bin/leap`. For a year it prints `yes` if it is a leap year (divisible by 4, except centuries that are not divisible by 400) and `no` otherwise."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/leap
+        label: "leap behaves as specified"
+        runs:
+          - { args: ["2024"], expect_exit: 0, stdout_equals: "yes" }
+          - { args: ["1900"], expect_exit: 0, stdout_equals: "no" }
+          - { args: ["2000"], expect_exit: 0, stdout_equals: "yes" }
+          - { args: ["2027"], expect_exit: 0, stdout_equals: "no" }
+
+  - id: bigger
+    title: "Compare two numbers"
+    description: "Write `/usr/local/bin/bigger`. Given two integers it prints the larger one, or `equal` if they are the same. It exits 0."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/bigger
+        label: "bigger behaves as specified"
+        runs:
+          - { args: ["3", "9"], expect_exit: 0, stdout_equals: "9" }
+          - { args: ["12", "4"], expect_exit: 0, stdout_equals: "12" }
+          - { args: ["5", "5"], expect_exit: 0, stdout_equals: "equal" }
+          - { args: ["-2", "-7"], expect_exit: 0, stdout_equals: "-2" }
+
+  - id: ftype
+    title: "Classify by extension"
+    description: "Write `/usr/local/bin/ftype`. For a file name it prints `text` for `.txt`, `script` for `.sh`, `archive` for `.tar` or `.gz`, and `other` for everything else. The comparison ignores capital letters (`A.TXT` is `text`). Use a `case` statement."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/ftype
+        label: "ftype behaves as specified"
+        runs:
+          - { args: ["notes.txt"], stdout_equals: "text" }
+          - { args: ["RUN.SH"], stdout_equals: "script" }
+          - { args: ["backup.gz"], stdout_equals: "archive" }
+          - { args: ["image.png"], stdout_equals: "other" }
+          - { args: ["noextension"], stdout_equals: "other" }
+
+  - id: svcstate
+    title: "Up or down"
+    description: "Write `/usr/local/bin/svcstate`. For a unit name it prints `up` and exits 0 if `systemctl is-active` says the unit is active, otherwise `down` and exit 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/svcstate
+        label: "svcstate behaves as specified"
+        runs:
+          - { args: ["sshd.service"], expect_exit: 0, stdout_equals: "up" }
+          - { args: ["no-such-unit.service"], expect_exit: 1, stdout_equals: "down" }
+
+  - id: twoargs
+    title: "Exactly two arguments"
+    description: "Write `/usr/local/bin/twoargs`. With exactly two arguments it prints them in reverse order, separated by one space (exit 0). With any other number it prints a line starting with `Usage:` to **standard error**, nothing to standard output, and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/twoargs
+        label: "twoargs behaves as specified"
+        runs:
+          - { args: ["a", "b"], expect_exit: 0, stdout_equals: "b a" }
+          - { args: ["one"], expect_exit: 2, stdout_equals: "" }
+          - { args: ["a", "b", "c"], expect_exit: 2, stdout_equals: "" }
+          - { args: [], expect_exit: 2, stdout_equals: "" }
+
+  - id: smallest
+    title: "The smallest of three"
+    description: "Write `/usr/local/bin/smallest`. Given three integers it prints the smallest."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/smallest
+        label: "smallest behaves as specified"
+        runs:
+          - { args: ["3", "1", "2"], stdout_equals: "1" }
+          - { args: ["5", "9", "4"], stdout_equals: "4" }
+          - { args: ["-1", "0", "7"], stdout_equals: "-1" }
+          - { args: ["2", "2", "2"], stdout_equals: "2" }
+
+  - id: wordlen
+    title: "Short or long word"
+    description: "Write `/usr/local/bin/wordlen`. For one word it prints `short` if it has fewer than 5 characters and `long` otherwise."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/wordlen
+        label: "wordlen behaves as specified"
+        runs:
+          - { args: ["cat"], stdout_equals: "short" }
+          - { args: ["house"], stdout_equals: "long" }
+          - { args: ["four"], stdout_equals: "short" }
+          - { args: ["elephant"], stdout_equals: "long" }
+
+  - id: hasuser
+    title: "Does the account exist?"
+    description: "Write `/usr/local/bin/hasuser`. For a login name it exits 0 if the account exists and 1 if not. It prints nothing."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/hasuser
+        label: "hasuser behaves as specified"
+        runs:
+          - { args: ["root"], expect_exit: 0, stdout_equals: "" }
+          - { args: ["nosuchuser123"], expect_exit: 1, stdout_equals: "" }
+
+  - id: daytype
+    title: "Weekday or weekend"
+    description: "Write `/usr/local/bin/daytype`. For a three-letter day name (any capitalisation) it prints `weekend` for `sat` and `sun`, `weekday` for `mon` to `fri`, and `unknown` with exit 1 for anything else."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/daytype
+        label: "daytype behaves as specified"
+        runs:
+          - { args: ["Sat"], expect_exit: 0, stdout_equals: "weekend" }
+          - { args: ["wed"], expect_exit: 0, stdout_equals: "weekday" }
+          - { args: ["SUN"], expect_exit: 0, stdout_equals: "weekend" }
+          - { args: ["xyz"], expect_exit: 1, stdout_equals: "unknown" }
+
+  - id: sizeclass
+    title: "Size class of a file"
+    description: "Write `/usr/local/bin/sizeclass`. For a file it prints `empty` (0 bytes), `small` (1-1023 bytes) or `large` (1024 or more). A path that is not a regular file prints nothing and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/sizeclass
+        label: "sizeclass behaves as specified"
+        runs:
+          - { args: ["/etc/hostname"], expect_exit: 0, stdout_equals: "small" }
+          - { args: ["/usr/bin/bash"], expect_exit: 0, stdout_equals: "large" }
+          - { args: ["/no/such"], expect_exit: 1, stdout_equals: "" }
+          - { args: ["/etc"], expect_exit: 1, stdout_equals: "" }
+
+  - id: bothnum
+    title: "Are both arguments integers?"
+    description: "Write `/usr/local/bin/bothnum`. If both arguments are (possibly negative) integers it prints `ok` and exits 0; otherwise it prints `bad` and exits 1. With fewer than two arguments it also prints `bad` and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/bothnum
+        label: "bothnum behaves as specified"
+        runs:
+          - { args: ["4", "-5"], expect_exit: 0, stdout_equals: "ok" }
+          - { args: ["4", "x"], expect_exit: 1, stdout_equals: "bad" }
+          - { args: ["1.5", "2"], expect_exit: 1, stdout_equals: "bad" }
+          - { args: ["7"], expect_exit: 1, stdout_equals: "bad" }
+
+  - id: hasfiles
+    title: "Is the directory empty?"
+    description: "Write `/usr/local/bin/hasfiles`. For a directory it prints `yes` if it contains at least one entry (hidden ones included) and `no` if it is empty. A path that is not a directory prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/hasfiles
+        label: "hasfiles behaves as specified"
+        runs:
+          - { args: ["/etc"], expect_exit: 0, stdout_equals: "yes" }
+          - { args: ["/no/such"], expect_exit: 2, stdout_equals: "" }
+          - { args: ["/etc/hostname"], expect_exit: 2, stdout_equals: "" }
+
+  - id: confirm
+    title: "Read an answer from standard input"
+    description: "Write `/usr/local/bin/confirm`. It reads one line from standard input: `y`, `Y` or `yes` (any capitalisation) prints `accepted`; `n`, `N` or `no` prints `declined`; anything else prints `unknown` and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/confirm
+        label: "confirm behaves as specified"
+        runs:
+          - { stdin: "y\n", expect_exit: 0, stdout_equals: "accepted" }
+          - { stdin: "YES\n", expect_exit: 0, stdout_equals: "accepted" }
+          - { stdin: "no\n", expect_exit: 0, stdout_equals: "declined" }
+          - { stdin: "maybe\n", expect_exit: 1, stdout_equals: "unknown" }
+
+  - id: inrange
+    title: "Inside 1 to 10?"
+    description: "Write `/usr/local/bin/inrange`. For an integer it prints `in` if it is between 1 and 10 inclusive and `out` otherwise. If the argument is not an integer it prints nothing and exits 2."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/inrange
+        label: "inrange behaves as specified"
+        runs:
+          - { args: ["1"], expect_exit: 0, stdout_equals: "in" }
+          - { args: ["10"], expect_exit: 0, stdout_equals: "in" }
+          - { args: ["11"], expect_exit: 0, stdout_equals: "out" }
+          - { args: ["0"], expect_exit: 0, stdout_equals: "out" }
+          - { args: ["abc"], expect_exit: 2, stdout_equals: "" }
+
+  - id: fizz
+    title: "Fizz and buzz"
+    description: "Write `/usr/local/bin/fizz`. For a positive integer it prints `FizzBuzz` if divisible by both 3 and 5, `Fizz` if divisible by 3, `Buzz` if divisible by 5, and the number itself otherwise."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/fizz
+        label: "fizz behaves as specified"
+        runs:
+          - { args: ["15"], stdout_equals: "FizzBuzz" }
+          - { args: ["9"], stdout_equals: "Fizz" }
+          - { args: ["10"], stdout_equals: "Buzz" }
+          - { args: ["7"], stdout_equals: "7" }
+
+  - id: truthy
+    title: "Normalise a yes/no word"
+    description: "Write `/usr/local/bin/truthy`. For `true`, `yes`, `on` or `1` (any capitalisation) it prints `true`; for `false`, `no`, `off` or `0` it prints `false`; anything else prints nothing and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/truthy
+        label: "truthy behaves as specified"
+        runs:
+          - { args: ["YES"], expect_exit: 0, stdout_equals: "true" }
+          - { args: ["On"], expect_exit: 0, stdout_equals: "true" }
+          - { args: ["0"], expect_exit: 0, stdout_equals: "false" }
+          - { args: ["Off"], expect_exit: 0, stdout_equals: "false" }
+          - { args: ["perhaps"], expect_exit: 1, stdout_equals: "" }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  Each script is a small file in `/usr/local/bin` (start it with `#!/bin/bash`, then `chmod +x`). One possible set:
+
+  ```bash
+  cat > /usr/local/bin/sign <<'EOF'
+  #!/bin/bash
+  [ $# -eq 1 ] || exit 2
+  if [ "$1" -gt 0 ]; then echo positive; elif [ "$1" -lt 0 ]; then echo negative; else echo zero; fi
+  EOF
+  chmod +x /usr/local/bin/sign
+  cat > /usr/local/bin/evenodd <<'EOF'
+  #!/bin/bash
+  [ $# -eq 1 ] || exit 2
+  if [ $(( $1 % 2 )) -eq 0 ]; then echo even; else echo odd; fi
+  EOF
+  chmod +x /usr/local/bin/evenodd
+  cat > /usr/local/bin/kind <<'EOF'
+  #!/bin/bash
+  if [ -d "$1" ]; then echo dir; elif [ -f "$1" ]; then echo file; else echo missing; exit 1; fi
+  EOF
+  chmod +x /usr/local/bin/kind
+  cat > /usr/local/bin/grade <<'EOF'
+  #!/bin/bash
+  s=$1
+  if [ "$s" -lt 0 ] || [ "$s" -gt 100 ]; then exit 1; fi
+  if [ "$s" -ge 90 ]; then echo A; elif [ "$s" -ge 80 ]; then echo B; elif [ "$s" -ge 70 ]; then echo C; else echo F; fi
+  EOF
+  chmod +x /usr/local/bin/grade
+  cat > /usr/local/bin/leap <<'EOF'
+  #!/bin/bash
+  y=$1
+  if [ $((y % 400)) -eq 0 ] || { [ $((y % 4)) -eq 0 ] && [ $((y % 100)) -ne 0 ]; }; then echo yes; else echo no; fi
+  EOF
+  chmod +x /usr/local/bin/leap
+  cat > /usr/local/bin/bigger <<'EOF'
+  #!/bin/bash
+  if [ "$1" -gt "$2" ]; then echo "$1"; elif [ "$2" -gt "$1" ]; then echo "$2"; else echo equal; fi
+  EOF
+  chmod +x /usr/local/bin/bigger
+  cat > /usr/local/bin/ftype <<'EOF'
+  #!/bin/bash
+  n=${1,,}
+  case "$n" in
+    *.txt) echo text ;;
+    *.sh) echo script ;;
+    *.tar|*.gz) echo archive ;;
+    *) echo other ;;
+  esac
+  EOF
+  chmod +x /usr/local/bin/ftype
+  cat > /usr/local/bin/svcstate <<'EOF'
+  #!/bin/bash
+  if systemctl is-active --quiet "$1"; then echo up; else echo down; exit 1; fi
+  EOF
+  chmod +x /usr/local/bin/svcstate
+  cat > /usr/local/bin/twoargs <<'EOF'
+  #!/bin/bash
+  if [ $# -ne 2 ]; then echo "Usage: $0 first second" >&2; exit 2; fi
+  echo "$2 $1"
+  EOF
+  chmod +x /usr/local/bin/twoargs
+  cat > /usr/local/bin/smallest <<'EOF'
+  #!/bin/bash
+  m=$1
+  [ "$2" -lt "$m" ] && m=$2
+  [ "$3" -lt "$m" ] && m=$3
+  echo "$m"
+  EOF
+  chmod +x /usr/local/bin/smallest
+  cat > /usr/local/bin/wordlen <<'EOF'
+  #!/bin/bash
+  if [ ${#1} -lt 5 ]; then echo short; else echo long; fi
+  EOF
+  chmod +x /usr/local/bin/wordlen
+  cat > /usr/local/bin/hasuser <<'EOF'
+  #!/bin/bash
+  id "$1" >/dev/null 2>&1
+  EOF
+  chmod +x /usr/local/bin/hasuser
+  cat > /usr/local/bin/daytype <<'EOF'
+  #!/bin/bash
+  case "${1,,}" in
+    sat|sun) echo weekend ;;
+    mon|tue|wed|thu|fri) echo weekday ;;
+    *) echo unknown; exit 1 ;;
+  esac
+  EOF
+  chmod +x /usr/local/bin/daytype
+  cat > /usr/local/bin/sizeclass <<'EOF'
+  #!/bin/bash
+  [ -f "$1" ] || exit 1
+  s=$(stat -c %s "$1")
+  if [ "$s" -eq 0 ]; then echo empty; elif [ "$s" -lt 1024 ]; then echo small; else echo large; fi
+  EOF
+  chmod +x /usr/local/bin/sizeclass
+  cat > /usr/local/bin/bothnum <<'EOF'
+  #!/bin/bash
+  re='^-?[0-9]+$'
+  if [ $# -ge 2 ] && [[ $1 =~ $re ]] && [[ $2 =~ $re ]]; then echo ok; else echo bad; exit 1; fi
+  EOF
+  chmod +x /usr/local/bin/bothnum
+  cat > /usr/local/bin/hasfiles <<'EOF'
+  #!/bin/bash
+  [ -d "$1" ] || exit 2
+  if [ -n "$(ls -A "$1")" ]; then echo yes; else echo no; fi
+  EOF
+  chmod +x /usr/local/bin/hasfiles
+  cat > /usr/local/bin/confirm <<'EOF'
+  #!/bin/bash
+  read -r ans
+  case "${ans,,}" in
+    y|yes) echo accepted ;;
+    n|no) echo declined ;;
+    *) echo unknown; exit 1 ;;
+  esac
+  EOF
+  chmod +x /usr/local/bin/confirm
+  cat > /usr/local/bin/inrange <<'EOF'
+  #!/bin/bash
+  [[ $1 =~ ^-?[0-9]+$ ]] || exit 2
+  if [ "$1" -ge 1 ] && [ "$1" -le 10 ]; then echo in; else echo out; fi
+  EOF
+  chmod +x /usr/local/bin/inrange
+  cat > /usr/local/bin/fizz <<'EOF'
+  #!/bin/bash
+  n=$1
+  if [ $((n % 15)) -eq 0 ]; then echo FizzBuzz; elif [ $((n % 3)) -eq 0 ]; then echo Fizz; elif [ $((n % 5)) -eq 0 ]; then echo Buzz; else echo "$n"; fi
+  EOF
+  chmod +x /usr/local/bin/fizz
+  cat > /usr/local/bin/truthy <<'EOF'
+  #!/bin/bash
+  case "${1,,}" in
+    true|yes|on|1) echo true ;;
+    false|no|off|0) echo false ;;
+    *) exit 1 ;;
+  esac
+  EOF
+  chmod +x /usr/local/bin/truthy
+  ```
+  - Numeric tests use `-eq -ne -lt -gt -le -ge`; string tests use `=`/`==` inside `[[ ]]`.
+  - `case` patterns can be combined with `|` and use shell globs; `${var,,}` lowercases before comparing.
+  - `exit N` ends the script with status N; `$?` is the status of the last command.
+  - Messages for the user belong on standard error (`>&2`) so that standard output stays clean for other tools.
+  - All specifications use only bash built-ins and coreutils; `svcstate` assumes that `sshd.service` is active, which it is on the lab machines.
+tags: [scripting, conditionals, test]

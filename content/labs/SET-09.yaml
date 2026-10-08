@@ -1,0 +1,235 @@
+id: SET-09
+title: "Task set 9: archives and compression"
+version: 1
+mode: independent
+level: foundation
+minutes: 45
+summary: Twenty independent tasks with tar, gzip, bzip2 and xz - creating, listing, extracting selected members, excluding files, stripping path components and keeping ownership.
+story: |
+  Backups and vendor archives are waiting on **servera**. Source data lives in `/srv/ar`, received archives in `/root/in`. Every
+  ticket has its own input and output, so the order is free. Create the output directories you need.
+objectives: [TOOLS-06, TOOLS-08]
+skills: [archives, files]
+commands: [tar, gzip, bzip2, xz]
+prerequisites: [FUND-01]
+learning:
+  - Create, list and extract tar archives with gzip, bzip2 and xz compression
+  - Extract single members and strip leading path components
+  - Exclude files and keep ownership when archiving
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: local-users, with: { users: arc } }
+  - { component: file-content, with: { path: /srv/ar/docs/a.txt, content: doc a } }
+  - { component: file-content, with: { path: /srv/ar/docs/b.txt, content: doc b } }
+  - { component: file-content, with: { path: /srv/ar/docs/sub/c.txt, content: doc c } }
+  - { component: file-content, with: { path: /srv/ar/logs/app.log, content: log } }
+  - { component: file-content, with: { path: /srv/ar/logs/db.log, content: log } }
+  - { component: file-content, with: { path: /srv/ar/logs/scratch.tmp, content: tmp } }
+  - { component: file-content, with: { path: /srv/ar/big10.txt, content: big10 } }
+  - { component: file-content, with: { path: /srv/ar/b12.txt, content: b12 } }
+  - { component: file-content, with: { path: /srv/ar/x13.txt, content: x13 } }
+  - { component: file-content, with: { path: /srv/ar/pick/one.txt, content: one } }
+  - { component: file-content, with: { path: /srv/ar/pick/two.txt, content: two } }
+  - { component: file-content, with: { path: /srv/ar/pick/three.txt, content: three } }
+  - { component: file-content, with: { path: /srv/ar/list16.txt, content: "/srv/ar/pick/one.txt\n/srv/ar/pick/three.txt" } }
+  - { component: file-content, with: { path: /srv/ar/owned/f.txt, content: mine, owner: arc, group: arc } }
+  - { component: directory, with: { path: /root/ar, mode: "0755" } }
+  - { component: sample-archive, with: { path: /root/in/1.tar.gz, compression: gzip } }
+  - { component: sample-archive, with: { path: /root/in/2.tar.bz2, compression: bzip2 } }
+  - { component: sample-archive, with: { path: /root/in/3.tar.xz, compression: xz } }
+  - { component: sample-archive, with: { path: /root/in/gz11.tar.gz, compression: gzip } }
+tasks:
+  - id: tar-plain
+    title: An uncompressed archive
+    description: Create the uncompressed tar archive **`/root/ar/01.tar`** containing the directory `/srv/ar/docs`.
+    skills: [archives]
+    checks:
+      - { type: archive, path: /root/ar/01.tar, compression: none }
+      - { type: command, run: "tar -tf /root/ar/01.tar | grep -q 'docs/sub/c.txt$'", label: "The archive holds docs/sub/c.txt" }
+
+  - id: tar-gz
+    title: A gzip archive
+    description: Create the gzip-compressed archive **`/root/ar/02.tar.gz`** containing `/srv/ar/docs`.
+    skills: [archives]
+    checks:
+      - { type: archive, path: /root/ar/02.tar.gz, compression: gzip }
+      - { type: command, run: "tar -tzf /root/ar/02.tar.gz | grep -q 'docs/a.txt$'", label: "The archive holds docs/a.txt" }
+
+  - id: tar-bz2
+    title: A bzip2 archive
+    description: Create the bzip2-compressed archive **`/root/ar/03.tar.bz2`** containing `/srv/ar/logs`.
+    skills: [archives]
+    checks:
+      - { type: archive, path: /root/ar/03.tar.bz2, compression: bzip2 }
+      - { type: command, run: "tar -tjf /root/ar/03.tar.bz2 | grep -q 'logs/app.log$'", label: "The archive holds logs/app.log" }
+
+  - id: tar-xz
+    title: An xz archive
+    description: Create the xz-compressed archive **`/root/ar/04.tar.xz`** containing `/srv/ar/docs`.
+    skills: [archives]
+    checks:
+      - { type: archive, path: /root/ar/04.tar.xz, compression: xz }
+      - { type: command, run: "tar -tJf /root/ar/04.tar.xz | grep -q 'docs/b.txt$'", label: "The archive holds docs/b.txt" }
+
+  - id: list
+    title: List an archive without extracting
+    description: Save the list of member names of `/root/in/1.tar.gz` in **`/root/ar/05.txt`**. Nothing may be extracted.
+    skills: [archives]
+    checks:
+      - { type: output_file, path: /root/ar/05.txt, reference: "tar -tf /root/in/1.tar.gz", sort: false }
+
+  - id: extract-gz
+    title: Extract into a directory
+    description: Extract `/root/in/1.tar.gz` into the new directory **`/opt/ex6`**.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /opt/ex6/app-config/app.conf, kind: file }
+      - { type: path_exists, path: /opt/ex6/app-config/README, kind: file }
+
+  - id: extract-bz2
+    title: Extract a bzip2 archive
+    description: Extract `/root/in/2.tar.bz2` into the new directory **`/opt/ex7`**.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /opt/ex7/app-config/app.conf, kind: file }
+
+  - id: extract-xz
+    title: Extract an xz archive
+    description: Extract `/root/in/3.tar.xz` into the new directory **`/opt/ex8`**.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /opt/ex8/app-config/app.conf, kind: file }
+
+  - id: extract-one
+    title: Extract a single member
+    description: From `/root/in/1.tar.gz` extract only `app-config/app.conf`, into the new directory **`/opt/ex9`**. The other member must not appear.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /opt/ex9/app-config/app.conf, kind: file }
+      - { type: path_absent, path: /opt/ex9/app-config/README }
+
+  - id: gzip-keep
+    title: Compress a file and keep the original
+    description: Compress `/srv/ar/big10.txt` with gzip so that both `big10.txt` and `big10.txt.gz` exist afterwards.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /srv/ar/big10.txt, kind: file }
+      - { type: path_exists, path: /srv/ar/big10.txt.gz, kind: file }
+      - { type: command, run: "gzip -t /srv/ar/big10.txt.gz", label: "The .gz file is valid" }
+
+  - id: gunzip
+    title: Decompress a file
+    description: Decompress `/root/in/gz11.tar.gz` so that `/root/in/gz11.tar` exists and the `.gz` file is gone.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /root/in/gz11.tar, kind: file }
+      - { type: path_absent, path: /root/in/gz11.tar.gz }
+
+  - id: bzip2-file
+    title: Compress with bzip2
+    description: Compress `/srv/ar/b12.txt` with bzip2 so that only `b12.txt.bz2` remains.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /srv/ar/b12.txt.bz2, kind: file }
+      - { type: path_absent, path: /srv/ar/b12.txt }
+      - { type: command, run: "bzip2 -t /srv/ar/b12.txt.bz2", label: "The .bz2 file is valid" }
+
+  - id: xz-keep
+    title: Compress with xz and keep the original
+    description: Compress `/srv/ar/x13.txt` with xz so that both the original and `x13.txt.xz` exist.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /srv/ar/x13.txt, kind: file }
+      - { type: path_exists, path: /srv/ar/x13.txt.xz, kind: file }
+      - { type: command, run: "xz -t /srv/ar/x13.txt.xz", label: "The .xz file is valid" }
+
+  - id: exclude
+    title: Leave scratch files out
+    description: Create the gzip archive **`/root/ar/14.tar.gz`** of `/srv/ar/logs` without the file `scratch.tmp`.
+    skills: [archives]
+    checks:
+      - { type: archive, path: /root/ar/14.tar.gz, compression: gzip }
+      - { type: command, run: "tar -tzf /root/ar/14.tar.gz | grep -q 'logs/app.log$'", label: "app.log is archived" }
+      - { type: command, run: "! tar -tzf /root/ar/14.tar.gz | grep -q 'scratch.tmp'", label: "scratch.tmp is not archived" }
+
+  - id: relative
+    title: Relative member names
+    description: Create the gzip archive **`/root/ar/15.tar.gz`** in which the directory appears as `docs/...`, not as `srv/ar/docs/...`.
+    skills: [archives]
+    checks:
+      - { type: command, run: "tar -tzf /root/ar/15.tar.gz | head -n 1 | grep -q '^docs/'", label: "Member names start with docs/" }
+      - { type: command, run: "tar -tzf /root/ar/15.tar.gz | grep -q '^docs/sub/c.txt$'", label: "docs/sub/c.txt is a member" }
+
+  - id: from-list
+    title: Archive the files in a list
+    description: The file `/srv/ar/list16.txt` holds two paths. Create the xz archive **`/root/ar/16.tar.xz`** with exactly those two files.
+    skills: [archives]
+    checks:
+      - { type: archive, path: /root/ar/16.tar.xz, compression: xz }
+      - { type: command, run: "[ \"$(tar -tJf /root/ar/16.tar.xz | grep -c 'txt$')\" = 2 ]", label: "The archive holds exactly two files" }
+      - { type: command, run: "tar -tJf /root/ar/16.tar.xz | grep -q 'three.txt$' && ! tar -tJf /root/ar/16.tar.xz | grep -q 'two.txt$'", label: "It holds three.txt, not two.txt" }
+
+  - id: verbose-list
+    title: A detailed listing
+    description: Save the detailed (long, `-v`) listing of `/root/in/2.tar.bz2` in **`/root/ar/17.txt`**.
+    skills: [archives]
+    checks:
+      - { type: output_file, path: /root/ar/17.txt, reference: "tar -tvf /root/in/2.tar.bz2", sort: false }
+
+  - id: strip
+    title: Drop the top directory on extraction
+    description: Extract `/root/in/1.tar.gz` into the new directory **`/opt/ex18`** so that `app.conf` ends up directly in it, not in a subdirectory.
+    skills: [archives]
+    checks:
+      - { type: path_exists, path: /opt/ex18/app.conf, kind: file }
+      - { type: path_absent, path: /opt/ex18/app-config }
+
+  - id: dated
+    title: A dated backup name
+    description: Create a gzip archive of `/srv/ar/docs` named **`/root/ar/docs-YYYY-MM-DD.tar.gz`** with today's date in that format.
+    skills: [archives]
+    checks:
+      - { type: command, run: "gzip -t /root/ar/docs-$(date +%F).tar.gz && tar -tzf /root/ar/docs-$(date +%F).tar.gz | grep -q 'docs/a.txt$'", label: "docs-<today>.tar.gz is a valid gzip archive of docs" }
+
+  - id: keep-owner
+    title: Extract with the original owner
+    description: Create an archive of `/srv/ar/owned` and extract it, as root, into the new directory **`/opt/ex20`** so that the extracted file still belongs to the user `arc`.
+    skills: [archives, permissions]
+    checks:
+      - { type: path_exists, path: /opt/ex20/owned/f.txt, kind: file }
+      - { type: owner, path: /opt/ex20/owned/f.txt, user: arc, group: arc }
+grading: { reboot: false, pass_score: 90 }
+solution: |
+  ```bash
+  tar -cf  /root/ar/01.tar     -C /srv/ar docs
+  tar -czf /root/ar/02.tar.gz  -C /srv/ar docs
+  tar -cjf /root/ar/03.tar.bz2 -C /srv/ar logs
+  tar -cJf /root/ar/04.tar.xz  -C /srv/ar docs
+  tar -tf /root/in/1.tar.gz > /root/ar/05.txt
+  mkdir /opt/ex6 /opt/ex7 /opt/ex8 /opt/ex9 /opt/ex18 /opt/ex20
+  tar -xf /root/in/1.tar.gz -C /opt/ex6             # tar detects the compression on extraction
+  tar -xf /root/in/2.tar.bz2 -C /opt/ex7
+  tar -xf /root/in/3.tar.xz -C /opt/ex8
+  tar -xf /root/in/1.tar.gz -C /opt/ex9 app-config/app.conf
+  gzip -k /srv/ar/big10.txt
+  gunzip /root/in/gz11.tar.gz
+  bzip2 /srv/ar/b12.txt
+  xz -k /srv/ar/x13.txt
+  tar -czf /root/ar/14.tar.gz --exclude='*.tmp' -C /srv/ar logs
+  tar -czf /root/ar/15.tar.gz -C /srv/ar docs
+  tar -cJf /root/ar/16.tar.xz -T /srv/ar/list16.txt
+  tar -tvf /root/in/2.tar.bz2 > /root/ar/17.txt
+  tar -xf /root/in/1.tar.gz -C /opt/ex18 --strip-components=1
+  tar -czf /root/ar/docs-$(date +%F).tar.gz -C /srv/ar docs
+  tar -cf /tmp/owned.tar -C /srv/ar owned && tar -xpf /tmp/owned.tar -C /opt/ex20
+  ```
+  - The method letters are `c` create, `x` extract, `t` list; `z`, `j`, `J` select gzip, bzip2, xz when creating.
+  - `-C dir` changes directory first, which keeps absolute prefixes out of the member names.
+  - `-T file` reads the member names from a file; `--exclude` takes a pattern.
+  - As root, `tar -x` restores the stored owner by default (`--same-owner`); an ordinary user gets their own ownership.
+  - `gzip` and `bzip2` replace the original unless `-k` is given.
+  - Needs verification on a real RHEL 10 VM: nothing version-specific is expected, but run it once to confirm that the
+    date check does not straddle midnight.
+tags: [tar, gzip, bzip2, xz, archives]

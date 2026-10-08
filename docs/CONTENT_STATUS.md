@@ -48,16 +48,18 @@ chapter pair, each gap with a priority and the target file. They found:
 
 | Kind | Count | Notes |
 |---|---|---|
-| Guided | 19 | step-by-step |
-| Assisted | 20 | hints, no steps |
-| Independent | 22 | no steps |
+| Guided | 21 | step-by-step |
+| Assisted | 28 | hints, no steps (SET-31 is one of them) |
+| Independent | 62 | no steps; 39 of them are task sets (SET-01..40 except SET-31) with 20 or more independent tasks each |
 | Troubleshooting | 17 | fault injectors plus a diagnosis block |
 | Exam tasks | 78 | 6 for each of the 13 categories in `ExamTaskCategory` (`shared/schema.ts`); each one can also run alone as a lab |
 | Mock exams | 5 | MOCK-01 beginner, MOCK-02 intermediate, MOCK-03 realistic, MOCK-04 difficult, MOCK-05 random |
 
-The labs are built from 72 scenario components (setup and fault scripts) and graded with 67 check types
+The labs are built from 82 scenario components (setup and fault scripts) and graded with 67 check types
 ([CHECKS](CHECKS.md), [FAULTS](FAULTS.md)).
 
+- **Task sets:** SET-01..40 give 20 or more independent tasks each (809 tasks in total). Groups and mount points are
+  per task, so one wrong task does not spoil the others. None has run on a real VM yet.
 - **Verified on a real VM:** USR-01, TRB-04 (console, root password recovery) and SW-03 (local repo).
 - **Next to verify:** one guided and one troubleshooting lab per chapter.
 - **Never run anywhere real:** every mock exam.

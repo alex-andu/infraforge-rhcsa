@@ -1,0 +1,242 @@
+id: SET-03
+title: "Task set 3: sudo and privileged access"
+version: 1
+mode: independent
+level: intermediate
+minutes: 50
+summary: Twenty independent privilege tickets - wheel membership, drop-in files, exact commands, groups, run-as users, denied commands and withdrawing rights.
+story: |
+  Delegation requests are piling up on **servera**. Each ticket is separate and uses its own accounts, so the order is
+  free. Give exactly what is asked and no more: a rule that is too broad fails the check. Every drop-in must be valid for
+  `visudo` and owned by root with a mode sudo accepts.
+objectives: [USERS-04, USERS-03]
+skills: [sudo, groups]
+commands: [sudo, visudo, usermod, gpasswd, id]
+prerequisites: [USR-03]
+learning:
+  - Grant full or narrow rights through wheel, users, groups and drop-in files
+  - Allow a command without a password, as another user, or not at all
+  - Validate sudoers syntax before leaving it in place
+  - Withdraw rights cleanly
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: local-users, with: { users: ann bea chris dora evan fred ivan karl mia noel quin sam uma } }
+  - { component: local-users, with: { users: gabi, group: wheel } }
+  - { component: local-users, with: { users: helen jill }}
+  - { component: local-users, with: { users: appsvc } }
+  - { component: local-users, with: { users: vic } }
+  - { component: local-users, with: { users: zed } }
+  - { component: sudoers-dropin, with: { name: vic, content: "vic ALL=(ALL) ALL" } }
+tasks:
+  - id: ann-wheel
+    title: Full sudo through wheel
+    description: Give `ann` full administrative rights using the group the default sudoers file already trusts. Do not edit sudoers for this.
+    skills: [sudo, groups]
+    checks:
+      - { type: group_member, user: ann, group: wheel }
+      - { type: sudo_privilege, user: ann, all: true }
+
+  - id: bea-restart
+    title: One command without a password
+    description: '`bea` must be able to run exactly `/usr/bin/systemctl restart chronyd` as root without typing a password. Use a drop-in named `bea` in `/etc/sudoers.d`.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: bea, command: /usr/bin/systemctl restart chronyd, nopasswd: true }
+      - { type: sudo_privilege, user: bea, command: /usr/bin/systemctl stop chronyd, allowed: false, label: bea may not stop chronyd }
+      - { type: sudoers_valid }
+
+  - id: chris-all
+    title: Everything, with a password
+    description: '`chris` may run any command as root, and must enter his password each time (no `NOPASSWD`). Use a drop-in named `chris`.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: chris, all: true, nopasswd: false }
+      - { type: sudoers_valid }
+
+  - id: webadmins-group
+    title: A rule for a group
+    description: 'Create the group **`webadmins`** with the member `dora`. Members of the group may run `/usr/bin/systemctl restart sshd` as root, nothing else. Use a drop-in named `webadmins`.'
+    skills: [sudo, groups]
+    checks:
+      - { type: group_member, user: dora, group: webadmins }
+      - { type: sudo_privilege, user: dora, command: /usr/bin/systemctl restart sshd }
+      - { type: sudo_privilege, user: dora, command: /usr/bin/cat /etc/shadow, allowed: false, label: dora may not read the shadow file as root }
+
+  - id: evan-appsvc
+    title: Run as another user
+    description: '`evan` may run `/usr/bin/id` as the user **`appsvc`** (not as root) without a password. Use a drop-in named `evan`.'
+    skills: [sudo]
+    checks:
+      - { type: command, run: "sudo -l -U evan | grep -Eq '\\(appsvc\\).*NOPASSWD.*/usr/bin/id'", label: "evan may run id as appsvc without a password" }
+      - { type: sudo_privilege, user: evan, command: /usr/bin/id, allowed: false, label: evan may not run id as root }
+
+  - id: fred-except
+    title: Everything except one thing
+    description: '`fred` may run any command as root except `/usr/bin/passwd root`. Use a drop-in named `fred`.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: fred, command: /usr/bin/dnf }
+      - { type: sudo_privilege, user: fred, command: /usr/bin/passwd root, allowed: false, label: fred may not change the root password }
+      - { type: sudoers_valid }
+
+  - id: gabi-remove
+    title: Withdraw wheel rights
+    description: '`gabi` left the operations team. Remove her administrative rights, keep the account, and keep the `wheel` group for others.'
+    skills: [sudo, groups]
+    checks:
+      - { type: user_exists, user: gabi }
+      - { type: group_member, user: gabi, group: wheel, member: false }
+      - { type: sudo_privilege, user: gabi, all: true, allowed: false }
+
+  - id: helen-journal
+    title: Read one unit's log
+    description: '`helen` may run `/usr/bin/journalctl -u sshd` as root without a password. Use a drop-in named `helen`.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: helen, command: /usr/bin/journalctl -u sshd, nopasswd: true }
+      - { type: sudoers_valid }
+
+  - id: ivan-mode
+    title: A drop-in with the right file mode
+    description: 'Give `ivan` the right to run `/usr/bin/id` as root. Write it as the file `/etc/sudoers.d/ivan`, owned by root, with the mode **0440**.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: ivan, command: /usr/bin/id }
+      - { type: owner, path: /etc/sudoers.d/ivan, user: root, group: root }
+      - { type: mode, path: /etc/sudoers.d/ivan, mode: "0440" }
+      - { type: sudoers_valid }
+
+  - id: operators-group
+    title: A group with full rights and no password
+    description: Create the group **`operators`**, add `jill` to it, and let the group run any command as root without a password. Use a drop-in named `operators`.
+    skills: [sudo, groups]
+    checks:
+      - { type: group_member, user: jill, group: operators }
+      - { type: sudo_privilege, user: jill, all: true, nopasswd: true }
+      - { type: sudoers_valid }
+
+  - id: karl-timeout
+    title: Ask for the password every time
+    description: 'For `karl` only, sudo must never cache the password: it asks every time. Give `karl` full sudo (with password) in a drop-in named `karl`, and set the timestamp timeout for him to 0.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: karl, all: true, nopasswd: false }
+      - { type: command, run: "sudo -l -U karl | grep -q 'timestamp_timeout=0'", label: "karl's sudo password cache timeout is 0" }
+
+  - id: mia-report
+    title: Grant and document
+    description: Let `mia` run `/usr/bin/id` as root, then save the output of `sudo -l -U mia` in **`/root/mia-sudo.txt`**.
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: mia, command: /usr/bin/id }
+      - { type: output_file, path: /root/mia-sudo.txt, reference: "sudo -l -U mia", sort: false }
+
+  - id: netops-alias
+    title: A command alias for a group
+    description: |
+      Create the group **`netops`** with the member `noel`. Using a `Cmnd_Alias` named `NETCMDS` in a drop-in called `netops`,
+      let the group run `/usr/sbin/ip` and `/usr/bin/nmcli` as root without a password. Nothing else.
+    skills: [sudo, groups]
+    checks:
+      - { type: group_member, user: noel, group: netops }
+      - { type: sudo_privilege, user: noel, command: /usr/sbin/ip, nopasswd: true }
+      - { type: sudo_privilege, user: noel, command: /usr/bin/nmcli, nopasswd: true }
+      - { type: sudo_privilege, user: noel, command: /usr/bin/dnf, allowed: false, label: noel may not run dnf }
+      - { type: file_contains, path: /etc/sudoers.d/netops, pattern: "Cmnd_Alias\\s+NETCMDS" }
+
+  - id: quin-backup
+    title: A user who may run a script
+    description: 'Create the script `/usr/local/bin/backup.sh` (executable, it can just print `done`) and let `quin` run exactly that script as root without a password. Use a drop-in named `quin`.'
+    skills: [sudo]
+    checks:
+      - { type: path_exists, path: /usr/local/bin/backup.sh, kind: file }
+      - { type: command, run: "test -x /usr/local/bin/backup.sh", label: "backup.sh is executable" }
+      - { type: sudo_privilege, user: quin, command: /usr/local/bin/backup.sh, nopasswd: true }
+
+  - id: sam-appsvc-only
+    title: Run as appsvc only
+    description: '`sam` may run any command, but only as the user `appsvc`, never as root. A password is required. Use a drop-in named `sam`.'
+    skills: [sudo]
+    checks:
+      - { type: command, run: "sudo -l -U sam | grep -Eq '\\(appsvc\\).*ALL'", label: "sam may run commands as appsvc" }
+      - { type: sudo_privilege, user: sam, all: true, allowed: false, label: sam does not have root rights }
+
+  - id: uma-audit
+    title: A reader for the login history
+    description: '`uma` may run `/usr/bin/last` as root without a password. Use a drop-in named `uma`.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: uma, command: /usr/bin/last, nopasswd: true }
+      - { type: sudoers_valid }
+
+  - id: vic-withdraw
+    title: Withdraw a drop-in rule
+    description: '`vic` has full rights through a file in `/etc/sudoers.d`. He must lose them completely; the account stays.'
+    skills: [sudo]
+    checks:
+      - { type: user_exists, user: vic }
+      - { type: sudo_privilege, user: vic, all: true, allowed: false }
+      - { type: sudoers_valid }
+
+  - id: wheel-nopasswd-check
+    title: Prove the main file is valid
+    description: Run the syntax check on the main sudoers file and all drop-ins, and write its complete output into **`/root/sudoers-check.txt`**.
+    skills: [sudo]
+    checks:
+      - { type: sudoers_valid }
+      - { type: file_contains, path: /root/sudoers-check.txt, pattern: "parsed OK" }
+
+  - id: users-list
+    title: Who has sudo rights?
+    description: Write the members of the `wheel` group, one login per line, into **`/root/wheel-members.txt`**.
+    skills: [groups, sudo]
+    checks:
+      - { type: output_file, path: /root/wheel-members.txt, reference: "getent group wheel | cut -d: -f4 | tr ',' '\\n'" }
+  - id: zed-exact-args
+    title: A command with fixed arguments
+    description: '`zed` may run exactly `/usr/bin/df -h` as root without a password, but not `df` with any other argument. Use a drop-in named `zed`.'
+    skills: [sudo]
+    checks:
+      - { type: sudo_privilege, user: zed, command: /usr/bin/df -h, nopasswd: true }
+      - { type: sudo_privilege, user: zed, command: /usr/bin/df -a, allowed: false, label: zed may not run df -a }
+      - { type: sudoers_valid }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  ```bash
+  usermod -aG wheel ann
+  echo 'bea ALL=(root) NOPASSWD: /usr/bin/systemctl restart chronyd' | EDITOR='tee' visudo -f /etc/sudoers.d/bea   # or: visudo -f /etc/sudoers.d/bea
+  echo 'chris ALL=(ALL) ALL' > /etc/sudoers.d/chris
+  groupadd webadmins; usermod -aG webadmins dora
+  echo '%webadmins ALL=(root) /usr/bin/systemctl restart sshd' > /etc/sudoers.d/webadmins
+  echo 'evan ALL=(appsvc) NOPASSWD: /usr/bin/id' > /etc/sudoers.d/evan
+  echo 'fred ALL=(ALL) ALL, !/usr/bin/passwd root' > /etc/sudoers.d/fred
+  gpasswd -d gabi wheel
+  echo 'helen ALL=(root) NOPASSWD: /usr/bin/journalctl -u sshd' > /etc/sudoers.d/helen
+  echo 'ivan ALL=(root) /usr/bin/id' > /etc/sudoers.d/ivan; chmod 0440 /etc/sudoers.d/ivan
+  groupadd operators; usermod -aG operators jill
+  echo '%operators ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/operators
+  printf 'karl ALL=(ALL) ALL\nDefaults:karl timestamp_timeout=0\n' > /etc/sudoers.d/karl
+  echo 'mia ALL=(root) /usr/bin/id' > /etc/sudoers.d/mia; sudo -l -U mia > /root/mia-sudo.txt
+  groupadd netops; usermod -aG netops noel
+  printf 'Cmnd_Alias NETCMDS = /usr/sbin/ip, /usr/bin/nmcli\n%%netops ALL=(root) NOPASSWD: NETCMDS\n' > /etc/sudoers.d/netops
+  printf '#!/bin/bash\necho done\n' > /usr/local/bin/backup.sh; chmod 755 /usr/local/bin/backup.sh
+  echo 'quin ALL=(root) NOPASSWD: /usr/local/bin/backup.sh' > /etc/sudoers.d/quin
+  echo 'sam ALL=(appsvc) ALL' > /etc/sudoers.d/sam
+  echo 'uma ALL=(root) NOPASSWD: /usr/bin/last' > /etc/sudoers.d/uma
+  rm /etc/sudoers.d/vic
+  echo 'zed ALL=(root) NOPASSWD: /usr/bin/df -h' > /etc/sudoers.d/zed       # arguments in the rule must match exactly
+  visudo -c | tee /root/sudoers-check.txt
+  getent group wheel | cut -d: -f4 | tr ',' '\n' > /root/wheel-members.txt
+  chmod 0440 /etc/sudoers.d/*
+  ```
+  - Prefer `visudo -f /etc/sudoers.d/NAME` so a typo is caught before it locks everyone out; the `echo` form is shorter
+    but unchecked, so finish with `visudo -c`.
+  - Files in `/etc/sudoers.d` must not contain a dot or end with `~`, or sudo silently ignores them.
+  - `NOPASSWD:` belongs in front of the command list; `(appsvc)` is the run-as part and replaces the default `(root)`.
+  - A rule stays in force until the file is removed or edited, so withdrawing a right means deleting the line, not just
+    removing the user from a group.
+  - Needs verification on a real RHEL 10 VM: the `sudo -l` wording used by the `evan`, `sam` and `karl` checks, the path
+    `/usr/sbin/ip` (RHEL 10 may place it in `/usr/bin`), and that `visudo -c` prints `parsed OK`.
+tags: [sudo, sudoers, privileges]

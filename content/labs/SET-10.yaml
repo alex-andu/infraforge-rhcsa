@@ -1,0 +1,205 @@
+id: SET-10
+title: "Task set 10: the shell environment and documentation"
+version: 1
+mode: independent
+level: foundation
+minutes: 45
+summary: Twenty independent tasks on variables, aliases, PATH, profile files, quoting, exit status, command lookup, man pages, banners and /etc/skel.
+story: |
+  New staff land on **servera** next week and the shell environment must be ready. Each ticket concerns one user or one file, so
+  the order is free. Whatever you set must show up in a fresh login shell of the user, not only in your current session. The
+  accounts `ann`, `bob`, `cat`, `dan` and `eve` exist.
+objectives: [TOOLS-01, TOOLS-11, TOOLS-02, TOOLS-05]
+skills: [shell-basics, documentation]
+commands: [man, whatis, mandb, su]
+prerequisites: [FUND-01]
+learning:
+  - Set variables and aliases for one user or for everybody, in the right startup file
+  - Extend PATH and read exit status
+  - Use quoting and command substitution correctly
+  - Find documentation and command locations
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: local-users, with: { users: ann bob cat dan eve } }
+  - { component: directory, with: { path: /root/s, mode: "0755" } }
+tasks:
+  - id: editor
+    title: A variable for one user
+    description: In every login shell of `ann` the variable `EDITOR` must be set to `vim`.
+    skills: [shell-basics]
+    checks:
+      - { type: command, run: "su - ann -c 'echo \"$EDITOR\"' | grep -qx vim", label: "ann's login shell has EDITOR=vim" }
+
+  - id: alias-user
+    title: An alias for one user
+    description: In interactive shells of `bob` the alias `ll2` must run `ls -l`.
+    skills: [shell-basics]
+    checks:
+      - { type: command, run: "su - bob -c 'bash -ic \"alias ll2\"' 2>/dev/null | grep -q \"alias ll2='ls -l'\"", label: "bob has the alias ll2" }
+
+  - id: path-extra
+    title: Extend PATH
+    description: Create the directory `/opt/tools/bin` and add it to the `PATH` of `cat`'s login shell. Other users are not affected.
+    skills: [shell-basics]
+    checks:
+      - { type: path_exists, path: /opt/tools/bin, kind: dir }
+      - { type: command, run: "su - cat -c 'echo $PATH' | tr ':' '\\n' | grep -qx /opt/tools/bin", label: "/opt/tools/bin is in cat's PATH" }
+      - { type: command, run: "! su - dan -c 'echo $PATH' | tr ':' '\\n' | grep -qx /opt/tools/bin", label: "dan's PATH is unchanged" }
+
+  - id: all-users-var
+    title: A variable for everybody
+    description: Every user's login shell must have the variable `COMPANY` set to `Contoso`. Use a file in the directory meant for this purpose.
+    skills: [shell-basics]
+    checks:
+      - { type: command, run: "su - dan -c 'echo \"$COMPANY\"' | grep -qx Contoso", label: "dan sees COMPANY=Contoso" }
+      - { type: command, run: "su - eve -c 'echo \"$COMPANY\"' | grep -qx Contoso", label: "eve sees COMPANY=Contoso" }
+
+  - id: history
+    title: A longer history
+    description: In `eve`'s login shell the history size (`HISTSIZE`) must be **5000**.
+    skills: [shell-basics]
+    checks:
+      - { type: command, run: "su - eve -c 'bash -ic \"echo \\$HISTSIZE\"' 2>/dev/null | grep -qx 5000", label: "eve's interactive shell has HISTSIZE=5000" }
+
+  - id: date-sub
+    title: Command substitution
+    description: Write today's date as `YYYY-MM-DD` (one line, nothing else) into **`/root/s/06.txt`**.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/s/06.txt, reference: "date +%F", sort: false }
+
+  - id: quoting
+    title: Quotes
+    description: 'Create **`/root/s/07.txt`** containing exactly the line `$HOME is "home"` - the dollar sign must not be expanded.'
+    skills: [shell-basics]
+    checks:
+      - { type: command, run: "[ \"$(cat /root/s/07.txt)\" = '$HOME is \"home\"' ]", label: "07.txt holds the literal text" }
+
+  - id: whatis
+    title: A one-line description
+    description: Make sure the manual page index is up to date, then save the one-line description of `passwd` (as `whatis passwd` prints it) in **`/root/s/08.txt`**.
+    skills: [documentation]
+    checks:
+      - { type: output_file, path: /root/s/08.txt, reference: "whatis passwd", sort: false }
+
+  - id: docs-dir
+    title: Package documentation
+    description: Save the names of the entries in the documentation directory of the `chrony` package (below `/usr/share/doc`), one per line, in **`/root/s/09.txt`**.
+    skills: [documentation]
+    checks:
+      - { type: output_file, path: /root/s/09.txt, reference: "ls -1 /usr/share/doc/chrony" }
+
+  - id: exit-status
+    title: Read an exit status
+    description: Run `grep -q nosuchtext /etc/hostname` and save its exit status (only the number) in **`/root/s/10.txt`**.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/s/10.txt, reference: "grep -q nosuchtext /etc/hostname; echo $?", sort: false }
+
+  - id: which-ls
+    title: Where does the program live?
+    description: Save the path of the `ls` program file (not an alias) in **`/root/s/11.txt`**.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/s/11.txt, reference: "type -P ls", sort: false }
+
+  - id: motd
+    title: A message of the day
+    description: The file that is shown after login must contain the line `Authorized use only - activity is logged`.
+    skills: [shell-basics]
+    checks:
+      - { type: file_contains, path: /etc/motd, pattern: "Authorized use only - activity is logged", fixed: true }
+
+  - id: issue
+    title: A pre-login banner
+    description: The text shown before the login prompt on the console (`/etc/issue`) must contain the line `Property of Contoso`.
+    skills: [shell-basics]
+    checks:
+      - { type: file_contains, path: /etc/issue, pattern: "Property of Contoso", fixed: true }
+
+  - id: skel
+    title: A file for every new user
+    description: Every account created from now on must get a file `README.txt` in its home directory. Prove it by creating the user **`newbie`**.
+    skills: [shell-basics, users]
+    checks:
+      - { type: user_exists, user: newbie }
+      - { type: path_exists, path: /home/newbie/README.txt, kind: file }
+
+  - id: alias-all
+    title: An alias for everybody
+    description: In every user's interactive shell the alias `lt` must run `ls -lt`.
+    skills: [shell-basics]
+    checks:
+      - { type: command, run: "su - eve -c 'bash -ic \"alias lt\"' 2>/dev/null | grep -q \"alias lt='ls -lt'\"", label: "eve has the alias lt" }
+      - { type: command, run: "su - dan -c 'bash -ic \"alias lt\"' 2>/dev/null | grep -q \"alias lt='ls -lt'\"", label: "dan has the alias lt" }
+
+  - id: su-dash
+    title: What does a login shell see?
+    description: Save what `su - ann -c pwd` prints in **`/root/s/15.txt`**.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/s/15.txt, reference: "su - ann -c pwd", sort: false }
+
+  - id: arithmetic
+    title: Shell arithmetic
+    description: Save the result of 17 times 3, computed by the shell (`$(( ))`), in **`/root/s/16.txt`**.
+    skills: [shell-basics]
+    checks:
+      - { type: output_file, path: /root/s/16.txt, reference: "echo 51", sort: false }
+
+  - id: root-var
+    title: A variable for root
+    description: In root's login shell the variable `LAB_MODE` must be set to `training`.
+    skills: [shell-basics]
+    checks:
+      - { type: command, run: "su - root -c 'echo \"$LAB_MODE\"' | grep -qx training", label: "root's login shell has LAB_MODE=training" }
+
+  - id: for-loop
+    title: A loop on the command line
+    description: In the new directory **`/root/s/rep`** create the three empty files `report-jan.txt`, `report-feb.txt` and `report-mar.txt`.
+    skills: [shell-basics]
+    checks:
+      - { type: path_exists, path: /root/s/rep/report-jan.txt, kind: file }
+      - { type: path_exists, path: /root/s/rep/report-feb.txt, kind: file }
+      - { type: path_exists, path: /root/s/rep/report-mar.txt, kind: file }
+
+  - id: man-section
+    title: Which manual section?
+    description: Save the manual sections in which a page named `crontab` exists, one number or section name per line, sorted and without duplicates, in **`/root/s/19.txt`**.
+    skills: [documentation]
+    checks:
+      - { type: output_file, path: /root/s/19.txt, reference: "man -f crontab 2>/dev/null | awk '{ gsub(/[()]/, \"\", $2); print $2 }' | sort -u" }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  ```bash
+  echo 'export EDITOR=vim' >> /home/ann/.bash_profile        # login shells; ~/.bashrc also works because .bash_profile sources it
+  echo "alias ll2='ls -l'" >> /home/bob/.bashrc
+  mkdir -p /opt/tools/bin; echo 'export PATH=$PATH:/opt/tools/bin' >> /home/cat/.bash_profile
+  echo 'export COMPANY=Contoso' > /etc/profile.d/company.sh
+  echo 'export HISTSIZE=5000' >> /home/eve/.bashrc
+  date +%F > /root/s/06.txt
+  echo '$HOME is "home"' > /root/s/07.txt                       # single quotes keep $ literal
+  mandb -q; whatis passwd > /root/s/08.txt
+  ls -1 /usr/share/doc/chrony > /root/s/09.txt
+  grep -q nosuchtext /etc/hostname; echo $? > /root/s/10.txt
+  type -P ls > /root/s/11.txt
+  echo 'Authorized use only - activity is logged' > /etc/motd
+  echo 'Property of Contoso' >> /etc/issue
+  echo 'Welcome to servera' > /etc/skel/README.txt; useradd newbie
+  echo "alias lt='ls -lt'" > /etc/profile.d/aliases.sh
+  su - ann -c pwd > /root/s/15.txt
+  echo $((17*3)) > /root/s/16.txt
+  echo 'export LAB_MODE=training' >> /root/.bash_profile
+  mkdir /root/s/rep; for m in jan feb mar; do touch /root/s/rep/report-$m.txt; done
+  man -f crontab | awk '{ gsub(/[()]/, "", $2); print $2 }' | sort -u > /root/s/19.txt
+  ```
+  - A variable for one user belongs in that user's `~/.bash_profile` or `~/.bashrc`; for everybody it goes in a `*.sh` file
+    under `/etc/profile.d`, which `/etc/profile` sources for login shells.
+  - Aliases only exist in interactive shells, which is why the checks start `bash -ic`.
+  - `/etc/skel` is copied only when an account is created; existing homes are not touched.
+  - Single quotes keep everything literal; double quotes still expand `$`, backticks and `\`.
+  - Needs verification on a real RHEL 10 VM: that `/etc/profile.d/*.sh` is read by `su -` login shells (it is on RHEL 9),
+    that the `chrony` documentation directory exists, and that `man -f` finds the `crontab` pages once `mandb` has run.
+tags: [shell, environment, profile, documentation]

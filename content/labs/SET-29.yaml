@@ -1,0 +1,236 @@
+id: SET-29
+title: "Task set 29: LVM - physical volumes, volume groups, logical volumes"
+version: 1
+mode: independent
+level: intermediate
+minutes: 70
+summary: "Twenty independent LVM tasks - creating PVs, VGs (with a chosen extent size) and LVs by size, extents and percentage, putting file systems on them, renaming, removing, extending a group and reading LVM facts."
+story: |
+  **servera** has three extra disks. **{{servera.disk1}}** carries twelve empty 200 MiB partitions (`{{servera.disk1}}1` to `{{servera.disk1}}12`) for the creation tickets. On **{{servera.disk2}}** (`{{servera.disk2}}1` to `{{servera.disk2}}6`) six volume groups with one mounted logical volume each already exist, and **{{servera.disk3}}** has an empty partition `{{servera.disk3}}1` and a ready-made group in `{{servera.disk3}}4`. Every ticket names its own partitions, names and mount points, so the order is free. File systems you create must be mounted persistently.
+objectives: ["STOR-02", "STOR-03", "STOR-04", "FS-04"]
+skills: ["lvm", "fstab"]
+commands: ["pvcreate", "vgcreate", "lvcreate", "vgextend", "lvs", "vgs", "pvs", "vgdisplay", "lvremove"]
+prerequisites: ["STG-01"]
+learning:
+  - "Create PVs, VGs and LVs"
+  - "Choose the extent size and size an LV in MiB, extents or percent"
+  - "Put file systems on LVs and mount them persistently"
+  - "Rename and remove LVM objects, extend a VG, read LVM facts"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-storage", "role": "Storage server"}
+setup:
+  - {"component": "raw-partitions", "with": {"disk": "{{servera.disk1}}", "count": 12, "size_mib": 200, "prefix": "lv"}}
+  - {"component": "raw-partitions", "with": {"disk": "{{servera.disk2}}", "count": 6, "size_mib": 300, "prefix": "old"}}
+  - {"component": "raw-partitions", "with": {"disk": "{{servera.disk3}}", "count": 4, "size_mib": 300, "prefix": "e"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}1", "vg": "oldvg1", "lv": "data1", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/srv/ol1"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}2", "vg": "vgr", "lv": "oldlv", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/srv/olr"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}3", "vg": "vgx", "lv": "rmlv", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/srv/rm"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}4", "vg": "vgy", "lv": "dellv", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/srv/del"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}5", "vg": "vgfree", "lv": "lvbase", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/srv/free"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}6", "vg": "vgext", "lv": "lvext", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/srv/ext"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk3}}4", "vg": "vgrep", "lv": "lvrep", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/srv/rep"}}
+  - {"component": "directory", "with": {"path": "/root/l"}}
+tasks:
+  - id: pv-one
+    title: "One physical volume"
+    description: "Initialise **{{servera.disk1}}1** as an LVM physical volume."
+    skills: ["lvm"]
+    checks:
+      - {"type": "pv", "device": "{{servera.disk1}}1"}
+
+  - id: pv-two
+    title: "Two physical volumes"
+    description: "Initialise **{{servera.disk1}}2** and **{{servera.disk1}}3** as LVM physical volumes (no volume group yet)."
+    skills: ["lvm"]
+    checks:
+      - {"type": "pv", "device": "{{servera.disk1}}2"}
+      - {"type": "pv", "device": "{{servera.disk1}}3"}
+
+  - id: vg-one
+    title: "A volume group"
+    description: "Create the volume group **`vga`** on **{{servera.disk1}}4**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "vg", "vg": "vga", "pvs": ["{{servera.disk1}}4"]}
+      - {"type": "pv", "device": "{{servera.disk1}}4", "vg": "vga"}
+
+  - id: vg-pe
+    title: "A volume group with 8 MiB extents"
+    description: "Create the volume group **`vgb`** on **{{servera.disk1}}5** with a physical extent size of **8 MiB**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "vg", "vg": "vgb", "pe_size_mib": 8, "pvs": ["{{servera.disk1}}5"]}
+
+  - id: vg-two
+    title: "A group over two partitions"
+    description: "Create the volume group **`vgc`** from **{{servera.disk1}}6** and **{{servera.disk1}}7**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "vg", "vg": "vgc", "pvs": ["{{servera.disk1}}6", "{{servera.disk1}}7"]}
+      - {"type": "vg", "vg": "vgc", "min_mib": 380}
+
+  - id: lv-mib
+    title: "A logical volume of 100 MiB"
+    description: "On **{{servera.disk1}}8** create the volume group **`vgd`** and in it the logical volume **`lvd`** of **100 MiB**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "vg", "vg": "vgd", "pvs": ["{{servera.disk1}}8"]}
+      - {"type": "lv", "vg": "vgd", "lv": "lvd", "size_mib": 100}
+
+  - id: lv-extents
+    title: "A logical volume of 25 extents"
+    description: "On **{{servera.disk1}}9** create the volume group **`vge`** (default extent size) and in it the logical volume **`lve`** of exactly **25 extents**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "vg", "vg": "vge", "pvs": ["{{servera.disk1}}9"]}
+      - {"type": "lv", "vg": "vge", "lv": "lve", "extents": 25}
+
+  - id: lv-percent
+    title: "Half of a group"
+    description: "On **{{servera.disk1}}10** create the volume group **`vgf`** and in it the logical volume **`lvf`** using **50 %** of the group (the whole group counts, not only the free space)."
+    skills: ["lvm"]
+    checks:
+      - {"type": "vg", "vg": "vgf", "pvs": ["{{servera.disk1}}10"]}
+      - {"type": "lv", "vg": "vgf", "lv": "lvf", "min_mib": 90, "max_mib": 102}
+
+  - id: lv-xfs
+    title: "An XFS volume mounted at boot"
+    description: "On **{{servera.disk1}}11** create the group **`vgg`**, the volume **`lvg`** (**120 MiB**) with an **XFS** file system and mount it persistently by UUID at **`/lvm/g`**."
+    skills: ["lvm", "fstab"]
+    checks:
+      - {"type": "lv", "vg": "vgg", "lv": "lvg", "size_mib": 120}
+      - {"type": "filesystem", "device": "/dev/vgg/lvg", "fstype": "xfs"}
+      - {"type": "fstab", "mountpoint": "/lvm/g", "by": "uuid", "fstype": "xfs"}
+      - {"type": "mount", "mountpoint": "/lvm/g", "fstype": "xfs"}
+
+  - id: lv-ext4
+    title: "An ext4 volume mounted by label"
+    description: "On **{{servera.disk1}}12** create the group **`vgh`**, the volume **`lvh`** (**100 MiB**) with an **ext4** file system labeled **`LVH`** and mount it persistently by label at **`/lvm/h`**."
+    skills: ["lvm", "fstab"]
+    checks:
+      - {"type": "lv", "vg": "vgh", "lv": "lvh", "size_mib": 100}
+      - {"type": "filesystem", "device": "/dev/vgh/lvh", "fstype": "ext4", "fs_label": "LVH"}
+      - {"type": "fstab", "mountpoint": "/lvm/h", "by": "label", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/lvm/h", "fstype": "ext4"}
+
+  - id: rename-vg
+    title: "Rename a volume group"
+    description: "Rename the volume group **`oldvg1`** to **`newvg1`**. Its logical volume `data1` is mounted at `/srv/ol1` by UUID and must be mounted afterwards, with the data intact."
+    skills: ["lvm"]
+    checks:
+      - {"type": "vg", "vg": "newvg1", "pvs": ["{{servera.disk2}}1"]}
+      - {"type": "vg", "vg": "oldvg1", "present": false}
+      - {"type": "lv", "vg": "newvg1", "lv": "data1", "size_mib": 100}
+      - {"type": "mount", "mountpoint": "/srv/ol1", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/srv/ol1/IMPORTANT.txt", "pattern": "."}
+
+  - id: rename-lv
+    title: "Rename a logical volume"
+    description: "In the group **`vgr`** rename the logical volume `oldlv` to **`newlv`**. The file system stays mounted at `/srv/olr` with its data."
+    skills: ["lvm"]
+    checks:
+      - {"type": "lv", "vg": "vgr", "lv": "newlv", "size_mib": 100}
+      - {"type": "lv", "vg": "vgr", "lv": "oldlv", "present": false}
+      - {"type": "mount", "mountpoint": "/srv/olr", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/srv/olr/IMPORTANT.txt", "pattern": "."}
+
+  - id: remove-lv
+    title: "Remove a logical volume"
+    description: "Remove the logical volume `rmlv` of the group **`vgx`** completely: unmount `/srv/rm`, remove its line from `/etc/fstab`, then remove the volume. The group itself stays."
+    skills: ["lvm"]
+    checks:
+      - {"type": "lv", "vg": "vgx", "lv": "rmlv", "present": false}
+      - {"type": "vg", "vg": "vgx"}
+      - {"type": "mount", "mountpoint": "/srv/rm", "mounted": false}
+      - {"type": "command", "run": "! grep -v '^#' /etc/fstab | awk '{print $2}' | grep -qx /srv/rm", "label": "No fstab line for /srv/rm"}
+
+  - id: remove-vg
+    title: "Remove a whole group"
+    description: "Dismantle the group **`vgy`**: unmount `/srv/del`, remove its fstab line, remove the logical volume, the volume group and finally the physical volume label on **{{servera.disk2}}4**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "vg", "vg": "vgy", "present": false}
+      - {"type": "pv", "device": "{{servera.disk2}}4", "present": false}
+      - {"type": "command", "run": "! grep -v '^#' /etc/fstab | awk '{print $2}' | grep -qx /srv/del", "label": "No fstab line for /srv/del"}
+
+  - id: second-lv
+    title: "A second volume in a used group"
+    description: "The group **`vgfree`** has one logical volume (`lvbase`, mounted at `/srv/free`) and free space. Create a second volume **`lv2`** of **80 MiB** with an XFS file system, mounted persistently by UUID at **`/srv/lv2`**. Do not touch `lvbase`."
+    skills: ["lvm", "fstab"]
+    checks:
+      - {"type": "lv", "vg": "vgfree", "lv": "lv2", "size_mib": 80}
+      - {"type": "filesystem", "device": "/dev/vgfree/lv2", "fstype": "xfs"}
+      - {"type": "fstab", "mountpoint": "/srv/lv2", "by": "uuid"}
+      - {"type": "mount", "mountpoint": "/srv/lv2", "fstype": "xfs"}
+      - {"type": "lv", "vg": "vgfree", "lv": "lvbase", "size_mib": 100}
+
+  - id: vg-extend
+    title: "Add a disk to a group"
+    description: "The group **`vgext`** needs more space. Make **{{servera.disk3}}1** a physical volume and add it to the group. Leave `lvext` and its mount at `/srv/ext` alone."
+    skills: ["lvm"]
+    checks:
+      - {"type": "pv", "device": "{{servera.disk3}}1", "vg": "vgext"}
+      - {"type": "pv", "device": "{{servera.disk2}}6", "vg": "vgext"}
+      - {"type": "vg", "vg": "vgext", "min_mib": 550}
+      - {"type": "mount", "mountpoint": "/srv/ext", "fstype": "xfs"}
+
+  - id: report-vgsize
+    title: "Record the size of a group"
+    description: "Write the size of the group **`vgrep`** in MiB (only the number, as `vgs --units m --nosuffix -o vg_size` prints it) into **`/root/l/17.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/17.txt", "reference": "vgs --noheadings --units m --nosuffix -o vg_size vgrep | tr -d ' '", "sort": false}
+
+  - id: report-lvpath
+    title: "Record the path of a volume"
+    description: "Write the device path of the logical volume `lvrep` in `vgrep` (as `lvs -o lv_path` prints it) into **`/root/l/18.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/18.txt", "reference": "lvs --noheadings -o lv_path vgrep/lvrep | tr -d ' '", "sort": false}
+
+  - id: report-pvcount
+    title: "Count the physical volumes"
+    description: "Write the number of physical volumes in the group **`vgrep`** (only the number) into **`/root/l/19.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/19.txt", "reference": "vgs --noheadings -o pv_count vgrep | tr -d ' '", "sort": false}
+
+  - id: report-free
+    title: "Record the free space of a group"
+    description: "Write the free space of the group **`vgrep`** in MiB (only the number, `vg_free` with `--units m --nosuffix`) into **`/root/l/20.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/l/20.txt", "reference": "vgs --noheadings --units m --nosuffix -o vg_free vgrep | tr -d ' '", "sort": false}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  pvcreate {{servera.disk1}}1; pvcreate {{servera.disk1}}2 {{servera.disk1}}3
+  vgcreate vga {{servera.disk1}}4
+  vgcreate -s 8M vgb {{servera.disk1}}5
+  vgcreate vgc {{servera.disk1}}6 {{servera.disk1}}7                                     # pvcreate is done implicitly by vgcreate
+  vgcreate vgd {{servera.disk1}}8; lvcreate -n lvd -L 100M vgd
+  vgcreate vge {{servera.disk1}}9; lvcreate -n lve -l 25 vge                 # -l counts extents
+  vgcreate vgf {{servera.disk1}}10; lvcreate -n lvf -l 50%VG vgf
+  vgcreate vgg {{servera.disk1}}11; lvcreate -n lvg -L 120M vgg; mkfs.xfs /dev/vgg/lvg; mkdir -p /lvm/g
+  echo "UUID=$(blkid -s UUID -o value /dev/vgg/lvg) /lvm/g xfs defaults 0 0" >> /etc/fstab; mount /lvm/g
+  vgcreate vgh {{servera.disk1}}12; lvcreate -n lvh -L 100M vgh; mkfs.ext4 -L LVH /dev/vgh/lvh; mkdir -p /lvm/h
+  echo "LABEL=LVH /lvm/h ext4 defaults 0 0" >> /etc/fstab; mount /lvm/h
+  vgrename oldvg1 newvg1                                        # fstab uses the UUID of the file system, so it keeps working
+  lvrename vgr oldlv newlv
+  umount /srv/rm; sed -i '\#/srv/rm#d' /etc/fstab; lvremove -y vgx/rmlv
+  umount /srv/del; sed -i '\#/srv/del#d' /etc/fstab; lvremove -y vgy/dellv; vgremove vgy; pvremove {{servera.disk2}}4
+  lvcreate -n lv2 -L 80M vgfree; mkfs.xfs /dev/vgfree/lv2; mkdir -p /srv/lv2
+  echo "UUID=$(blkid -s UUID -o value /dev/vgfree/lv2) /srv/lv2 xfs defaults 0 0" >> /etc/fstab; mount /srv/lv2
+  vgextend vgext {{servera.disk3}}1                                         # initialises the PV if needed
+  vgs --noheadings --units m --nosuffix -o vg_size vgrep | tr -d ' ' > /root/l/17.txt
+  lvs --noheadings -o lv_path vgrep/lvrep | tr -d ' ' > /root/l/18.txt
+  vgs --noheadings -o pv_count vgrep | tr -d ' ' > /root/l/19.txt
+  vgs --noheadings --units m --nosuffix -o vg_free vgrep | tr -d ' ' > /root/l/20.txt
+  systemctl daemon-reload
+  - `vgcreate` runs `pvcreate` for partitions that are not yet physical volumes; `vgextend` does the same.
+  - `-L` sizes in bytes/MiB, `-l` in extents or percentages (`%VG`, `%FREE`, `%PVS`).
+  - Renaming a VG or LV changes the `/dev/vg/lv` and `/dev/mapper` names; a UUID-based fstab line is unaffected, a line with the old path would break.
+  - Remove in order: unmount, fstab line, `lvremove`, `vgremove`, `pvremove`.
+  - Needs verification on a real RHEL 10 VM: the exact size reported for `vgrep`, the 8 MiB extent group sizes (`min_mib` and `max_mib` assumptions in the tickets), that `lvs -o lv_path` prints `/dev/vgrep/lvrep`, and that `vgrename` leaves the fstab UUID mount working after a reboot.
+tags: [lvm, pv, vg, lv]

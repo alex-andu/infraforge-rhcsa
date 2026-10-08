@@ -1,0 +1,221 @@
+id: SET-16
+title: "Task set 16: boot targets, GRUB and kernel arguments"
+version: 1
+mode: independent
+level: intermediate
+minutes: 50
+summary: "Twenty independent boot-configuration tasks over SSH - default target, kernel arguments on all or one entry, GRUB defaults, a custom target and boot reports."
+story: |
+  **servera** is being prepared for a maintenance window. Every ticket is separate; kernel argument changes are made with the tool meant for it and must be present on the next boot. Nothing here requires the console, and nothing may leave the machine unable to boot.
+objectives: ["RUN-01", "RUN-02", "DEPLOY-03", "DEPLOY-06"]
+skills: ["boot", "systemd"]
+commands: ["grubby", "systemctl", "shutdown"]
+prerequisites: ["BOOT-02"]
+learning:
+  - "Set the default target and read the active one"
+  - "Add and remove kernel arguments for all entries or one"
+  - "Change GRUB defaults and regenerate its configuration"
+  - "Cancel a pending shutdown"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "Server to administer"}
+setup:
+  - {"component": "xtb-simple-service", "with": {"name": "lab-boot", "title": "Boot service lab", "enabled": false, "started": false}}
+  - {"component": "directory", "with": {"path": "/root/b"}}
+faults:
+  - {"component": "exam-boot-arg-added", "with": {"arg": "loglevel=7"}}
+  - {"component": "exam-boot-arg-added", "with": {"arg": "printk.time=1"}}
+  - {"component": "exam-scheduled-reboot", "with": {"minutes": 600}}
+tasks:
+  - id: default-target
+    title: "Default target"
+    description: "The machine must boot into the multi-user (text) target by default."
+    skills: ["boot"]
+    checks:
+      - {"type": "default_target", "target": "multi-user.target"}
+
+  - id: arg-audit
+    title: "Add a kernel argument everywhere"
+    description: "Add `audit=1` to every installed boot entry."
+    skills: ["boot"]
+    checks:
+      - {"type": "kernel_arg", "arg": "audit=1"}
+
+  - id: arg-thp
+    title: "Another argument"
+    description: "Add `transparent_hugepage=never` to every installed boot entry."
+    skills: ["boot"]
+    checks:
+      - {"type": "kernel_arg", "arg": "transparent_hugepage=never"}
+
+  - id: arg-remove-1
+    title: "Remove an unwanted argument"
+    description: "Remove `loglevel=7` from every boot entry."
+    skills: ["boot"]
+    checks:
+      - {"type": "kernel_arg", "arg": "loglevel=7", "present": false}
+
+  - id: arg-remove-2
+    title: "Remove another"
+    description: "Remove `printk.time=1` from every boot entry."
+    skills: ["boot"]
+    checks:
+      - {"type": "kernel_arg", "arg": "printk.time=1", "present": false}
+
+  - id: arg-two
+    title: "Two arguments in one command"
+    description: "Add `panic=30` and `numa_balancing=disable` to every boot entry."
+    skills: ["boot"]
+    checks:
+      - {"type": "kernel_arg", "arg": "panic=30"}
+      - {"type": "kernel_arg", "arg": "numa_balancing=disable"}
+
+  - id: report-default
+    title: "Record the default target"
+    description: "Write the default target name (as `systemctl get-default` prints it) into **`/root/b/01.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/01.txt", "reference": "systemctl get-default", "sort": false}
+
+  - id: report-targets
+    title: "List all target units"
+    description: "Write the names of all installed target unit files, sorted, one per line (first column of `systemctl list-unit-files --type=target`, without the header and footer), into **`/root/b/02.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/02.txt", "reference": "systemctl list-unit-files --type=target --no-legend | awk '{print $1}' | sort", "sort": false}
+
+  - id: report-kernel
+    title: "The default kernel"
+    description: "Write the path of the default kernel (as `grubby --default-kernel` prints it) into **`/root/b/03.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/03.txt", "reference": "grubby --default-kernel", "sort": false}
+
+  - id: report-root
+    title: "The root device argument"
+    description: "Write the `root=` line that `grubby --info=DEFAULT` prints for the default entry into **`/root/b/04.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/04.txt", "reference": "grubby --info=DEFAULT | grep '^root='", "sort": false}
+
+  - id: report-images
+    title: "Installed kernel images"
+    description: "Write the file names (not the paths) of the files `/boot/vmlinuz-*`, sorted, into **`/root/b/05.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/05.txt", "reference": "ls /boot/vmlinuz-* | xargs -n1 basename | sort", "sort": false}
+
+  - id: report-running
+    title: "The running kernel"
+    description: "Write the release of the running kernel (`uname -r`) into **`/root/b/06.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/06.txt", "reference": "uname -r", "sort": false, "persistent": false}
+
+  - id: grub-timeout
+    title: "GRUB menu timeout"
+    description: "The GRUB menu must wait **7** seconds. Change the default configuration and regenerate the GRUB configuration file so the change is in effect at the next boot."
+    skills: ["boot"]
+    checks:
+      - {"type": "file_contains", "path": "/etc/default/grub", "pattern": "^GRUB_TIMEOUT=7\\s*$"}
+      - {"type": "command", "run": "grep -rqE '^\\s*set timeout=7\\b|timeout=7' /boot/grub2/grub.cfg /boot/efi/EFI/redhat/grub.cfg 2>/dev/null", "label": "The generated GRUB configuration uses timeout 7"}
+
+  - id: custom-target
+    title: "A custom target"
+    description: "Create the target unit `lab.target` in `/etc/systemd/system`: it requires and starts after `multi-user.target`, and it can be isolated (`AllowIsolate=yes`). Do not make it the default."
+    skills: ["boot"]
+    checks:
+      - {"type": "path_exists", "path": "/etc/systemd/system/lab.target", "kind": "file"}
+      - {"type": "command", "run": "systemctl show -p AllowIsolate --value lab.target | grep -qx yes", "label": "lab.target allows isolation"}
+      - {"type": "command", "run": "systemctl show -p Requires --value lab.target | tr ' ' '\\n' | grep -qx multi-user.target", "label": "lab.target requires multi-user.target"}
+      - {"type": "default_target", "target": "multi-user.target"}
+
+  - id: boot-service
+    title: "Start a service at boot"
+    description: "`lab-boot.service` must start in the normal multi-user boot, now and after a reboot."
+    skills: ["boot"]
+    checks:
+      - {"type": "service", "unit": "lab-boot.service", "active": true, "enabled": true}
+      - {"type": "command", "run": "systemctl list-dependencies --plain multi-user.target | grep -q lab-boot.service", "label": "lab-boot is pulled in by multi-user.target"}
+
+  - id: report-runlevel
+    title: "Record the run level"
+    description: "Write the output of the `runlevel` command into **`/root/b/09.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/09.txt", "reference": "runlevel", "sort": false, "persistent": false}
+
+  - id: cancel-reboot
+    title: "Cancel a scheduled reboot"
+    description: "Somebody scheduled a reboot for later. Cancel it, so that the machine stays up."
+    skills: ["boot"]
+    checks:
+      - {"type": "command", "run": "! test -e /run/systemd/shutdown/scheduled", "label": "No shutdown is scheduled", "persistent": false}
+
+  - id: default-link
+    title: "Where the default target points"
+    description: "Write the target of the symbolic link `/etc/systemd/system/default.target` (as `readlink` prints it) into **`/root/b/11.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/11.txt", "reference": "readlink /etc/systemd/system/default.target", "sort": false}
+
+  - id: arg-default-only
+    title: "One entry only"
+    description: "Add `lab.marker=1` to the default boot entry only, not to the others."
+    skills: ["boot"]
+    checks:
+      - {"type": "command", "run": "grubby --info=DEFAULT | grep '^args=' | grep -qw 'lab.marker=1'", "label": "The default entry has lab.marker=1"}
+
+  - id: grub-defaults
+    title: "Argument for future kernels"
+    description: "Add `lab.audit=on` to the `GRUB_CMDLINE_LINUX` line in `/etc/default/grub`, so that it is used for kernels installed from now on. Keep the other arguments on that line."
+    skills: ["boot"]
+    checks:
+      - {"type": "file_contains", "path": "/etc/default/grub", "pattern": "^GRUB_CMDLINE_LINUX=\".*lab\\.audit=on.*\""}
+      - {"type": "file_contains", "path": "/etc/default/grub", "pattern": "^GRUB_CMDLINE_LINUX=\".*\\S.*\""}
+
+  - id: report-grubenv
+    title: "Saved GRUB environment"
+    description: "Write the output of `grub2-editenv list` into **`/root/b/14.txt`**."
+    skills: ["boot"]
+    checks:
+      - {"type": "output_file", "path": "/root/b/14.txt", "reference": "grub2-editenv list", "sort": false}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  systemctl set-default multi-user.target
+  grubby --update-kernel=ALL --args="audit=1"
+  grubby --update-kernel=ALL --args="transparent_hugepage=never"
+  grubby --update-kernel=ALL --remove-args="loglevel=7"
+  grubby --update-kernel=ALL --remove-args="printk.time=1"
+  grubby --update-kernel=ALL --args="panic=30 numa_balancing=disable"
+  mkdir -p /root/b
+  systemctl get-default > /root/b/01.txt
+  systemctl list-unit-files --type=target --no-legend | awk '{print $1}' | sort > /root/b/02.txt
+  grubby --default-kernel > /root/b/03.txt
+  grubby --info=DEFAULT | grep '^root=' > /root/b/04.txt
+  ls /boot/vmlinuz-* | xargs -n1 basename | sort > /root/b/05.txt
+  uname -r > /root/b/06.txt
+  sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=7/' /etc/default/grub
+  grub2-mkconfig -o /boot/grub2/grub.cfg        # on a UEFI machine the stub in /boot/efi is not regenerated by hand on RHEL
+  cat > /etc/systemd/system/lab.target <<'EOF'
+  [Unit]
+  Description=Lab target
+  Requires=multi-user.target
+  After=multi-user.target
+  AllowIsolate=yes
+  EOF
+  systemctl daemon-reload
+  systemctl enable lab-boot
+  systemctl start lab-boot
+  runlevel > /root/b/09.txt
+  shutdown -c
+  readlink /etc/systemd/system/default.target > /root/b/11.txt
+  grubby --update-kernel=DEFAULT --args="lab.marker=1"
+  sed -i 's/^\(GRUB_CMDLINE_LINUX="[^"]*\)"/\1 lab.audit=on"/' /etc/default/grub
+  grub2-editenv list > /root/b/14.txt
+  - `grubby --update-kernel=ALL` changes every boot entry file under `/boot/loader/entries` (BLS); `/etc/default/grub` only affects entries generated later.
+  - `systemctl set-default` links `default.target`; `isolate` changes the target only until the next boot.
+  - `shutdown -c` cancels a scheduled shutdown; the schedule is kept in memory and in `/run`.
+  - Needs verification on a real RHEL 10 VM: where the generated `grub.cfg` lives on the lab template (BIOS or UEFI) and whether the `timeout=7` check finds it; the `grubby --info=DEFAULT` output format; `grub2-editenv list` output on this template.
+tags: [boot, grub, targets, grubby]

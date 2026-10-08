@@ -1,0 +1,418 @@
+id: SET-12
+title: "Task set 12: scripts that repeat (for, while, until)"
+version: 1
+mode: independent
+level: intermediate
+minutes: 60
+summary: "Twenty small scripts built around loops: counting, arguments, files read line by line, standard input and generated sequences."
+story: |
+  More helper commands for **servera**, this time all built around loops. Each ticket names the script in `/usr/local/bin`, what it prints and the exit status. The grader runs each script with several inputs. The tickets are independent; sample data lives in `/srv/loop`. Start each script with `#!/bin/bash` and make it executable.
+objectives: [SCRIPT-01, SCRIPT-02, SCRIPT-03, SCRIPT-04]
+skills: [shell-scripting]
+commands: [bash, test]
+prerequisites: [SCRIPT-01]
+learning:
+  - Use C-style and list for loops, while read and until
+  - Loop over "$@" without breaking arguments that contain spaces
+  - Read files line by line without losing whitespace
+  - Build up output in a variable and print it once
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server to administer }
+setup:
+  - { component: file-content, with: { path: /srv/loop/data.txt, content: "alpha\nbeta\ngamma" } }
+  - { component: file-content, with: { path: /srv/loop/dir/one.txt, content: "1" } }
+  - { component: file-content, with: { path: /srv/loop/dir/two.txt, content: "2" } }
+  - { component: file-content, with: { path: /srv/loop/dir/three.log, content: "3" } }
+  - { component: file-content, with: { path: /srv/loop/two-lines.txt, content: "x\ny" } }
+  - { component: directory, with: { path: /srv/loop/dir/subdir } }
+tasks:
+  - id: countdown
+    title: "Count down"
+    description: "Write `/usr/local/bin/countdown`. For an integer N it prints N, N-1, ... 1 (one per line) and then `liftoff`."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/countdown
+        label: "countdown behaves as specified"
+        runs:
+          - { args: ["3"], stdout_equals: "3\n2\n1\nliftoff" }
+          - { args: ["1"], stdout_equals: "1\nliftoff" }
+
+  - id: sumto
+    title: "Sum 1 to N"
+    description: "Write `/usr/local/bin/sumto`. For a positive integer N it prints 1+2+...+N."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/sumto
+        label: "sumto behaves as specified"
+        runs:
+          - { args: ["10"], stdout_equals: "55" }
+          - { args: ["1"], stdout_equals: "1" }
+          - { args: ["100"], stdout_equals: "5050" }
+
+  - id: repeat
+    title: "Repeat a word"
+    description: "Write `/usr/local/bin/repeat`. `repeat WORD N` prints WORD on N separate lines."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/repeat
+        label: "repeat behaves as specified"
+        runs:
+          - { args: ["hi", "3"], stdout_equals: "hi\nhi\nhi" }
+          - { args: ["x", "1"], stdout_equals: "x" }
+
+  - id: numbered
+    title: "Number the lines"
+    description: "Write `/usr/local/bin/numbered`. For a text file it prints each line prefixed with its number, a colon and a space (`1: first line`). Use a `while read` loop."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/numbered
+        label: "numbered behaves as specified"
+        runs:
+          - { args: ["/srv/loop/data.txt"], stdout_equals: "1: alpha\n2: beta\n3: gamma" }
+
+  - id: eacharg
+    title: "Each argument"
+    description: "Write `/usr/local/bin/eacharg`. It prints every argument on its own line as `arg: VALUE`. Arguments may contain spaces."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/eacharg
+        label: "eacharg behaves as specified"
+        runs:
+          - { args: ["one", "two words", "3"], stdout_equals: "arg: one\narg: two words\narg: 3" }
+          - { args: [], stdout_equals: "" }
+
+  - id: fact
+    title: "Factorial"
+    description: "Write `/usr/local/bin/fact`. For an integer from 0 to 15 it prints its factorial (0 gives 1)."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/fact
+        label: "fact behaves as specified"
+        runs:
+          - { args: ["5"], stdout_equals: "120" }
+          - { args: ["0"], stdout_equals: "1" }
+          - { args: ["10"], stdout_equals: "3628800" }
+
+  - id: evens
+    title: "Even numbers"
+    description: "Write `/usr/local/bin/evens`. For N it prints the even numbers from 2 up to N on one line, separated by single spaces. If there are none it prints nothing."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/evens
+        label: "evens behaves as specified"
+        runs:
+          - { args: ["10"], stdout_equals: "2 4 6 8 10" }
+          - { args: ["7"], stdout_equals: "2 4 6" }
+          - { args: ["1"], stdout_equals: "" }
+
+  - id: table
+    title: "Multiplication table"
+    description: "Write `/usr/local/bin/table`. For N it prints five lines `N x i = result` for i from 1 to 5."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/table
+        label: "table behaves as specified"
+        runs:
+          - { args: ["7"], stdout_equals: "7 x 1 = 7\n7 x 2 = 14\n7 x 3 = 21\n7 x 4 = 28\n7 x 5 = 35" }
+
+  - id: upperlines
+    title: "Upper-case every line"
+    description: "Write `/usr/local/bin/upperlines`. It prints the lines of a file in capital letters, using a loop that reads the file line by line."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/upperlines
+        label: "upperlines behaves as specified"
+        runs:
+          - { args: ["/srv/loop/data.txt"], stdout_equals: "ALPHA\nBETA\nGAMMA" }
+
+  - id: filesin
+    title: "Regular files only"
+    description: "Write `/usr/local/bin/filesin`. For a directory it prints the names (not paths) of the regular files directly inside it, in alphabetical order, one per line. Directories are not listed."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/filesin
+        label: "filesin behaves as specified"
+        runs:
+          - { args: ["/srv/loop/dir"], stdout_equals: "one.txt\nthree.log\ntwo.txt" }
+
+  - id: sumargs
+    title: "Add all arguments"
+    description: "Write `/usr/local/bin/sumargs`. It prints the sum of all its integer arguments, 0 if there are none."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/sumargs
+        label: "sumargs behaves as specified"
+        runs:
+          - { args: ["1", "2", "3"], stdout_equals: "6" }
+          - { args: [], stdout_equals: "0" }
+          - { args: ["-5", "5", "10"], stdout_equals: "10" }
+
+  - id: maxarg
+    title: "Largest argument"
+    description: "Write `/usr/local/bin/maxarg`. It prints the largest of its integer arguments. With no arguments it prints nothing and exits 1."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/maxarg
+        label: "maxarg behaves as specified"
+        runs:
+          - { args: ["3", "9", "4"], expect_exit: 0, stdout_equals: "9" }
+          - { args: ["-5", "-2"], expect_exit: 0, stdout_equals: "-2" }
+          - { args: [], expect_exit: 1, stdout_equals: "" }
+
+  - id: stars
+    title: "A triangle"
+    description: "Write `/usr/local/bin/stars`. For N it prints N lines; line i holds i asterisks."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/stars
+        label: "stars behaves as specified"
+        runs:
+          - { args: ["3"], stdout_equals: "*\n**\n***" }
+          - { args: ["1"], stdout_equals: "*" }
+
+  - id: backwards
+    title: "Arguments in reverse"
+    description: "Write `/usr/local/bin/backwards`. It prints its arguments in reverse order, one per line."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/backwards
+        label: "backwards behaves as specified"
+        runs:
+          - { args: ["a", "b", "c"], stdout_equals: "c\nb\na" }
+          - { args: ["only"], stdout_equals: "only" }
+
+  - id: countfiles
+    title: "Line counts per file"
+    description: "Write `/usr/local/bin/countfiles`. For every file argument it prints `NAME: N` with the number of lines. A file that does not exist prints `NAME: missing`; if any file was missing the exit status is 1, otherwise 0."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/countfiles
+        label: "countfiles behaves as specified"
+        runs:
+          - { args: ["/srv/loop/data.txt", "/srv/loop/two-lines.txt"], expect_exit: 0, stdout_equals: "/srv/loop/data.txt: 3\n/srv/loop/two-lines.txt: 2" }
+          - { args: ["/srv/loop/data.txt", "/no/such"], expect_exit: 1, stdout_equals: "/srv/loop/data.txt: 3\n/no/such: missing" }
+
+  - id: sumuntil
+    title: "Sum until zero"
+    description: "Write `/usr/local/bin/sumuntil`. It reads integers from standard input, one per line, until it reads `0` (or the input ends), and prints their sum."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/sumuntil
+        label: "sumuntil behaves as specified"
+        runs:
+          - { stdin: "5\n10\n0\n99\n", stdout_equals: "15" }
+          - { stdin: "3\n4\n", stdout_equals: "7" }
+          - { stdin: "0\n", stdout_equals: "0" }
+
+  - id: chars
+    title: "One character per line"
+    description: "Write `/usr/local/bin/chars`. It prints each character of its first argument on its own line."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/chars
+        label: "chars behaves as specified"
+        runs:
+          - { args: ["abc"], stdout_equals: "a\nb\nc" }
+          - { args: ["x"], stdout_equals: "x" }
+
+  - id: fibo
+    title: "Fibonacci numbers"
+    description: "Write `/usr/local/bin/fibo`. For N >= 1 it prints the first N Fibonacci numbers (starting 0 1 1 2 ...) on one line, separated by spaces."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/fibo
+        label: "fibo behaves as specified"
+        runs:
+          - { args: ["1"], stdout_equals: "0" }
+          - { args: ["2"], stdout_equals: "0 1" }
+          - { args: ["8"], stdout_equals: "0 1 1 2 3 5 8 13" }
+
+  - id: primes
+    title: "Prime numbers"
+    description: "Write `/usr/local/bin/primes`. For N it prints all prime numbers up to N on one line, separated by spaces."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/primes
+        label: "primes behaves as specified"
+        runs:
+          - { args: ["20"], stdout_equals: "2 3 5 7 11 13 17 19" }
+          - { args: ["2"], stdout_equals: "2" }
+          - { args: ["30"], stdout_equals: "2 3 5 7 11 13 17 19 23 29" }
+
+  - id: joinargs
+    title: "Join with a separator"
+    description: "Write `/usr/local/bin/joinargs`. The first argument is a separator; the remaining arguments are printed on one line joined by it."
+    skills: [shell-scripting]
+    checks:
+      - type: script
+        path: /usr/local/bin/joinargs
+        label: "joinargs behaves as specified"
+        runs:
+          - { args: [",", "a", "b", "c"], stdout_equals: "a,b,c" }
+          - { args: ["-", "x"], stdout_equals: "x" }
+          - { args: ["::", "1", "2"], stdout_equals: "1::2" }
+grading: { reboot: true, pass_score: 90 }
+solution: |
+  Each script is a small file in `/usr/local/bin` (start it with `#!/bin/bash`, then `chmod +x`). One possible set:
+
+  ```bash
+  cat > /usr/local/bin/countdown <<'EOF'
+  #!/bin/bash
+  for ((i=$1; i>=1; i--)); do echo "$i"; done
+  echo liftoff
+  EOF
+  chmod +x /usr/local/bin/countdown
+  cat > /usr/local/bin/sumto <<'EOF'
+  #!/bin/bash
+  s=0
+  for ((i=1; i<=$1; i++)); do s=$((s+i)); done
+  echo "$s"
+  EOF
+  chmod +x /usr/local/bin/sumto
+  cat > /usr/local/bin/repeat <<'EOF'
+  #!/bin/bash
+  for i in $(seq 1 "$2"); do echo "$1"; done
+  EOF
+  chmod +x /usr/local/bin/repeat
+  cat > /usr/local/bin/numbered <<'EOF'
+  #!/bin/bash
+  n=0
+  while IFS= read -r line; do n=$((n+1)); echo "$n: $line"; done < "$1"
+  EOF
+  chmod +x /usr/local/bin/numbered
+  cat > /usr/local/bin/eacharg <<'EOF'
+  #!/bin/bash
+  for a in "$@"; do echo "arg: $a"; done
+  EOF
+  chmod +x /usr/local/bin/eacharg
+  cat > /usr/local/bin/fact <<'EOF'
+  #!/bin/bash
+  f=1
+  for ((i=2; i<=$1; i++)); do f=$((f*i)); done
+  echo "$f"
+  EOF
+  chmod +x /usr/local/bin/fact
+  cat > /usr/local/bin/evens <<'EOF'
+  #!/bin/bash
+  out=""
+  for ((i=2; i<=$1; i+=2)); do out+="${out:+ }$i"; done
+  [ -n "$out" ] && echo "$out"
+  exit 0
+  EOF
+  chmod +x /usr/local/bin/evens
+  cat > /usr/local/bin/table <<'EOF'
+  #!/bin/bash
+  for i in 1 2 3 4 5; do echo "$1 x $i = $(( $1 * i ))"; done
+  EOF
+  chmod +x /usr/local/bin/table
+  cat > /usr/local/bin/upperlines <<'EOF'
+  #!/bin/bash
+  while IFS= read -r line; do echo "${line^^}"; done < "$1"
+  EOF
+  chmod +x /usr/local/bin/upperlines
+  cat > /usr/local/bin/filesin <<'EOF'
+  #!/bin/bash
+  for f in "$1"/*; do [ -f "$f" ] && basename "$f"; done
+  exit 0
+  EOF
+  chmod +x /usr/local/bin/filesin
+  cat > /usr/local/bin/sumargs <<'EOF'
+  #!/bin/bash
+  s=0
+  for n in "$@"; do s=$((s+n)); done
+  echo "$s"
+  EOF
+  chmod +x /usr/local/bin/sumargs
+  cat > /usr/local/bin/maxarg <<'EOF'
+  #!/bin/bash
+  [ $# -gt 0 ] || exit 1
+  m=$1
+  for n in "$@"; do [ "$n" -gt "$m" ] && m=$n; done
+  echo "$m"
+  EOF
+  chmod +x /usr/local/bin/maxarg
+  cat > /usr/local/bin/stars <<'EOF'
+  #!/bin/bash
+  for ((i=1; i<=$1; i++)); do printf "%${i}s\n" "" | tr " " "*"; done
+  EOF
+  chmod +x /usr/local/bin/stars
+  cat > /usr/local/bin/backwards <<'EOF'
+  #!/bin/bash
+  for ((i=$#; i>=1; i--)); do echo "${!i}"; done
+  EOF
+  chmod +x /usr/local/bin/backwards
+  cat > /usr/local/bin/countfiles <<'EOF'
+  #!/bin/bash
+  rc=0
+  for f in "$@"; do
+    if [ -f "$f" ]; then echo "$f: $(wc -l < "$f")"; else echo "$f: missing"; rc=1; fi
+  done
+  exit $rc
+  EOF
+  chmod +x /usr/local/bin/countfiles
+  cat > /usr/local/bin/sumuntil <<'EOF'
+  #!/bin/bash
+  s=0
+  while read -r n; do [ "$n" = 0 ] && break; s=$((s+n)); done
+  echo "$s"
+  EOF
+  chmod +x /usr/local/bin/sumuntil
+  cat > /usr/local/bin/chars <<'EOF'
+  #!/bin/bash
+  w=$1
+  for ((i=0; i<${#w}; i++)); do echo "${w:i:1}"; done
+  EOF
+  chmod +x /usr/local/bin/chars
+  cat > /usr/local/bin/fibo <<'EOF'
+  #!/bin/bash
+  a=0; b=1; out=""
+  for ((i=0; i<$1; i++)); do out+="${out:+ }$a"; t=$((a+b)); a=$b; b=$t; done
+  echo "$out"
+  EOF
+  chmod +x /usr/local/bin/fibo
+  cat > /usr/local/bin/primes <<'EOF'
+  #!/bin/bash
+  out=""
+  for ((n=2; n<=$1; n++)); do
+    p=1
+    for ((d=2; d*d<=n; d++)); do (( n % d == 0 )) && { p=0; break; }; done
+    (( p )) && out+="${out:+ }$n"
+  done
+  echo "$out"
+  EOF
+  chmod +x /usr/local/bin/primes
+  cat > /usr/local/bin/joinargs <<'EOF'
+  #!/bin/bash
+  sep=$1; shift
+  out=""
+  for a in "$@"; do out+="${out:+$sep}$a"; done
+  echo "$out"
+  EOF
+  chmod +x /usr/local/bin/joinargs
+  ```
+  - Quote `"$@"` to keep arguments with spaces intact; unquoted it splits them.
+  - `while IFS= read -r line` keeps leading blanks and backslashes; reading from `< file` after `done` avoids a subshell.
+  - `for ((i=1; i<=N; i++))` is bash arithmetic; `seq` and brace expansion cannot take a variable inside `{}`.
+  - `${!i}` is indirect expansion: the value of the positional parameter whose number is in `i`.
+  - Add data files with `ls -A` or globs carefully: an unmatched glob stays literal, which is why `filesin` tests each entry with `-f`.
+tags: [scripting, loops]

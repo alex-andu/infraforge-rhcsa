@@ -1,0 +1,250 @@
+id: SET-30
+title: "Task set 30: resizing LVM"
+version: 1
+mode: independent
+level: intermediate
+minutes: 70
+summary: "Twenty independent tasks on growing and shrinking logical volumes and their file systems, adding disks to a group, removing a disk from a group and reading volume facts."
+story: |
+  **servera** has ten logical volumes `lv01` to `lv10` in groups `vg01` to `vg10` (each on one 300 MiB partition of **{{servera.disk1}}**), mounted at `/vol/01` to `/vol/10`: odd numbers hold XFS, even numbers ext4. Every volume is 100 MiB and holds a file `IMPORTANT.txt` that must survive. **{{servera.disk2}}** has spare partitions and a few more volumes, **{{servera.disk3}}** is a blank 10 GiB disk. Each ticket names its volume, so the order is free. Resizes must keep the mounts and the data.
+objectives: ["FS-04", "STOR-04"]
+skills: ["lvm", "filesystems"]
+commands: ["lvextend", "lvs", "vgs", "pvs", "vgextend", "xfs-growfs", "resize2fs", "df"]
+prerequisites: ["STG-01"]
+learning:
+  - "Extend logical volumes and their file systems"
+  - "Add physical volumes to a group"
+  - "Shrink an ext4 volume and remove a disk from a group"
+  - "Read LVM facts"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-storage", "role": "Storage server"}
+setup:
+  - {"component": "raw-partitions", "with": {"disk": "{{servera.disk1}}", "count": 10, "size_mib": 300, "prefix": "rs"}}
+  - {"component": "raw-partitions", "with": {"disk": "{{servera.disk2}}", "count": 7, "size_mib": 400, "prefix": "sp"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}1", "vg": "vg01", "lv": "lv01", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol/01"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}2", "vg": "vg02", "lv": "lv02", "lv_mib": 100, "fstype": "ext4", "mountpoint": "/vol/02"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}3", "vg": "vg03", "lv": "lv03", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol/03"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}4", "vg": "vg04", "lv": "lv04", "lv_mib": 100, "fstype": "ext4", "mountpoint": "/vol/04"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}5", "vg": "vg05", "lv": "lv05", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol/05"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}6", "vg": "vg06", "lv": "lv06", "lv_mib": 100, "fstype": "ext4", "mountpoint": "/vol/06"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}7", "vg": "vg07", "lv": "lv07", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol/07"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}8", "vg": "vg08", "lv": "lv08", "lv_mib": 100, "fstype": "ext4", "mountpoint": "/vol/08"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}9", "vg": "vg09", "lv": "lv09", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol/09"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}10", "vg": "vg10", "lv": "lv10", "lv_mib": 100, "fstype": "ext4", "mountpoint": "/vol/10"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}3", "vg": "vgrep", "lv": "lvrep", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol/rep"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}4", "vg": "vgfs", "lv": "lvfs", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol/fs"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}5 {{servera.disk2}}6", "vg": "vgred", "lv": "lvred", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol/red"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk2}}7", "vg": "vgfs2", "lv": "lvfs2", "lv_mib": 100, "fstype": "ext4", "mountpoint": "/vol/fs2"}}
+  - {"component": "directory", "with": {"path": "/root/r"}}
+faults:
+  - {"component": "lv-extended-no-fs", "with": {"vg": "vgfs", "lv": "lvfs", "add_mib": 200, "mountpoint": "/vol/fs"}}
+  - {"component": "lv-extended-no-fs", "with": {"vg": "vgfs2", "lv": "lvfs2", "add_mib": 200, "mountpoint": "/vol/fs2"}}
+tasks:
+  - id: xfs-abs
+    title: "Grow an XFS volume to 200 MiB"
+    description: "Make `lv01` (XFS, mounted at `/vol/01`) **200 MiB** in size, including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg01", "lv": "lv01", "size_mib": 200}
+      - {"type": "fs_size", "mountpoint": "/vol/01", "min_mib": 185}
+      - {"type": "mount", "mountpoint": "/vol/01", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/vol/01/IMPORTANT.txt", "pattern": "."}
+
+  - id: ext4-abs
+    title: "Grow an ext4 volume to 200 MiB"
+    description: "Make `lv02` (ext4, `/vol/02`) **200 MiB** in size, including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg02", "lv": "lv02", "size_mib": 200}
+      - {"type": "fs_size", "mountpoint": "/vol/02", "min_mib": 180}
+      - {"type": "mount", "mountpoint": "/vol/02", "fstype": "ext4"}
+      - {"type": "file_contains", "path": "/vol/02/IMPORTANT.txt", "pattern": "."}
+
+  - id: xfs-rel
+    title: "Add 50 MiB"
+    description: "Make `lv03` (XFS, `/vol/03`) **50 MiB larger** than it is now, including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg03", "lv": "lv03", "size_mib": 150}
+      - {"type": "fs_size", "mountpoint": "/vol/03", "min_mib": 135}
+      - {"type": "mount", "mountpoint": "/vol/03", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/vol/03/IMPORTANT.txt", "pattern": "."}
+
+  - id: ext4-rel
+    title: "Add 100 MiB"
+    description: "Make `lv04` (ext4, `/vol/04`) **100 MiB larger** than it is now, including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg04", "lv": "lv04", "size_mib": 200}
+      - {"type": "fs_size", "mountpoint": "/vol/04", "min_mib": 180}
+      - {"type": "mount", "mountpoint": "/vol/04", "fstype": "ext4"}
+      - {"type": "file_contains", "path": "/vol/04/IMPORTANT.txt", "pattern": "."}
+
+  - id: all-free
+    title: "Use all the free space"
+    description: "Make `lv05` (XFS, `/vol/05`) use **all the free space** of its group, including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg05", "lv": "lv05", "min_mib": 280}
+      - {"type": "fs_size", "mountpoint": "/vol/05", "min_mib": 270}
+      - {"type": "mount", "mountpoint": "/vol/05", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/vol/05/IMPORTANT.txt", "pattern": "."}
+
+  - id: extents
+    title: "Add 20 extents"
+    description: "Make `lv06` (ext4, `/vol/06`) larger by **20 physical extents** (with the default extent size that is 80 MiB), including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg06", "lv": "lv06", "extents": 45}
+      - {"type": "fs_size", "mountpoint": "/vol/06", "min_mib": 165}
+      - {"type": "mount", "mountpoint": "/vol/06", "fstype": "ext4"}
+      - {"type": "file_contains", "path": "/vol/06/IMPORTANT.txt", "pattern": "."}
+
+  - id: extend-vg-xfs
+    title: "More than the group holds"
+    description: "Add **{{servera.disk2}}1** to the group `vg07` and then make `lv07` (XFS, `/vol/07`) **350 MiB** in size, including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg07", "lv": "lv07", "size_mib": 350}
+      - {"type": "fs_size", "mountpoint": "/vol/07", "min_mib": 330}
+      - {"type": "mount", "mountpoint": "/vol/07", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/vol/07/IMPORTANT.txt", "pattern": "."}
+      - {"type": "pv", "device": "{{servera.disk2}}1", "vg": "vg07"}
+
+  - id: extend-vg-ext4
+    title: "Group and volume together"
+    description: "Add **{{servera.disk2}}2** to the group `vg08` and then make `lv08` (ext4, `/vol/08`) **400 MiB** in size, including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg08", "lv": "lv08", "size_mib": 400}
+      - {"type": "fs_size", "mountpoint": "/vol/08", "min_mib": 370}
+      - {"type": "mount", "mountpoint": "/vol/08", "fstype": "ext4"}
+      - {"type": "file_contains", "path": "/vol/08/IMPORTANT.txt", "pattern": "."}
+      - {"type": "pv", "device": "{{servera.disk2}}2", "vg": "vg08"}
+
+  - id: whole-disk
+    title: "Use a whole disk"
+    description: "Initialise the whole disk **{{servera.disk3}}** as a physical volume, add it to the group `vg09` and make `lv09` (XFS, `/vol/09`) **2 GiB** (2048 MiB) in size, including the file system."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg09", "lv": "lv09", "size_mib": 2048}
+      - {"type": "fs_size", "mountpoint": "/vol/09", "min_mib": 1900}
+      - {"type": "mount", "mountpoint": "/vol/09", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/vol/09/IMPORTANT.txt", "pattern": "."}
+      - {"type": "pv", "device": "{{servera.disk3}}", "vg": "vg09"}
+
+  - id: shrink-ext4
+    title: "Shrink an ext4 volume"
+    description: "Reduce `lv10` (ext4, `/vol/10`) to **60 MiB**, shrinking the file system with it. The file system must be mounted again afterwards and `IMPORTANT.txt` must survive. (Only ext4 can be shrunk; XFS cannot.)"
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "lv", "vg": "vg10", "lv": "lv10", "size_mib": 60}
+      - {"type": "mount", "mountpoint": "/vol/10", "fstype": "ext4"}
+      - {"type": "file_contains", "path": "/vol/10/IMPORTANT.txt", "pattern": "."}
+
+  - id: vg-reduce
+    title: "Release a disk from a group"
+    description: "The group `vgred` owns **{{servera.disk2}}5** and **{{servera.disk2}}6** but its volume `lvred` (mounted at `/vol/red`) only needs the first one. Remove **{{servera.disk2}}6** from the group and clear its physical volume label. `lvred` must stay mounted with its data."
+    skills: ["lvm"]
+    checks:
+      - {"type": "pv", "device": "{{servera.disk2}}6", "present": false}
+      - {"type": "vg", "vg": "vgred", "pvs": ["{{servera.disk2}}5"]}
+      - {"type": "mount", "mountpoint": "/vol/red", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/vol/red/IMPORTANT.txt", "pattern": "."}
+
+  - id: fs-behind-xfs
+    title: "The file system is too small (XFS)"
+    description: "Somebody extended `lvfs` of the group `vgfs` by 200 MiB but not its XFS file system (mounted at `/vol/fs`). Make the file system use the whole volume. Do not change the volume."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "fs_size", "mountpoint": "/vol/fs", "min_mib": 285}
+      - {"type": "lv", "vg": "vgfs", "lv": "lvfs", "min_mib": 290, "max_mib": 310}
+      - {"type": "file_contains", "path": "/vol/fs/IMPORTANT.txt", "pattern": "."}
+
+  - id: fs-behind-ext4
+    title: "The file system is too small (ext4)"
+    description: "Somebody extended `lvfs2` of the group `vgfs2` by 200 MiB but not its ext4 file system (mounted at `/vol/fs2`). Make the file system use the whole volume. Do not change the volume."
+    skills: ["lvm", "filesystems"]
+    checks:
+      - {"type": "fs_size", "mountpoint": "/vol/fs2", "min_mib": 280}
+      - {"type": "lv", "vg": "vgfs2", "lv": "lvfs2", "min_mib": 290, "max_mib": 310}
+      - {"type": "file_contains", "path": "/vol/fs2/IMPORTANT.txt", "pattern": "."}
+
+  - id: report-lvsize
+    title: "Record a volume size"
+    description: "Write the size of `lvrep` in the group `vgrep` in MiB (only the number, `lvs --units m --nosuffix -o lv_size`) into **`/root/r/14.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/14.txt", "reference": "lvs --noheadings --units m --nosuffix -o lv_size vgrep/lvrep | tr -d ' '", "sort": false}
+
+  - id: report-df
+    title: "Record the file system size"
+    description: "Write the size in MiB that `df -BM` reports for `/vol/rep` (the number with the `M`, no spaces) into **`/root/r/15.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/15.txt", "reference": "df -BM --output=size /vol/rep | tail -n 1 | tr -d ' '", "sort": false}
+
+  - id: report-freecount
+    title: "Count the free extents"
+    description: "Write the number of free physical extents in `vgrep` (only the number) into **`/root/r/16.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/16.txt", "reference": "vgs --noheadings -o vg_free_count vgrep | tr -d ' '", "sort": false}
+
+  - id: report-pe
+    title: "Record the extent size"
+    description: "Write the physical extent size of `vgrep` in MiB (only the number, `vg_extent_size` with `--units m --nosuffix`) into **`/root/r/17.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/17.txt", "reference": "vgs --noheadings --units m --nosuffix -o vg_extent_size vgrep | tr -d ' '", "sort": false}
+
+  - id: report-attr
+    title: "Record the attributes"
+    description: "Write the attribute string of `lvrep` (`lvs -o lv_attr`, only the string) into **`/root/r/18.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/18.txt", "reference": "lvs --noheadings -o lv_attr vgrep/lvrep | tr -d ' '", "sort": false}
+
+  - id: report-pvs
+    title: "Which disks back the group?"
+    description: "Write the names of the physical volumes of `vgrep` (as `pvs -o pv_name` prints them, one per line, no spaces) into **`/root/r/19.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/19.txt", "reference": "pvs --noheadings -o pv_name -S vg_name=vgrep | tr -d ' '", "sort": false}
+
+  - id: report-uuid
+    title: "Record the volume UUID"
+    description: "Write the LVM UUID of `lvrep` (`lvs -o lv_uuid`) into **`/root/r/20.txt`**."
+    skills: ["lvm"]
+    checks:
+      - {"type": "output_file", "path": "/root/r/20.txt", "reference": "lvs --noheadings -o lv_uuid vgrep/lvrep | tr -d ' '", "sort": false}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  lvextend -r -L 200M /dev/vg01/lv01                     # -r grows the file system with the volume
+  lvextend -r -L 200M /dev/vg02/lv02
+  lvextend -r -L +50M /dev/vg03/lv03
+  lvextend -r -L +100M /dev/vg04/lv04
+  lvextend -r -l +100%FREE /dev/vg05/lv05
+  lvextend -r -l +20 /dev/vg06/lv06                       # +20 extents
+  vgextend vg07 {{servera.disk2}}1; lvextend -r -L 350M /dev/vg07/lv07
+  vgextend vg08 {{servera.disk2}}2; lvextend -r -L 400M /dev/vg08/lv08
+  pvcreate {{servera.disk3}}; vgextend vg09 {{servera.disk3}}; lvextend -r -L 2G /dev/vg09/lv09
+  lvreduce -r -L 60M /dev/vg10/lv10                        # fsadm unmounts, checks, shrinks and remounts the ext4
+  vgreduce vgred {{servera.disk2}}6; pvremove {{servera.disk2}}6
+  xfs_growfs /vol/fs                                       # XFS grows by mount point
+  resize2fs /dev/vgfs2/lvfs2                               # ext4 grows by device
+  lvs --noheadings --units m --nosuffix -o lv_size vgrep/lvrep | tr -d ' ' > /root/r/14.txt
+  df -BM --output=size /vol/rep | tail -n 1 | tr -d ' ' > /root/r/15.txt
+  vgs --noheadings -o vg_free_count vgrep | tr -d ' ' > /root/r/16.txt
+  vgs --noheadings --units m --nosuffix -o vg_extent_size vgrep | tr -d ' ' > /root/r/17.txt
+  lvs --noheadings -o lv_attr vgrep/lvrep | tr -d ' ' > /root/r/18.txt
+  pvs --noheadings -o pv_name -S vg_name=vgrep | tr -d ' ' > /root/r/19.txt
+  lvs --noheadings -o lv_uuid vgrep/lvrep | tr -d ' ' > /root/r/20.txt
+  - `lvextend -r` calls the right grow tool (`xfs_growfs` or `resize2fs`) for you; without `-r` the file system stays small until you grow it yourself.
+  - XFS grows online and never shrinks; ext4 grows online and shrinks only offline (`lvreduce -r` unmounts it for you).
+  - A volume can only grow beyond its group after `vgextend`; `vgreduce` plus `pvremove` takes a disk away again when it holds no extents in use (`pvmove` empties one first).
+  - Sizes in the checks have a few percent of tolerance for extent rounding.
+  - Needs verification on a real RHEL 10 VM: that `lvreduce -r -L 60M` on a mounted ext4 volume works without a manual unmount, that `lvcreate` placed `lvred` on the first partition so that `vgreduce` of the second needs no `pvmove`, the `df -BM` figure after XFS growth, and that `fs_size` tolerates XFS/ext4 overhead at the chosen thresholds.
+tags: [lvm, lvextend, resize]

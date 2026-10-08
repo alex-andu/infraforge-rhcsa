@@ -1,0 +1,234 @@
+id: SET-33
+title: "Task set 33: autofs"
+version: 1
+mode: independent
+level: intermediate
+minutes: 65
+summary: "Twenty independent autofs tasks - indirect and direct maps, wildcards, mount options, timeouts, editing the master map, repairing and removing maps and reading autofs facts."
+story: |
+  **serverb** exports `/exports/a01` to `/exports/a18` (with a README in each and, in `a04`, the subdirectories `alice` and `bob`). **servera** runs autofs with one working demo map under `/misc`. Each ticket names its own autofs directory and export, so the order is free. All autofs configuration must survive a reboot, must not use `/etc/fstab`, and must work without a manual mount. Test by listing the path of the key (accessing it triggers the mount).
+objectives: ["FS-03", "FS-02"]
+skills: ["autofs", "nfs"]
+commands: ["showmount", "mount", "findmnt", "systemctl"]
+prerequisites: ["AUTOFS-01"]
+learning:
+  - "Write master drop-ins and map files"
+  - "Use wildcards, direct maps and mount options"
+  - "Change, repair and remove autofs configuration"
+  - "Read autofs facts"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-base", "role": "NFS client with autofs"}
+    - {"name": "serverb", "template": "rhel10-rhcsa-base", "role": "NFS server (managed for you)", "terminal": false}
+setup:
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a01", "message": "Export a01 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a02", "message": "Export a02 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a03", "message": "Export a03 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a04", "message": "Export a04 served by serverb", "subdirs": "alice bob"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a05", "message": "Export a05 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a06", "message": "Export a06 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a07", "message": "Export a07 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a08", "message": "Export a08 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a09", "message": "Export a09 served by serverb", "subdirs": "sub"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a10", "message": "Export a10 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a11", "message": "Export a11 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a12", "message": "Export a12 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a13", "message": "Export a13 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a14", "message": "Export a14 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a15", "message": "Export a15 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a16", "message": "Export a16 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a17", "message": "Export a17 served by serverb"}}
+  - {"node": "serverb", "component": "nfs-export", "with": {"dir": "/exports/a18", "message": "Export a18 served by serverb"}}
+  - {"component": "directory", "with": {"path": "/root/a"}}
+  - {"component": "autofs-map", "with": {"root": "/misc", "map": "/etc/auto.misc.lab", "entries": "docs -fstype=nfs,ro serverb:/exports/a13\ndata -fstype=nfs serverb:/exports/a13"}}
+  - {"component": "autofs-map", "with": {"root": "/auto17", "map": "/etc/auto.seventeen", "entries": "k -fstype=nfs serverb:/exports/a14"}}
+  - {"component": "autofs-map", "with": {"root": "/auto18", "map": "/etc/auto.eighteen", "entries": "z -fstype=nfs serverb:/exports/a15"}}
+  - {"component": "autofs-map", "with": {"root": "/auto19", "map": "/etc/auto.nineteen", "entries": "t -fstype=nfs serverb:/exports/a16", "options": "--timeout=300"}}
+  - {"component": "autofs-map", "with": {"root": "/auto20", "map": "/etc/auto.twenty", "entries": "a -fstype=nfs serverb:/exports/a17"}}
+faults:
+  - {"component": "net-autofs-missing-map", "with": {"master": "/etc/auto.master.d/auto17.autofs", "wrong_map": "/etc/auto.sevn"}}
+tasks:
+  - id: indirect
+    title: "One indirect entry"
+    description: "Make `serverb:/exports/a01` appear on demand as **`/auto1/docs`**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto1/docs", "fstype": "nfs"}
+      - {"type": "file_contains", "path": "/auto1/docs/README", "pattern": "Export a01", "fixed": true}
+
+  - id: two-keys
+    title: "Two keys, one map"
+    description: "Under **`/auto2`** make `x` mount `serverb:/exports/a02` and `y` mount `serverb:/exports/a03`, on demand."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto2/x", "fstype": "nfs"}
+      - {"type": "autofs_mount", "path": "/auto2/y", "fstype": "nfs"}
+      - {"type": "file_contains", "path": "/auto2/x/README", "pattern": "Export a02", "fixed": true}
+      - {"type": "file_contains", "path": "/auto2/y/README", "pattern": "Export a03", "fixed": true}
+
+  - id: wildcard
+    title: "A wildcard map"
+    description: "Under **`/auto3`** any name `<n>` must mount `serverb:/exports/a04/<n>` on demand. Prove it with `alice` and `bob`."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto3/alice", "fstype": "nfs"}
+      - {"type": "autofs_mount", "path": "/auto3/bob", "fstype": "nfs"}
+      - {"type": "file_contains", "path": "/auto3/alice/WELCOME", "pattern": "Remote home of alice", "fixed": true}
+
+  - id: read-only
+    title: "A read-only automount"
+    description: "Make `serverb:/exports/a05` appear as **`/auto4/data`**, mounted **read-only**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto4/data", "fstype": "nfs"}
+      - {"type": "command", "run": "ls /auto4/data >/dev/null; findmnt -no OPTIONS /auto4/data | tr ',' '\\n' | grep -qx ro", "label": "/auto4/data is mounted ro"}
+
+  - id: timeout
+    title: "A short idle timeout"
+    description: "Make `serverb:/exports/a06` appear as **`/auto5/t`** and let autofs unmount it after **30 seconds** of inactivity (set in the master map entry)."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto5/t", "fstype": "nfs"}
+      - {"type": "command", "run": "cat /etc/auto.master /etc/auto.master.d/*.autofs 2>/dev/null | grep -E '^/auto5[[:space:]].*(--timeout[= ]|-t[ =])30([[:space:]]|$)'", "label": "The master entry of /auto5 has a 30 second timeout"}
+
+  - id: direct
+    title: "A direct map"
+    description: "Make `serverb:/exports/a07` appear exactly at **`/direct6`** with a **direct** map (master entry `/-`)."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/direct6", "fstype": "nfs"}
+      - {"type": "file_contains", "path": "/direct6/README", "pattern": "Export a07", "fixed": true}
+      - {"type": "command", "run": "cat /etc/auto.master /etc/auto.master.d/*.autofs 2>/dev/null | grep -Eq '^/-[[:space:]]'", "label": "The master map has a /- entry"}
+
+  - id: nfsvers
+    title: "Force NFS 4.2"
+    description: "Make `serverb:/exports/a08` appear as **`/auto7/v`** with the NFS version **4.2** forced."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto7/v", "fstype": "nfs"}
+      - {"type": "command", "run": "ls /auto7/v >/dev/null; findmnt -no OPTIONS /auto7/v | tr ',' '\\n' | grep -qx vers=4.2", "label": "/auto7/v is mounted with vers=4.2"}
+
+  - id: subdir
+    title: "Mount a subdirectory of an export"
+    description: "Make the subdirectory `sub` of the export `serverb:/exports/a09` appear as **`/auto8/s`**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto8/s", "fstype": "nfs"}
+      - {"type": "file_contains", "path": "/auto8/s/WELCOME", "pattern": "Remote home of sub", "fixed": true}
+
+  - id: map-file
+    title: "A map file of your own name"
+    description: "Make `serverb:/exports/a10` appear as **`/auto9/m`**, using a map file named exactly **`/etc/auto.nine`**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto9/m", "fstype": "nfs"}
+      - {"type": "command", "run": "grep -rEq '^/auto9[[:space:]]+/etc/auto.nine' /etc/auto.master /etc/auto.master.d/", "label": "The master map names /etc/auto.nine"}
+      - {"type": "path_exists", "path": "/etc/auto.nine", "kind": "file"}
+
+  - id: master-edit
+    title: "Edit /etc/auto.master itself"
+    description: "Make `serverb:/exports/a11` appear as **`/auto10/k`** by adding the entry **directly to `/etc/auto.master`** (not to a drop-in) with the map `/etc/auto.ten`."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto10/k", "fstype": "nfs"}
+      - {"type": "command", "run": "grep -Eq '^/auto10[[:space:]]+/etc/auto.ten' /etc/auto.master", "label": "/etc/auto.master has the /auto10 entry"}
+
+  - id: write
+    title: "Write through autofs"
+    description: "Make `serverb:/exports/a12` appear as **`/auto11/w`**, read-write, and create the file `/auto11/w/note.txt` containing the line `from servera` there."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto11/w", "fstype": "nfs"}
+      - {"type": "file_contains", "path": "/auto11/w/note.txt", "pattern": "^from servera$"}
+
+  - id: report-map
+    title: "Which map?"
+    description: "Write the map file named in the master entry of `/misc` (only the path) into **`/root/a/12.txt`**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "output_file", "path": "/root/a/12.txt", "reference": "cat /etc/auto.master /etc/auto.master.d/*.autofs | awk '$1==\"/misc\" {print $2}'", "sort": false}
+
+  - id: report-entries
+    title: "How many entries?"
+    description: "Write the number of (non-comment) entries in the `/misc` map (only the number) into **`/root/a/13.txt`**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "output_file", "path": "/root/a/13.txt", "reference": "grep -cv '^[[:space:]]*#' /etc/auto.misc.lab", "sort": false}
+
+  - id: report-active
+    title: "Is autofs running?"
+    description: "Write the output of `systemctl is-active autofs` into **`/root/a/14.txt`**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "output_file", "path": "/root/a/14.txt", "reference": "systemctl is-active autofs", "sort": false}
+
+  - id: report-enabled
+    title: "Does autofs start at boot?"
+    description: "Write the output of `systemctl is-enabled autofs` into **`/root/a/15.txt`**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "output_file", "path": "/root/a/15.txt", "reference": "systemctl is-enabled autofs", "sort": false}
+
+  - id: report-key
+    title: "The first key"
+    description: "Write the first key (the first word of the first non-comment line) of the `/misc` map into **`/root/a/16.txt`**."
+    skills: ["autofs"]
+    checks:
+      - {"type": "output_file", "path": "/root/a/16.txt", "reference": "awk '$1 !~ /^#/ {print $1; exit}' /etc/auto.misc.lab", "sort": false}
+
+  - id: repair-map
+    title: "Repair a broken map reference"
+    description: "`/auto17/k` should show `serverb:/exports/a14` but the directory is empty and mounts nothing. Find the cause and fix it; the map file itself is fine."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto17/k", "fstype": "nfs"}
+      - {"type": "file_contains", "path": "/auto17/k/README", "pattern": "Export a14", "fixed": true}
+
+  - id: remove-map
+    title: "Remove an automount"
+    description: "Stop autofs from managing **`/auto18`**: remove its master entry (and drop-in) and reload autofs. The map file may stay."
+    skills: ["autofs"]
+    checks:
+      - {"type": "path_absent", "path": "/etc/auto.master.d/auto18.autofs"}
+      - {"type": "command", "run": "! cat /etc/auto.master /etc/auto.master.d/*.autofs 2>/dev/null | grep -Eq '^/auto18[[:space:]]'", "label": "No master entry for /auto18"}
+      - {"type": "command", "run": "! findmnt -n /auto18 >/dev/null 2>&1", "label": "/auto18 is not an autofs mount point any more"}
+
+  - id: change-timeout
+    title: "Change a timeout"
+    description: "The master entry of `/auto19` has `--timeout=300`. Change it to **60** seconds. `/auto19/t` must keep working."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto19/t", "fstype": "nfs"}
+      - {"type": "command", "run": "cat /etc/auto.master /etc/auto.master.d/*.autofs 2>/dev/null | grep -E '^/auto19[[:space:]].*(--timeout[= ]|-t[ =])60([[:space:]]|$)'", "label": "The /auto19 entry has a 60 second timeout"}
+
+  - id: add-key
+    title: "Add a key to a map"
+    description: "The map of `/auto20` has the key `a` (`serverb:/exports/a17`). Add the key **`b`** for `serverb:/exports/a18`. Both must work."
+    skills: ["autofs"]
+    checks:
+      - {"type": "autofs_mount", "path": "/auto20/a", "fstype": "nfs"}
+      - {"type": "autofs_mount", "path": "/auto20/b", "fstype": "nfs"}
+      - {"type": "file_contains", "path": "/auto20/b/README", "pattern": "Export a18", "fixed": true}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  # indirect map: master drop-in + map file, then reload
+  echo '/auto1 /etc/auto.one' > /etc/auto.master.d/auto1.autofs
+  echo 'docs -fstype=nfs serverb:/exports/a01' > /etc/auto.one
+  systemctl reload autofs; ls /auto1/docs
+  # two keys: two lines in the map; wildcard: '*  -fstype=nfs  serverb:/exports/a04/&'
+  # options in the middle field: -fstype=nfs,ro  or  -fstype=nfs,vers=4.2 ; export subdirectory: serverb:/exports/a09/sub
+  # master entry options: '/auto5 /etc/auto.five --timeout=30'
+  # direct map: '/-  /etc/auto.direct' in the master and '/direct6  -fstype=nfs  serverb:/exports/a07' in the map
+  echo '/auto10 /etc/auto.ten' >> /etc/auto.master        # edit directly
+  # repair: fix the map path in /etc/auto.master.d/auto17.autofs to /etc/auto.seventeen; systemctl reload autofs
+  rm /etc/auto.master.d/auto18.autofs; systemctl reload autofs
+  sed -i 's/--timeout=300/--timeout=60/' /etc/auto.master.d/auto19.autofs; systemctl reload autofs
+  echo 'b -fstype=nfs serverb:/exports/a18' >> /etc/auto.twenty        # a map change needs no reload for existing roots
+  awk '$1=="/misc" {print $2}' /etc/auto.master.d/misc.autofs > /root/a/12.txt
+  systemctl is-active autofs > /root/a/14.txt; systemctl is-enabled autofs > /root/a/15.txt
+  - A master drop-in lives in `/etc/auto.master.d/NAME.autofs`: mount directory, map file, optional options. The map has `key [-options] location` lines.
+  - A wildcard `*` key with `&` in the location substitutes the requested name. A direct map uses the master directory `/-` and absolute keys.
+  - Reload autofs (`systemctl reload autofs`) after changing a master entry; edits of an existing map file are picked up without it.
+  - Needs verification on a real RHEL 10 VM: that autofs reload picks up a new drop-in without a restart, that `--timeout=30` is accepted as a master entry option, the `vers=4.2` text in `findmnt` for automounts, and how `autofs_mount` reports the direct map.
+tags: [autofs, nfs, automount]

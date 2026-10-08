@@ -1,0 +1,229 @@
+id: SET-27
+title: "Task set 27: persistent mounts and /etc/fstab"
+version: 1
+mode: independent
+level: intermediate
+minutes: 65
+summary: "Twenty independent tasks on /etc/fstab - mounting by UUID, label and device, mount options, VFAT, noauto, bind and tmpfs mounts, repairing broken entries and reading fstab facts."
+story: |
+  **servera** has **{{servera.disk1}}** with thirteen empty 150 MiB partitions (`{{servera.disk1}}1` to `{{servera.disk1}}13`; the last one already holds a logical volume), **{{servera.disk2}}** and **{{servera.disk3}}** with data that is supposed to be mounted at `/data2` and `/data3`, and an LVM volume mounted at `/vol`. Every mount you configure must be there after a reboot unless the ticket says otherwise. Each ticket uses its own partition and mount point, so work in any order. Never edit a line that a ticket does not mention.
+objectives: ["FS-02", "STOR-05"]
+skills: ["fstab", "filesystems"]
+commands: ["mkfs", "mount", "findmnt", "blkid", "umount"]
+prerequisites: ["STG-01"]
+learning:
+  - "Write persistent fstab entries by UUID, label and device"
+  - "Choose mount options and the noauto and nofail flags"
+  - "Repair fstab entries with wrong devices or types"
+  - "Read fstab and mount facts"
+topology:
+  nodes:
+    - {"name": "servera", "template": "rhel10-rhcsa-storage", "role": "Storage server"}
+setup:
+  - {"component": "raw-partitions", "with": {"disk": "{{servera.disk1}}", "count": 13, "size_mib": 150, "prefix": "pm"}}
+  - {"component": "vg-lv", "with": {"pvs": "{{servera.disk1}}13", "vg": "vgm", "lv": "lvm", "lv_mib": 100, "fstype": "xfs", "mountpoint": "/vol"}}
+  - {"component": "data-partition", "with": {"disk": "{{servera.disk2}}", "size_mib": 300, "fstype": "xfs", "fs_label": "olddata", "mountpoint": "/data2"}}
+  - {"component": "data-partition", "with": {"disk": "{{servera.disk3}}", "size_mib": 300, "fstype": "ext4", "fs_label": "oldext", "mountpoint": "/data3"}}
+  - {"component": "directory", "with": {"path": "/root/m"}}
+  - {"component": "file-content", "with": {"path": "/srv/bindsrc/hello.txt", "content": "bind source"}}
+faults:
+  - {"component": "fstab-broken-entry", "with": {"mountpoint": "/data2"}}
+  - {"component": "fstab-line", "with": {"mountpoint": "/data3", "line": "{{servera.disk3}}9 /data3 ext4 defaults 0 0"}}
+tasks:
+  - id: uuid-xfs
+    title: "XFS mounted by UUID"
+    description: "Create an XFS file system on **{{servera.disk1}}1** and mount it by its **UUID** at **`/mnt/p01`**, permanently."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}1", "fstype": "xfs"}
+      - {"type": "fstab", "mountpoint": "/mnt/p01", "by": "uuid", "fstype": "xfs"}
+      - {"type": "mount", "mountpoint": "/mnt/p01", "fstype": "xfs", "source": "{{servera.disk1}}1"}
+
+  - id: uuid-ext4
+    title: "ext4 mounted by UUID"
+    description: "Create an ext4 file system on **{{servera.disk1}}2** and mount it by its **UUID** at **`/mnt/p02`**, permanently."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}2", "fstype": "ext4"}
+      - {"type": "fstab", "mountpoint": "/mnt/p02", "by": "uuid", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/mnt/p02", "fstype": "ext4", "source": "{{servera.disk1}}2"}
+
+  - id: label-xfs
+    title: "XFS mounted by label"
+    description: "Create an XFS file system labeled **`PLBL03`** on **{{servera.disk1}}3** and mount it by its **label** at **`/mnt/p03`**, permanently."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}3", "fstype": "xfs", "fs_label": "PLBL03"}
+      - {"type": "fstab", "mountpoint": "/mnt/p03", "by": "label", "fstype": "xfs"}
+      - {"type": "mount", "mountpoint": "/mnt/p03", "fstype": "xfs", "source": "{{servera.disk1}}3"}
+
+  - id: label-ext4
+    title: "ext4 mounted by label"
+    description: "Create an ext4 file system labeled **`PLBL04`** on **{{servera.disk1}}4** and mount it by its **label** at **`/mnt/p04`**, permanently."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}4", "fstype": "ext4", "fs_label": "PLBL04"}
+      - {"type": "fstab", "mountpoint": "/mnt/p04", "by": "label", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/mnt/p04", "fstype": "ext4", "source": "{{servera.disk1}}4"}
+
+  - id: device-ext4
+    title: "ext4 mounted by device name"
+    description: "Create an ext4 file system on **{{servera.disk1}}5** and mount it by its **device name** at **`/mnt/p05`**, permanently."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}5", "fstype": "ext4"}
+      - {"type": "fstab", "mountpoint": "/mnt/p05", "by": "device", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/mnt/p05", "fstype": "ext4", "source": "{{servera.disk1}}5"}
+
+  - id: ro-xfs
+    title: "A read-only mount"
+    description: "Create an XFS file system on **{{servera.disk1}}6** and mount it by its **UUID** at **`/mnt/p06`**, permanently, read-only."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}6", "fstype": "xfs"}
+      - {"type": "fstab", "mountpoint": "/mnt/p06", "by": "uuid", "fstype": "xfs", "options": ["ro"]}
+      - {"type": "mount", "mountpoint": "/mnt/p06", "fstype": "xfs", "source": "{{servera.disk1}}6", "options": ["ro"]}
+
+  - id: noexec-ext4
+    title: "No program execution"
+    description: "Create an ext4 file system on **{{servera.disk1}}7** and mount it by its **UUID** at **`/mnt/p07`**, permanently, with the options `noexec` and `nosuid`."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}7", "fstype": "ext4"}
+      - {"type": "fstab", "mountpoint": "/mnt/p07", "by": "uuid", "fstype": "ext4", "options": ["noexec", "nosuid"]}
+      - {"type": "mount", "mountpoint": "/mnt/p07", "fstype": "ext4", "source": "{{servera.disk1}}7", "options": ["noexec", "nosuid"]}
+
+  - id: vfat-uuid
+    title: "VFAT mounted by UUID"
+    description: "Create a VFAT file system on **{{servera.disk1}}8** and mount it by its **UUID** at **`/mnt/p08`**, permanently."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}8", "fstype": "vfat"}
+      - {"type": "fstab", "mountpoint": "/mnt/p08", "by": "uuid", "fstype": "vfat"}
+      - {"type": "mount", "mountpoint": "/mnt/p08", "fstype": "vfat", "source": "{{servera.disk1}}8"}
+
+  - id: noauto
+    title: "Configured but not mounted"
+    description: "Create an ext4 file system on **{{servera.disk1}}9** and add an fstab entry for **`/mnt/p09`** by UUID with the option `noauto`. The file system must **not** be mounted at the end (and not after a reboot either)."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}9", "fstype": "ext4"}
+      - {"type": "fstab", "mountpoint": "/mnt/p09", "by": "uuid", "fstype": "ext4", "options": ["noauto"]}
+      - {"type": "mount", "mountpoint": "/mnt/p09", "mounted": false}
+
+  - id: nodev-noatime
+    title: "Two mount options"
+    description: "Create an ext4 file system on **{{servera.disk1}}10** and mount it by its **UUID** at **`/mnt/p10`**, permanently, with the options `nodev` and `noatime`."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}10", "fstype": "ext4"}
+      - {"type": "fstab", "mountpoint": "/mnt/p10", "by": "uuid", "fstype": "ext4", "options": ["nodev", "noatime"]}
+      - {"type": "mount", "mountpoint": "/mnt/p10", "fstype": "ext4", "source": "{{servera.disk1}}10", "options": ["nodev", "noatime"]}
+
+  - id: nofail-xfs
+    title: "A mount that may fail at boot"
+    description: "Create an XFS file system on **{{servera.disk1}}11** and mount it by its **UUID** at **`/mnt/p11`**, permanently, with the option `nofail` so that a missing device does not stop the boot."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}11", "fstype": "xfs"}
+      - {"type": "fstab", "mountpoint": "/mnt/p11", "by": "uuid", "fstype": "xfs", "options": ["nofail"]}
+      - {"type": "mount", "mountpoint": "/mnt/p11", "fstype": "xfs", "source": "{{servera.disk1}}11", "options": ["nofail"]}
+
+  - id: fix-uuid
+    title: "Repair the entry of /data2"
+    description: "The system would not boot cleanly: the fstab entry of **`/data2`** is damaged and the file system is not mounted. Repair the entry (the data is on {{servera.disk2}}1, an XFS file system) and mount it again. The file `/data2/IMPORTANT.txt` must be readable at the end."
+    skills: ["fstab"]
+    checks:
+      - {"type": "fstab", "mountpoint": "/data2", "by": "uuid", "fstype": "xfs"}
+      - {"type": "mount", "mountpoint": "/data2", "fstype": "xfs"}
+      - {"type": "file_contains", "path": "/data2/IMPORTANT.txt", "pattern": "."}
+
+  - id: fix-device
+    title: "Repair the entry of /data3"
+    description: "The entry of **`/data3`** names a device that does not exist. The file system is on {{servera.disk3}}1 (ext4). Fix the entry so that it mounts, preferably by UUID, and mount it. `/data3/IMPORTANT.txt` must be readable."
+    skills: ["fstab"]
+    checks:
+      - {"type": "fstab", "mountpoint": "/data3", "fstype": "ext4"}
+      - {"type": "mount", "mountpoint": "/data3", "fstype": "ext4"}
+      - {"type": "file_contains", "path": "/data3/IMPORTANT.txt", "pattern": "."}
+
+  - id: label-ro
+    title: "Mount by label, read-only"
+    description: "Create an ext4 file system labeled **`ARCH12`** on **{{servera.disk1}}12** and mount it by its **label** at **`/mnt/p12`**, permanently, read-only."
+    skills: ["fstab"]
+    checks:
+      - {"type": "filesystem", "device": "{{servera.disk1}}12", "fstype": "ext4", "fs_label": "ARCH12"}
+      - {"type": "fstab", "mountpoint": "/mnt/p12", "by": "label", "fstype": "ext4", "options": ["ro"]}
+      - {"type": "mount", "mountpoint": "/mnt/p12", "fstype": "ext4", "source": "{{servera.disk1}}12", "options": ["ro"]}
+
+  - id: bind
+    title: "A bind mount"
+    description: "Make the directory `/srv/bindsrc` also visible at **`/mnt/bind15`** (create it) with a **bind mount** that is configured in `/etc/fstab` and active now. The file `hello.txt` must be visible there."
+    skills: ["fstab"]
+    checks:
+      - {"type": "fstab", "mountpoint": "/mnt/bind15"}
+      - {"type": "mount", "mountpoint": "/mnt/bind15"}
+      - {"type": "command", "run": "grep -qx 'bind source' /mnt/bind15/hello.txt", "label": "hello.txt is visible through the bind mount"}
+
+  - id: tmpfs
+    title: "A RAM-backed file system"
+    description: "Add a **tmpfs** file system of **64 MiB** at **`/mnt/ram16`** (create the directory) in `/etc/fstab` and mount it."
+    skills: ["fstab"]
+    checks:
+      - {"type": "fstab", "mountpoint": "/mnt/ram16", "fstype": "tmpfs"}
+      - {"type": "mount", "mountpoint": "/mnt/ram16", "fstype": "tmpfs"}
+      - {"type": "command", "run": "df -B1 --output=size /mnt/ram16 | tail -n 1 | awk '$1>60000000 && $1<70000000 {ok=1} END{exit !ok}'", "label": "The tmpfs is about 64 MiB"}
+
+  - id: report-line
+    title: "Copy an fstab line"
+    description: "Write the complete fstab line that mounts **`/vol`** into **`/root/m/17.txt`** exactly as it appears in the file."
+    skills: ["fstab"]
+    checks:
+      - {"type": "output_file", "path": "/root/m/17.txt", "reference": "awk '$1 !~ /^#/ && $2==\"/vol\"' /etc/fstab", "sort": false}
+
+  - id: report-uuid
+    title: "Record a UUID"
+    description: "Write the UUID of the logical volume `/dev/vgm/lvm` (only the UUID) into **`/root/m/18.txt`**."
+    skills: ["fstab"]
+    checks:
+      - {"type": "output_file", "path": "/root/m/18.txt", "reference": "blkid -s UUID -o value /dev/vgm/lvm", "sort": false}
+
+  - id: report-opts
+    title: "Record the mount options"
+    description: "Write the options with which **`/vol`** is mounted right now (`findmnt -no OPTIONS /vol`) into **`/root/m/19.txt`**."
+    skills: ["fstab"]
+    checks:
+      - {"type": "output_file", "path": "/root/m/19.txt", "reference": "findmnt -no OPTIONS /vol", "sort": false}
+
+  - id: fstab-ok
+    title: "A valid fstab"
+    description: "At the end the whole of `/etc/fstab` must pass `findmnt --verify` without errors. This is the last ticket: it only passes when no other ticket left a bad line."
+    skills: ["fstab"]
+    checks:
+      - {"type": "fstab_valid"}
+
+grading: {"reboot": true, "pass_score": 90}
+solution: |
+  # one pattern per ticket, p = partition
+  mkfs.xfs {{servera.disk1}}1; mkdir -p /mnt/p01
+  echo "UUID=$(blkid -s UUID -o value {{servera.disk1}}1) /mnt/p01 xfs defaults 0 0" >> /etc/fstab
+  systemctl daemon-reload; mount /mnt/p01
+  # label: mkfs.xfs -L PLBL03 {{servera.disk1}}3; fstab line starts with LABEL=PLBL03
+  # device: fstab line starts with {{servera.disk1}}5
+  # options go in the fourth field: ro | noexec,nosuid | nodev,noatime | nofail | noauto
+  mkfs.vfat {{servera.disk1}}8                                          # UUID looks like ABCD-1234
+  # noauto: add the line, do not mount; mounted file systems of other tickets stay as they are
+  # repair /data2: blkid {{servera.disk2}}1; replace the UUID and type in the /data2 line (xfs), mkdir /data2, systemctl daemon-reload, mount /data2
+  # repair /data3: replace the first field with UUID=$(blkid -s UUID -o value {{servera.disk3}}1), mkdir -p /data3 if needed, mount /data3
+  echo "/srv/bindsrc /mnt/bind15 none bind 0 0" >> /etc/fstab; mkdir -p /mnt/bind15; mount /mnt/bind15
+  echo "tmpfs /mnt/ram16 tmpfs size=64m 0 0" >> /etc/fstab; mkdir -p /mnt/ram16; mount /mnt/ram16
+  awk '$1 !~ /^#/ && $2=="/vol"' /etc/fstab > /root/m/17.txt
+  blkid -s UUID -o value /dev/vgm/lvm > /root/m/18.txt
+  findmnt -no OPTIONS /vol > /root/m/19.txt
+  findmnt --verify
+  - `systemctl daemon-reload` makes systemd regenerate its mount units after fstab edits; `mount /mnt/x` then reads the entry, which is a good test before a reboot.
+  - An fstab line has six fields: source, mount point, type, options, dump and fsck order (`0 0` is fine for labs).
+  - With `noauto` the entry is ignored at boot and can still be mounted by name later; with `nofail` the boot continues if the device is absent.
+  - A bind mount uses the type `none` and the option `bind`; tmpfs entries use the source word `tmpfs`.
+  - Needs verification on a real RHEL 10 VM: how the `fstab` check treats the source field of the bind-mount entry and of the tmpfs entry (it must accept `/srv/bindsrc` and `tmpfs` with `by: any`), and that `fstab-broken-entry` plus `fstab-line` can be used together on two mount points of the same lab.
+tags: [fstab, mount, uuid, filesystems]
