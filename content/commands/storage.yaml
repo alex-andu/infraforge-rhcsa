@@ -362,21 +362,28 @@ commands:
     group: Network storage
     skills: [nfs, autofs]
     objectives: [FS-02]
-    purpose: Ask an NFS server's mount daemon which directories it exports (nfs-utils). NFSv4-only servers without mountd do not answer.
+    purpose: "**show** **mount** information: ask an NFS server's mount daemon which directories it exports and to whom (nfs-utils). Use it to find the exact export path before you write an fstab line or an autofs map. NFSv4-only servers without mountd do not answer."
     syntax: showmount -e [--no-headers] SERVER
     options:
-      - { flag: "-e", meaning: "Export list." }
-      - { flag: "--no-headers", meaning: "Omit the \"Export list for ...\" line." }
+      - { flag: "SERVER", meaning: "Host name or address of the NFS server. Required. It must resolve and be reachable on the rpc-bind and mountd ports." }
+      - { flag: "-e", meaning: "**e**xports: print the export list. Without an option showmount lists the clients that have mounted something, which is rarely what you need." }
+      - { flag: "--no-headers", meaning: "Omit the \"Export list for ...\" line, so the output can be piped into other commands." }
     examples:
       - run: showmount -e serverb
-        explain: Each line is an exported directory and the clients allowed.
+        explain: Each line is an exported directory, then the clients allowed to mount it (`*` means any client).
         output: |
           Export list for serverb:
           /exports/projects *
-          /exports/archive  *
+          /exports/archive  10.20.0.0/24
+      - run: showmount -e serverb
+        explain: "A failure is a lead, not a verdict. This message says nothing answered on the rpc-bind port: a firewall or an NFSv4-only server. The next step is to mount `serverb:/` and browse."
+        output: |
+          clnt_create: RPC: Port mapper failure - Unable to receive: errno 113 (No route to host)
+    output: "Read each line as `export-path  allowed-clients`. The path is exactly what follows the colon in `server:/path`."
     verify: Mount one of the exports and read a file.
     mistakes:
       - "Assuming an export is missing because showmount fails: the firewall may block mountd/rpc-bind, or the server is NFSv4-only. Try mounting `server:/` and browse."
+      - "Copying the allowed-clients column into the fstab line. The fstab source is only `server:/path`."
     related: [mount]
     exam: Discover the export path before writing fstab or autofs maps.
     drills:
@@ -384,6 +391,57 @@ commands:
         prompt: List the NFS exports of `nas`.
         answers: ['showmount -e nas', 'showmount --exports nas']
         explain: "`-e` asks mountd for the export list."
+      - id: exports-plain
+        prompt: List the exports of `nas` without the header line.
+        answers: ['showmount -e --no-headers nas', 'showmount --no-headers -e nas', 'showmount --no-headers --exports nas']
+        explain: "`--no-headers` removes the first line, which helps when the output is parsed."
+
+  - id: automount
+    name: automount
+    group: Network storage
+    skills: [autofs]
+    objectives: [FS-03]
+    purpose: "The **autofs** daemon program. You rarely start it by hand (systemd runs it); you use it to **print what autofs has loaded** or to run it in the foreground to see why a map does not work."
+    syntax: automount [-m] [-f] [-v] [-d]
+    options:
+      - { flag: "-m", meaning: "**m**aps: print every master map entry, its map file and the keys, then exit. Compare this with the files you wrote." }
+      - { flag: "-f", meaning: "**f**oreground: do not detach, so messages appear in the terminal. Stop the service first (`systemctl stop autofs`)." }
+      - { flag: "-v", meaning: "**v**erbose: log more events, such as each lookup and mount." }
+      - { flag: "-d", meaning: "**d**ebug: log everything. Noisy; use it only when -v is not enough." }
+    examples:
+      - run: automount -m
+        explain: A managed directory, its map file and one line per key. A missing mount point means the master map was not read.
+        output: |
+          autofs dump map information
+          ===========================
+          global options: none configured
+          Mount point: /team
+
+          source(s):
+
+            instance type(s): file
+            map: /etc/auto.team
+
+            sales | -rw,sync serverb:/exports/sales
+            ops | -rw,sync serverb:/exports/ops
+      - run: systemctl stop autofs; automount -f -v
+        explain: Runs autofs in the foreground and logs each lookup. Access a path from a second terminal and read the reason for a failure here. Stop it with Ctrl+C and start the service again.
+    output: "What changed on the system: nothing for `-m`; `-f` replaces the service until you stop it."
+    verify: "`automount -m` lists the managed directory; accessing a key then shows an `nfs4` mount in `findmnt`."
+    mistakes:
+      - "Running `automount -f` while the autofs service is active. The two collide; stop the service first."
+      - "Expecting `automount -m` to show active mounts. It shows configuration; `findmnt -t nfs4` shows mounts."
+    related: [findmnt, showmount]
+    exam: "After editing the master map, reload autofs and use `automount -m` to see whether it was read."
+    drills:
+      - id: dump
+        prompt: Print the maps that autofs has loaded.
+        answers: ['automount -m', 'automount --dumpmaps']
+        explain: "`-m` dumps the master map and the maps it points to."
+      - id: foreground
+        prompt: Run autofs in the foreground with verbose output (the service is already stopped).
+        answers: ['automount -f -v', 'automount -v -f', 'automount -fv', 'automount -vf']
+        explain: "`-f` keeps it in the terminal and `-v` logs each lookup."
 
   - id: wipefs
     name: wipefs
@@ -453,3 +511,241 @@ commands:
         answers: ['tune2fs -L backup /dev/vdb1', 'e2label /dev/vdb1 backup']
         explain: "`tune2fs -L` and `e2label` do the same."
 
+
+  - id: fdisk
+    name: fdisk
+    group: Disks & file systems
+    skills: [partitions]
+    objectives: [STOR-01, STOR-06]
+    purpose: "**f**ixed **disk** - an interactive partition editor for GPT and MBR tables. Nothing is written until you type `w`, so it is the safest tool for looking around and for undoing a mistake with `q`. Use it when a task or a colleague speaks in fdisk's terms, or when you prefer a menu to parted's one-line commands."
+    syntax: fdisk [-l] [DEVICE]
+    options:
+      - { flag: "DEVICE", meaning: "The whole disk, such as `/dev/sdb`, never a partition such as `/dev/sdb1`. Without it fdisk edits the first disk it finds." }
+      - { flag: "-l", meaning: "**l**ist the partition tables of DEVICE (or of every disk) and exit. Read-only, so it is the quickest safe look at a disk." }
+      - { flag: "g", meaning: "Menu key: create a new empty **G**PT table. On a disk that has partitions this discards them (in memory until `w`)." }
+      - { flag: "n", meaning: "Menu key: **n**ew partition. fdisk asks for the number, the first sector (accept the default to start at the first free aligned sector) and the last sector, where `+512M` means \"512 MiB from the start\"." }
+      - { flag: "t", meaning: "Menu key: change the partition **t**ype. Type `L` to list the aliases; `swap` and `lvm` are the ones you need for the exam." }
+      - { flag: "d", meaning: "Menu key: **d**elete a partition. It only changes the table in memory until `w`." }
+      - { flag: "p", meaning: "Menu key: **p**rint the table as it will be written, including your pending changes." }
+      - { flag: "w", meaning: "Menu key: **w**rite the table to the disk and exit. This is the moment of no return." }
+      - { flag: "q", meaning: "Menu key: **q**uit and throw away every pending change. This is the undo button." }
+    examples:
+      - run: fdisk -l /dev/sdb
+        explain: A read-only listing. `Disklabel type` tells you GPT (`gpt`) or MBR (`dos`); `Start`, `End` and `Sectors` are in 512-byte sectors, and `Type` is the partition type.
+        output: |
+          Disk /dev/sdb: 200 MiB, 209715200 bytes, 409600 sectors
+          Units: sectors of 1 * 512 = 512 bytes
+          Sector size (logical/physical): 512 bytes / 512 bytes
+          Disklabel type: gpt
+          Disk identifier: 59EED9A9-0AF2-40E7-943F-D13EFDC124A8
+
+          Device     Start    End Sectors Size Type
+          /dev/sdb1   2048 133119  131072  64M Linux filesystem
+          /dev/sdb2 133120 264191  131072  64M Linux swap
+      - run: |
+          fdisk /dev/sdb
+          # g   n   1   <Enter>   +64M   n   2   <Enter>   +64M   t   2   swap   p   w
+        explain: One session that builds a GPT table with two 64 MiB partitions, marks the second as swap and writes it. The two empty answers accept the defaults (next free partition number and first free sector).
+        output: |
+          Created a new GPT disklabel (GUID: 59EED9A9-0AF2-40E7-943F-D13EFDC124A8).
+          Created a new partition 1 of type 'Linux filesystem' and of size 64 MiB.
+          Created a new partition 2 of type 'Linux filesystem' and of size 64 MiB.
+          Changed type of partition 'Linux filesystem' to 'Linux swap'.
+          The partition table has been altered.
+          Calling ioctl() to re-read partition table.
+          Re-reading the partition table failed.: Invalid argument
+
+          The kernel still uses the old table. The new table will be used at the next reboot or after you run partprobe(8) or partx(8).
+      - run: partprobe /dev/sdb
+        explain: The last lines of the previous output are the trap. The table is on the disk, but the kernel still holds the old one because something on the disk was busy (here a loop test device, on a real disk a mounted partition). Ask the kernel to re-read it, then continue.
+    output: "What changed on the system: the partition table on the disk, written at `w`. No file system is created and no fstab line is added; the next steps are `mkfs` and a mount."
+    verify: "`fdisk -l DEVICE` or `lsblk DEVICE`. If `lsblk` does not show the new partition, run `partprobe DEVICE`."
+    mistakes:
+      - "Giving a partition (`/dev/sdb1`) instead of the disk: fdisk refuses, or edits the wrong thing."
+      - "Typing `g` on a disk that already has partitions to \"start clean\": every partition on it is gone once you press `w`. Print with `p` first."
+      - "Reading `+64M` as megabytes of 10^6 bytes: fdisk uses MiB (2^20 bytes) for `M`."
+      - "Forgetting `w`: leaving with `q` (or by closing the terminal) silently discards everything you did."
+    related: [parted, gdisk, partprobe, lsblk]
+    exam: "The exam does not care which tool you use. Pick one (fdisk or parted) and learn it well; fdisk is safer because nothing is final before `w`."
+    drills:
+      - id: list
+        prompt: List the partition table of `/dev/sdb` without changing anything.
+        answers: ['fdisk -l /dev/sdb', 'fdisk --list /dev/sdb']
+        explain: "`-l` only reads."
+      - id: reread
+        prompt: "You wrote a new partition table to `/dev/sdb` with fdisk and the kernel did not pick it up. Ask the kernel to re-read it."
+        answers: ['partprobe /dev/sdb', 'partprobe']
+        explain: "partprobe informs the kernel of partition table changes without a reboot."
+
+  - id: gdisk
+    name: gdisk
+    group: Disks & file systems
+    skills: [partitions]
+    objectives: [STOR-01, STOR-06]
+    purpose: "**G**PT fdisk - the partition editor that speaks only GPT (from the `gdisk` package). Its menu is almost the same as fdisk's, but partition types are four-digit hexadecimal codes such as `8300` (Linux file system), `8200` (Linux swap) and `8e00` (Linux LVM). It can also repair a damaged GPT, which fdisk cannot."
+    syntax: gdisk [-l] DEVICE
+    options:
+      - { flag: "DEVICE", meaning: "The whole disk, for example `/dev/sdb`." }
+      - { flag: "-l", meaning: "**l**ist the GPT and exit without changing anything." }
+      - { flag: "o", meaning: "Menu key: create a new, empty GPT (like `g` in fdisk). Existing partitions are dropped when you `w`." }
+      - { flag: "n", meaning: "Menu key: **n**ew partition: number, first sector, last sector (`+1G` is accepted), then the hex type code." }
+      - { flag: "t", meaning: "Menu key: change a partition's type code." }
+      - { flag: "p", meaning: "Menu key: **p**rint the table, including the `Code` column and free space." }
+      - { flag: "w / q", meaning: "**w**rite and exit / **q**uit without saving, as in fdisk. gdisk asks \"Do you want to proceed?\" before writing." }
+    examples:
+      - run: gdisk -l /dev/sdb
+        explain: "The `Code` column is the type: `8300` Linux file system, `8200` swap. The header lines show how much space is still free, which is what you need before adding a partition."
+        output: |
+          Number of entries in main partition table: 128
+          Main partition table begins at sector 2 and ends at sector 33
+          First usable sector is 2048, last usable sector is 409566
+          Partitions will be aligned on 2048-sector boundaries
+          Total free space is 145375 sectors (71.0 MiB)
+
+          Number  Start (sector)    End (sector)  Size       Code  Name
+             1            2048          133119   64.0 MiB    8300  
+             2          133120          264191   64.0 MiB    8200  
+      - run: gdisk /dev/sdc
+        explain: "Opened on a disk with an MBR table, gdisk converts it **in memory** to GPT and warns that this is destructive for the MBR. Answer `q` unless you intend the conversion; nothing is changed before `w`."
+    output: "What changed on the system: the GPT on the disk, written at `w`. The tool also writes the backup GPT at the end of the disk."
+    verify: "`gdisk -l DEVICE`, `lsblk DEVICE`; run `partprobe DEVICE` if the kernel does not show the change."
+    mistakes:
+      - "Using gdisk on an MBR disk you want to keep: the first screen offers to convert it, and `w` makes it permanent."
+      - "Typing a decimal type (`19`) where gdisk wants hexadecimal (`8200`)."
+      - "Assuming gdisk is installed: it comes from the separate `gdisk` package. Not confirmed present on a default RHEL 10 install; check with `dnf provides */gdisk` and see `docs/VM_VERIFICATION_PENDING.md`."
+    related: [fdisk, parted, partprobe]
+    exam: "Rarely required. Know that it exists, that it is GPT-only, and its hex codes for swap (`8200`) and LVM (`8e00`)."
+    drills:
+      - id: list
+        prompt: Show the GPT of `/dev/sdb` with gdisk, without changing it.
+        answers: ['gdisk -l /dev/sdb']
+        explain: "`-l` lists and exits."
+
+  - id: partprobe
+    name: partprobe
+    group: Disks & file systems
+    skills: [partitions]
+    objectives: [STOR-01]
+    purpose: "**part**ition **probe** - tell the kernel to read a disk's partition table again, so that new or resized partitions appear under `/dev` without a reboot. It belongs to the `parted` package. You need it when a partitioning tool prints that the kernel still uses the old table."
+    syntax: partprobe [-s] [DEVICE...]
+    options:
+      - { flag: "DEVICE", meaning: "Re-read only this disk. Without a device, partprobe re-reads every disk, which is rarely what you want on a server with busy disks." }
+      - { flag: "-s", meaning: "**s**ummary: print `DEVICE: gpt partitions 1 2`, so you see at once whether the kernel now knows your partitions." }
+    examples:
+      - run: partprobe -s /dev/sdb
+        explain: "The kernel has read the table: it is GPT and has partitions 1 and 2. The matching device files (`/dev/sdb1`, `/dev/sdb2`) now exist."
+        output: "/dev/sdb: gpt partitions 1 2"
+      - run: partprobe /dev/sda
+        explain: "Run on the disk that holds the mounted `/boot` or root, this cannot re-read the partitions that are in use and may print an error such as `Warning: Not all of the space available to /dev/sda appears to be used` or `unable to inform the kernel`. Then the new table is read only at the next reboot. Do not retry in a loop: plan a reboot."
+    output: "What changed on the system: only the kernel's view. No file or table on the disk is modified."
+    verify: "`lsblk DEVICE` lists the partition, and `ls /dev/sdb*` shows its device file."
+    mistakes:
+      - "Running `mkfs` on a partition that does not exist yet: the device file appears only after the kernel has read the table."
+      - "Expecting partprobe to fix a wrong table: it only reports what is on the disk."
+      - "Calling it on a disk with mounted partitions and ignoring the error: the kernel keeps the old table until reboot."
+    related: [fdisk, parted, lsblk]
+    exam: "After every partitioning step: `partprobe DEVICE`, then `lsblk DEVICE`. The new partition must be visible before you format it. `udevadm settle` waits until the device files have been created."
+    drills:
+      - id: reread
+        prompt: Make the kernel re-read the partition table of `/dev/sdb`.
+        answers: ['partprobe /dev/sdb', 'partprobe -s /dev/sdb']
+        explain: "Naming the disk limits the effect to it."
+
+  - id: xfs-repair
+    name: xfs_repair
+    group: Disks & file systems
+    skills: [filesystems]
+    objectives: [FS-01]
+    purpose: "**XFS repair** - check an **unmounted** XFS file system and repair its structures (superblock, allocation groups, inodes, free space). It is the XFS counterpart of `fsck`: XFS never runs a check at boot, so this is the tool when a mount fails with a corruption message."
+    syntax: xfs_repair [-n] [-L] DEVICE
+    options:
+      - { flag: "DEVICE", meaning: "The block device that holds the file system, such as `/dev/sdb1` or `/dev/vgdata/lvapps`. It must not be mounted: xfs_repair refuses to run on a mounted file system." }
+      - { flag: "-n", meaning: "**n**o modify: check only and report what would be done. Start here: it changes nothing, so it is safe on any unmounted device." }
+      - { flag: "-L", meaning: "Zero the **l**og before repairing. Last resort: it discards file system changes that were only in the log, so recent changes can be lost. Use it only when the log is corrupt and you were told so." }
+    examples:
+      - run: xfs_repair -n /dev/sdb1
+        explain: "Read-only check. Seven numbered phases scroll by; a healthy file system prints no `would ...` lines. Lines such as `would fix ...` or `would have reset ...` mean damage that a real run would repair."
+        output: |
+          Phase 1 - find and verify superblock...
+          Phase 2 - using internal log
+                  - zero log...
+                  - scan filesystem freespace and inode maps...
+                  - found root inode chunk
+          Phase 3 - for each AG...
+          ...
+          Phase 7 - verify and correct link counts...
+          No modify flag set, skipping filesystem flush and exiting.
+      - run: xfs_repair /dev/sdb1
+        explain: "The real repair. On a healthy file system it ends with `done` and changes nothing."
+        output: |
+          ...
+          Phase 7 - verify and correct link counts...
+          done
+      - run: xfs_repair /dev/sdb1
+        explain: "If the device is still mounted, xfs_repair stops before touching anything. Unmount it first with `umount`."
+        output: |
+          xfs_repair: /dev/sdb1 contains a mounted and writable filesystem
+
+          fatal error -- couldn't initialize XFS library
+      - run: xfs_repair -n /dev/sdb1
+        explain: "On a partition that has no XFS file system (never formatted, wrong partition, wrong device), the first phase fails. This tells you to look at `blkid` and `lsblk -f` before anything else."
+        output: |
+          Phase 1 - find and verify superblock...
+          bad primary superblock - bad magic number !!!
+
+          attempting to find secondary superblock...
+          Sorry, could not find valid secondary superblock
+          Exiting now.
+    output: "What changed on the system: with `-n`, nothing. Without it, XFS metadata is corrected and unreachable files may be moved to `lost+found` in the root of the file system."
+    verify: "`xfs_repair -n DEVICE` reports nothing to fix, then `mount DEVICE MOUNTPOINT` succeeds and the data is readable."
+    mistakes:
+      - "Using `fsck` or `e2fsck` on XFS: `fsck.xfs` does nothing, and `e2fsck` is for ext2, ext3 and ext4 only."
+      - "Running it on a mounted file system: it refuses. Do not look for flags to force it; unmount first."
+      - "Using `-L` as the first step: it can lose the latest changes. Mount once to replay the log; use `-L` only if the mount fails because of the log."
+      - "Running it on the wrong device: on a partition with another file system type the first phase says `bad magic number`. Check with `blkid` first."
+    related: [mount, umount, blkid, xfs-growfs]
+    exam: "The exam rarely asks for repair. Know that XFS uses `xfs_repair` and ext4 uses `e2fsck`, and that both need the file system unmounted."
+    drills:
+      - id: check
+        prompt: Check the XFS file system on `/dev/sdb1` without changing anything.
+        answers: ['xfs_repair -n /dev/sdb1']
+        explain: "`-n` is the dry run."
+      - id: which
+        prompt: "Write the command that repairs the unmounted XFS file system on `/dev/vgdata/lvapps`."
+        answers: ['xfs_repair /dev/vgdata/lvapps']
+        explain: "No `-n`, so it modifies. The device must not be mounted."
+
+  - id: tune2fs
+    name: tune2fs
+    group: Disks & file systems
+    skills: [filesystems]
+    objectives: [FS-01]
+    purpose: "**tune** ext**2** **f**ile**s**ystem - read and change settings stored inside an ext2, ext3 or ext4 file system: its label, its UUID, reserved space and check intervals. For the exam its main uses are changing the label and reading the superblock. XFS has no `tune2fs`; it uses `xfs_admin` on an unmounted file system."
+    syntax: tune2fs [-L LABEL] [-l] DEVICE
+    options:
+      - { flag: "DEVICE", meaning: "The block device that holds the ext4 file system, for example `/dev/sdb1`. Changing the label works while it is mounted." }
+      - { flag: "-L LABEL", meaning: "Set the volume **L**abel (at most 16 characters). The UUID does not change, so fstab entries by UUID keep working and entries by `LABEL=` need the new name." }
+      - { flag: "-l", meaning: "**l**ist the superblock: label, UUID, features, mount count and more. Read-only." }
+    examples:
+      - run: tune2fs -L archive /dev/sdb1
+        explain: "Prints only the version banner. Confirm with `blkid`: the label changed, the UUID is the same."
+        output: |
+          tune2fs 1.47.0 (5-Feb-2023)
+          /dev/sdb1: LABEL="archive" UUID="d0535293-676c-4f65-b935-c0de1fc1f0eb" BLOCK_SIZE="4096" TYPE="ext4"
+      - run: tune2fs -l /dev/sdb1 | grep -E 'volume name|UUID'
+        explain: "Read the label (`Filesystem volume name`) and the UUID from the superblock without any change."
+        output: |
+          Filesystem volume name:   archive
+          Filesystem UUID:          d0535293-676c-4f65-b935-c0de1fc1f0eb
+    output: "What changed on the system: the label (or the setting you chose) inside the file system. Nothing in /etc/fstab changes."
+    verify: "`blkid DEVICE` or `lsblk -f DEVICE`."
+    mistakes:
+      - "Relabelling a file system that an fstab line refers to by `LABEL=`: the old name is gone and the next mount fails. Update the line, or use the UUID."
+      - "Running `tune2fs` on an XFS partition: it fails with `Bad magic number in super-block`; use `xfs_admin -L` (unmounted)."
+    related: [blkid, mkfs]
+    exam: "`tune2fs -L NAME DEVICE` (or `e2label`) for ext4 labels; confirm with `blkid`."
+    drills:
+      - id: label
+        prompt: Change the label of the ext4 file system on `/dev/sdb1` to `backup`.
+        answers: ['tune2fs -L backup /dev/sdb1', 'e2label /dev/sdb1 backup']
+        explain: "`tune2fs -L` and `e2label` do the same."

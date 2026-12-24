@@ -1,0 +1,100 @@
+id: SW-07
+title: "Kiosk workstation: apps in, apps out (Flatpak practice)"
+version: 1
+mode: assisted
+level: intermediate
+minutes: 30
+summary: Practice the whole Flatpak cycle on a system-wide installation - repair a disabled remote, install two applications, remove one by policy, bring everything up to date and write an inventory.
+story: |
+  **servera** is a shared kiosk workstation. A colleague added the Flathub remote last week but switched it off while
+  testing and never switched it back on. Policy for the kiosk: the text editor must be installed for every user, the
+  calculator is **not** allowed (it was tried and rejected), and nothing may be waiting to be updated. At the end the
+  helpdesk wants a list of the installed applications in `/root/flatpak-apps.txt`.
+objectives: [SW-03, SW-04]
+skills: [flatpak]
+commands: [flatpak]
+prerequisites: [SW-02]
+learning:
+  - Find out why a remote offers nothing, and repair it instead of adding a second one
+  - Install and remove applications by application ID in the system installation
+  - Prove the state with flatpak list and flatpak remote-ls --updates
+requires: [internet]
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Kiosk workstation }
+setup:
+  - { component: xtb-flatpak-remote, with: { name: flathub, url: "https://dl.flathub.org/repo/", enabled: false } }
+tasks:
+  - id: remote
+    title: The remote works again
+    description: The existing remote `flathub` must be enabled. Do not create a second remote.
+    skills: [flatpak]
+    hints:
+      - "`flatpak remotes -d` lists every remote; the Options column tells you more than the name does."
+      - "A remote is toggled with a `remote-modify` option."
+    checks:
+      - { type: flatpak_remote, name: flathub, url: "https://dl.flathub.org/repo/" }
+      - { type: command, run: "flatpak remotes --system --columns=name | grep -qx flathub", label: "flathub is enabled (listed without --show-disabled)" }
+
+  - id: editor
+    title: The editor for everyone
+    description: Install **org.gnome.TextEditor** from `flathub` for all users of the machine.
+    skills: [flatpak]
+    hints:
+      - "The scope you get as root is the one every user shares."
+      - "`flatpak list --app --columns=application,installation` confirms both name and scope."
+    checks:
+      - { type: flatpak_app, ref: org.gnome.TextEditor, installed: true }
+
+  - id: calculator
+    title: No calculator on the kiosk
+    description: Install **org.gnome.Calculator**, check that it launches in the list, and then remove it again, so that the end state satisfies the policy.
+    skills: [flatpak]
+    hints:
+      - "This task is graded on the final state: the application must not be there."
+    checks:
+      - { type: flatpak_app, ref: org.gnome.Calculator, installed: false }
+
+  - id: updates
+    title: Nothing left to update
+    description: Update everything so that the remote offers no newer version of anything that is installed.
+    skills: [flatpak]
+    hints:
+      - "`flatpak remote-ls --updates` shows what is pending."
+    checks:
+      - { type: command, run: "[ -z \"$(flatpak remote-ls --system --updates --columns=application 2>/dev/null)\" ]", label: "No Flatpak update is pending" }
+
+  - id: inventory
+    title: The helpdesk list
+    description: Write the application IDs of all installed Flatpak **applications** (not runtimes), one per line and nothing else, into `/root/flatpak-apps.txt`.
+    skills: [flatpak]
+    hints:
+      - "`flatpak list --app --columns=application` prints exactly one column."
+    checks:
+      - { type: file_contains, path: /root/flatpak-apps.txt, pattern: org.gnome.TextEditor, fixed: true, label: The inventory lists the editor }
+      - { type: command, run: "! grep -q Calculator /root/flatpak-apps.txt", label: "The inventory does not list the calculator" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  flatpak remotes -d                         # Options shows "system,disabled"
+  flatpak remote-modify --enable flathub
+  flatpak install -y flathub org.gnome.TextEditor
+  flatpak install -y flathub org.gnome.Calculator
+  flatpak uninstall -y org.gnome.Calculator
+  flatpak uninstall --unused -y              # optional: runtimes only the calculator needed
+  flatpak update -y
+  flatpak remote-ls --system --updates       # must print nothing
+  flatpak list --app --columns=application > /root/flatpak-apps.txt
+  ```
+
+  | When it goes wrong | Why |
+  |---|---|
+  | `remote-add flathub ...` says the remote exists | the remote was only disabled: use `remote-modify --enable` |
+  | Install asks for a remote or finds nothing | the remote is still disabled |
+  | Editor listed with installation `user` | installed with `--user`; reinstall with `--system` |
+  | Inventory contains runtimes or column headers | `--app` and `--columns=application` were left out |
+
+  The graders cannot see which commands you typed, only the end state. Needs verification on a real RHEL 10 VM with
+  internet: that both application IDs exist on Flathub, that `remote-modify --enable` works on a remote created
+  without a GPG key, and that `remote-ls --updates` prints nothing right after `flatpak update`.
+tags: [flatpak, remotes, applications, updates, practice]

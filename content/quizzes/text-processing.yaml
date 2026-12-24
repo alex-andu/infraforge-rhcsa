@@ -96,3 +96,47 @@ questions:
       - "uniq -c"
       - "sort -rn"
     explanation: Extract, group, count, order.
+
+  - id: tp-08
+    type: single
+    kind: output
+    level: foundation
+    objectives: [TOOLS-02]
+    skills: [redirection]
+    stem: |
+      `printf 'b\na\nb\n' | uniq -c` prints three lines: `1 b`, `1 a`, `1 b`. Why is `b` not counted twice?
+    options:
+      - { id: a, text: "uniq compares only adjacent lines, and the two b lines are not adjacent.", correct: true, why: "Sort first so equal lines are neighbours." }
+      - { id: b, text: "uniq -c counts only the first line.", why: "It counts every run of identical neighbouring lines." }
+      - { id: c, text: "printf removed the duplicate.", why: "printf printed all three lines." }
+      - { id: d, text: "uniq needs -d to count duplicates.", why: "-d only prints duplicated lines; -c already counts." }
+    explanation: "`sort | uniq -c` gives `1 a` and `2 b`."
+
+  - id: tp-09
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [TOOLS-08]
+    skills: [files]
+    stem: |
+      In a directory that contains `a.conf`, `find . -name *.conf` lists only `./a.conf`, although `./x/b.conf` also exists. What happened?
+    options:
+      - { id: a, text: "The shell expanded *.conf to a.conf before find ran; quote the pattern.", correct: true, why: "find then searched for the exact name a.conf." }
+      - { id: b, text: "find does not enter subdirectories without -r.", why: "find is recursive by default." }
+      - { id: c, text: "-name only matches directories.", why: "-name matches any type; -type restricts it." }
+      - { id: d, text: "b.conf has the wrong permissions.", why: "find lists files regardless of readability." }
+    explanation: "Always write `-name '*.conf'`."
+
+  - id: tp-10
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [TOOLS-02, TOOLS-03]
+    skills: [grep-regex]
+    stem: "Which command prints only the IP addresses from lines of a log, one per line?"
+    options:
+      - { id: a, text: "`grep -o '[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+' LOG`", correct: true, why: "-o prints only the matching part." }
+      - { id: b, text: "`grep '[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+' LOG`", why: "Without -o the whole line is printed." }
+      - { id: c, text: "`grep -c '[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+' LOG`", why: "-c prints a count." }
+      - { id: d, text: "`grep -v '[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+' LOG`", why: "-v prints the lines that do not match." }
+    explanation: "-o isolates the match; pipe to sort | uniq -c to count."

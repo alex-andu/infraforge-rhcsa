@@ -41,6 +41,9 @@ the wording of journald's startup line with the size limit (the last check greps
 ## SW-06
 `createrepo_c` is in AppStream; `dnf download` does not need the `dnf-plugins-core` package to be installed separately; `dnf group list` includes a name containing `Server` (for example "Server" or "Minimal Install" only - adjust the second check if no group matches); `rpm -V chrony` prints nothing on a fresh install.
 
+## TOOL-07
+`file-content` creates `/srv/incident/auth.log` with the exact content; the grader reference for `suspect-logins.txt` (a `while read` loop) runs under the grader's shell; output ordering matches the GNU grep, sort and uniq on RHEL 10.
+
 ## TOOL-06
 `rsync` is installed in the template (it is part of the base installation on RHEL; otherwise add it to docs/RHEL_TEMPLATE.md).
 
@@ -98,6 +101,53 @@ Per set (what the solution's note lists):
 - **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
 - **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
 
+## Batch 8 (software)
+| Item | Command | Expected | Evidence |
+|---|---|---|---|
+| SW-07 | `flatpak remote-modify --enable flathub` on a remote added with `--no-gpg-verify` | remote listed by `flatpak remotes` | output |
+| SW-07 | `flatpak install -y flathub org.gnome.TextEditor` / `org.gnome.Calculator` | both IDs resolve | output |
+| SW-07 | `flatpak remote-ls --system --updates` right after `flatpak update -y` | prints nothing | output |
+| dnf lesson | `dnf history`, `dnf history info N` layout; NVRA of `chrony`, `tree` | as in the illustrative examples | output |
+| rpm card | `rpm -V chrony` after appending a line to `/etc/chrony.conf` | `S.5....T.  c /etc/chrony.conf` | output |
+
+## Depth batch 6: processes, services, scheduling, time
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| PROC-02 | the whole guided lab as written | `renice` output wording; `nohup nice -n 15 ... &` leaves `NI 15`; all four tasks pass | grader report |
+| `top` card | `top -b -n 1 \| head -12` | header lines and column names as shown on the card | the output |
+| `jobs` card | `Ctrl+Z`, `bg %1`, `jobs -l` | messages as on the card | terminal output |
+| TIME-02 | `chrony-misconfigured` fault: `timedatectl set-ntp false` stops and disables chronyd; `set-local-rtc 1` accepted | `NTP service: inactive`, `RTC in local TZ: yes`; fixed by the solution, also after reboot | `timedatectl` before and after |
+| TIME-02 | `timedatectl show -p NTP --value`, `-p LocalRTC --value` | `yes` / `no` when fixed | the output |
+| `timedatectl` card | `timedatectl set-time` with NTP on | "Automatic time synchronization is enabled" | the output |
+| scheduling lesson | `crontab` for a user not in `cron.allow`; behaviour with neither allow nor deny file; default files shipped by RHEL 10 | refusal message; who is allowed | `su - USER -c 'crontab -l'` and `ls /etc/cron.*` |
+## SEL-04 and the SELinux command pages (batch 4)
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| Port 5000 type | `semanage port -l \| grep -w 5000` | not `http_port_t` (expected `commplex_main_port_t`), so the proxy is denied | output |
+| Denial at the start | `ausearch -m AVC -ts recent -c httpd` after the faults | `name_bind` on 8090, later `name_connect` with `dest=5000` | audit lines |
+| Proxy modules | `httpd -M \| grep proxy` | `proxy_module` and `proxy_http_module` loaded by `conf.modules.d/00-proxy.conf` | output |
+| Boolean fix | `setsebool -P httpd_can_network_connect on`, then `curl /api/stock` | HTTP 200, body `42 items in stock` | curl output |
+| Back end unit | `systemctl status inventory-api` | active, runs under an unconfined domain and reads `/opt/inventory-api` | status |
+| AVC / `matchpathcon` wording | examples in `content/commands/security.yaml` | field order and `matchpathcon` output match the pages | output |
+## INT-15 (and the users/permissions depth batch)
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| Start state | `id dana`, `ls -ld /srv/teams/ops`, `getfacl /srv/teams/ops/oncall.txt`, `ls /etc/sudoers.d` | dana only in `docs`; directory `drwxr-s---`; entry `user:dana:rw-` with `#effective:r--`; file `ops.conf` | output of the four commands after Start |
+| sudo drop-in with a dot | `sudo -l -U dana` before and after `mv ops.conf ops` | empty before, the `chronyd` rule after (wording of the header to be noted) | both outputs |
+| Task failures | submit without changes | every task fails | grading report |
+| Full solution | the commands in the lab solution, then reboot | pass score 100, also after reboot | report |
+| Examples in `groupmod`, `groupdel`, `last`, `chage`, `setfacl`, `chattr` | run each example | output as in the command page; the wording of `groupdel` and `last` columns may differ | pasted output |
+## Batch 2: partitions and mounts (STG-08 and the new command sheets)
+
+| Element | Command | Expected result | Evidence |
+|---|---|---|---|
+| `fdisk`, `partprobe`, `xfs_repair` sheets | the three example sessions | outputs match the sheets (captured on Ubuntu with loop devices, wording may differ on RHEL 10.2) | the output of each |
+| `gdisk` | `dnf provides */gdisk`; `rpm -q gdisk` | package available in the RHEL 10 repos; the sheet says it is not confirmed on a default install | both outputs |
+| XFS minimum size | `mkfs.xfs` on a 250 MiB partition | refuses with `Filesystem must be larger than 300MB` (Ubuntu xfsprogs 6.x) | the message on RHEL 10.2 |
+| STG-08 `fstab-label-mismatch` | the lab's setup and fault | `mount -a` prints `can't find LABEL=media`; `findmnt --verify` reports the source unreachable | both outputs |
+| STG-08 | fix both lines, `mount -o remount /srv/media`, Check with reboot | pass, `noexec` listed by `findmnt /srv/media` | grading report |
+| `tune2fs -L` on a mounted ext4 | `tune2fs -L archive DEV` then `blkid` | label changes, UUID the same | the output |
 ## Batch 5: networking, SSH, firewall
 
 | Item | Command | Expected result | Evidence |
@@ -112,3 +162,19 @@ Per set (what the solution's note lists):
 | `dig` | `bind-utils` present in the template | `dig +short` works | `rpm -q bind-utils` |
 | `resolvectl` | not added: availability and role on RHEL 10 are unconfirmed | decide whether a card is warranted | `rpm -q systemd-resolved` |
 
+
+## Batch 10: NFS, autofs and combined scenarios
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| AUTOFS-02 | `automount -m` with one indirect and one direct map | output shape as in the lesson (mount point, map, one line per key) | the output |
+| AUTOFS-02 | `findmnt -n -o OPTIONS /data/archive` after access | contains `ro` | the output |
+| AUTOFS-02 | idle timeout of autofs on RHEL 10 | 300 seconds | `mount` output, `timeout=` |
+| showmount card | `showmount -e` against an NFSv4-only server | the error text in the card | the output |
+| INT-17 | `RequiresMountsFor=` in `[Unit]` of a Quadlet file | present in the generated `site.service` | `systemctl cat site.service` |
+| INT-17 | `:Z` on the root of a mounted XFS volume with data | content served, no AVC | `curl`, `ausearch -m avc` |
+| INT-17 | image `ubi10/httpd-24` reachable from the lab network | image pulled | `podman pull` |
+| INT-17 | `lvextend -r` with a running container | service stays active | `systemctl is-active` |
+| INT-18 | vendor of the lab mirror packages | `Red Hat, Inc.` | `rpm -q --qf '%{VENDOR}\n' httpd` |
+| INT-18 | dnf messages for a missing GPG key and for excludes | wording in the solution table | the output |
+| INT-18 | `rpm -qc httpd` against the check's reference | identical list | grading report |

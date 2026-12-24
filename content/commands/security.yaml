@@ -90,19 +90,29 @@ commands:
     group: SELinux
     skills: [selinux]
     objectives: [SEC-04]
-    purpose: Switch the running system between enforcing (1) and permissive (0). Not persistent - the boot mode is `SELINUX=` in /etc/selinux/config.
-    syntax: setenforce 1|0|Enforcing|Permissive
-    options: []
+    purpose: "**set** **enforce**ment mode. Switches the running system between enforcing (1) and permissive (0) without a reboot. Not persistent - the mode used at boot is `SELINUX=` in /etc/selinux/config. Permissive is a diagnostic: it logs what would be denied and denies nothing."
+    syntax: setenforce MODE
+    options:
+      - { flag: "1 / Enforcing", meaning: "Enforcing: the policy is applied and violations are blocked and logged." }
+      - { flag: "0 / Permissive", meaning: "Permissive: nothing is blocked, violations are only logged. Use it to prove SELinux is the cause, then switch back." }
     examples:
-      - run: setenforce 1
-        explain: Enforcing now.
+      - run: setenforce 0; getenforce
+        explain: The proof step of a diagnosis - if the failure disappears, SELinux was involved. It is not the fix.
+        output: Permissive
+      - run: setenforce 1; getenforce
+        explain: Back to enforcing. Do this before you finish, and before you test a fix.
+        output: Enforcing
       - run: sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
-        explain: Enforcing at boot.
+        explain: Enforcing at boot. Without this line a reboot returns to whatever the file says.
+      - run: setenforce 1
+        explain: "Run on a system that was booted with SELinux disabled, it fails; there is nothing to switch."
+        output: "setenforce: SELinux is disabled"
     verify: "`getenforce` and `grep ^SELINUX= /etc/selinux/config`."
     mistakes:
       - "Changing only one of the two (runtime or config)."
       - "Using permissive as a fix. It is a diagnostic: if the problem disappears in permissive, find the denial and fix the label, port or boolean."
       - "setenforce cannot enable SELinux on a system booted with it disabled; that needs a config change, a reboot and a relabel."
+      - "Testing a fix while still in permissive mode: the service works either way, so the test proves nothing. Switch to enforcing first."
     related: [getenforce, sestatus]
     exam: Mode tasks have two halves - setenforce and /etc/selinux/config.
     drills:
@@ -110,6 +120,10 @@ commands:
         prompt: Switch the running system to enforcing mode.
         answers: ['setenforce 1', 'setenforce Enforcing', 'setenforce enforcing']
         explain: 1 = enforcing, 0 = permissive.
+      - id: permissive
+        prompt: Switch the running system to permissive mode for a diagnosis.
+        answers: ['setenforce 0', 'setenforce Permissive', 'setenforce permissive']
+        explain: 0 = permissive. The change lasts until the next reboot or the next setenforce.
 
   - id: sestatus
     name: sestatus
@@ -220,17 +234,24 @@ commands:
     group: SELinux
     skills: [selinux]
     objectives: [SEC-05]
-    purpose: Change a file's SELinux label directly. Temporary - the next restorecon or relabel resets it to the policy rule.
-    syntax: chcon [-R] -t TYPE PATH | chcon --reference=REF PATH
+    purpose: "**ch**ange **con**text. Writes a new SELinux label on a file or directory right now. The policy is not changed, so the next `restorecon` or full relabel puts the policy's label back. Good for an experiment, wrong as a final fix."
+    syntax: chcon [-R] [-t TYPE] PATH... | chcon --reference=REF PATH...
     options:
-      - { flag: "-t TYPE", meaning: "Set only the type." }
-      - { flag: "--reference=FILE", meaning: "Copy the label of another file." }
+      - { flag: "-t TYPE", meaning: "Set only the type (the third field of the label). The usual choice; user and role rarely matter." }
+      - { flag: "-R", meaning: "Recursive: the directory and everything below it." }
+      - { flag: "--reference=FILE", meaning: "Copy the whole label of another file. Handy when you want it to look like a known-good neighbour." }
     examples:
       - run: chcon -t httpd_sys_content_t /srv/test.html
         explain: Quick experiment to confirm a label is the problem - then make it permanent with semanage fcontext.
+      - run: ls -Z /srv/test.html; restorecon -v /srv/test.html
+        explain: The same file before and after a restorecon - proof that chcon alone does not last. With no fcontext rule for /srv, restorecon sets the default (`var_t`).
+        output: |
+          unconfined_u:object_r:httpd_sys_content_t:s0 /srv/test.html
+          Relabeled /srv/test.html from unconfined_u:object_r:httpd_sys_content_t:s0 to unconfined_u:object_r:var_t:s0
     verify: "`ls -Z PATH`; then `restorecon -nv PATH` shows that it would be reverted."
     mistakes:
       - "Using chcon as the final fix: graders and future relabels check the policy rule, not the current label."
+      - "Believing a restorecon will keep a chcon label: it replaces it with what the policy says, even if that is worse."
     related: [semanage, restorecon]
     exam: Prefer semanage fcontext + restorecon whenever the task says "persistent" or "survive a relabel".
     drills:
@@ -239,6 +260,45 @@ commands:
         answers: ['chcon -t httpd_sys_content_t /srv/a\.html', 'chcon --type=?httpd_sys_content_t /srv/a\.html']
         example: chcon -t httpd_sys_content_t /srv/a.html
         explain: "`-t` changes only the type field."
+
+  - id: matchpathcon
+    name: matchpathcon
+    group: SELinux
+    skills: [selinux]
+    objectives: [SEC-05, SEC-06]
+    purpose: "**match** **path** **con**text. Asks the loaded policy which SELinux label a path *should* have, without touching anything. Compare its answer with `ls -Z` (what the file has now) to see whether a relabel is needed and whether a file-context rule exists. Package libselinux-utils."
+    syntax: matchpathcon [-V] PATH...
+    options:
+      - { flag: "PATH...", meaning: "One or more paths. They need not exist; the answer comes from the rules, not from the disk." }
+      - { flag: "-V", meaning: "Verify: compare the policy's label with the file's current label and say `verified` or `has context ..., should be ...`." }
+    examples:
+      - run: matchpathcon /var/www/html/index.html
+        explain: A path with a rule in the standard policy.
+        output: "/var/www/html/index.html\tsystem_u:object_r:httpd_sys_content_t:s0"
+      - run: matchpathcon /srv/inventory/index.html
+        explain: "A custom directory with no rule yet: the answer is the generic parent type (`var_t`), a sign that you must run `semanage fcontext` before `restorecon`."
+        output: "/srv/inventory/index.html\tsystem_u:object_r:var_t:s0"
+      - run: matchpathcon -V /srv/inventory/index.html
+        explain: Policy against disk in one line - the exact question a persistent-label task asks.
+        output: "/srv/inventory/index.html has context unconfined_u:object_r:admin_home_t:s0, should be system_u:object_r:var_t:s0"
+    output: "Two columns: the path, then the label. Only the **third** field of the label (the type, `httpd_sys_content_t`) usually matters."
+    verify: "After `semanage fcontext -a ...`, `matchpathcon PATH` prints the type you set. After `restorecon`, `matchpathcon -V PATH` prints `verified`."
+    mistakes:
+      - "Reading the answer as the file's current label. It is the label the policy wants; `ls -Z` shows the current one."
+      - "Expecting the new rule to appear when it was only applied with `chcon`: chcon does not create a rule."
+    related: [semanage, restorecon, ls]
+    exam: "A mismatch between `ls -Z` and `matchpathcon` is the shortest proof that a file needs `restorecon`, and `var_t` or `default_t` in the answer says the rule is missing."
+    drills:
+      - id: expected
+        prompt: Show which SELinux label the policy expects for `/srv/web/index.html`.
+        answers: ['matchpathcon /srv/web/index\.html']
+        example: matchpathcon /srv/web/index.html
+        explain: It prints the path and the type the policy would give it.
+      - id: verify
+        prompt: Compare the current label of `/srv/web/index.html` with the one the policy expects.
+        answers: ['matchpathcon -V /srv/web/index\.html']
+        example: matchpathcon -V /srv/web/index.html
+        explain: "`-V` prints `verified` when they agree and both labels when they do not."
 
   - id: getsebool
     name: getsebool
@@ -271,16 +331,25 @@ commands:
     group: SELinux
     skills: [selinux]
     objectives: [SEC-08]
-    purpose: Change an SELinux boolean. With `-P` the value is written to the policy and survives reboots.
+    purpose: "**set** **SE**Linux **bool**ean. Turns one of the policy's built-in on/off switches. Without `-P` the change lasts until reboot; with `-P` (**P**ersistent) it is also written to the policy store, which takes a few seconds."
     syntax: setsebool [-P] BOOLEAN on|off
     options:
-      - { flag: "-P", meaning: "Persistent." }
+      - { flag: "BOOLEAN", meaning: "The switch's name, for example `httpd_can_network_connect`. Find it with `semanage boolean -l | grep KEYWORD`." }
+      - { flag: "on|off (or 1|0)", meaning: "The new value." }
+      - { flag: "-P", meaning: "Persistent. Write the value to the policy so it survives reboots. Leave it out only for a deliberate temporary test." }
     examples:
       - run: setsebool -P httpd_enable_homedirs on
         explain: Lets httpd serve ~/public_html directories, permanently.
+      - run: setsebool httpd_can_network_connect on; semanage boolean -l | grep httpd_can_network_connect
+        explain: "A change without -P: the first value (current) is on, the second (boot default) is still off, so a reboot undoes it."
+        output: "httpd_can_network_connect     (on   ,  off)  Allow HTTPD scripts and modules to connect to the network using TCP."
+      - run: setsebool -P httpd_can_network_connect on; semanage boolean -l | grep httpd_can_network_connect
+        explain: With -P both values are on - this is the state a persistent task needs.
+        output: "httpd_can_network_connect     (on   ,   on)  Allow HTTPD scripts and modules to connect to the network using TCP."
     verify: "`semanage boolean -l | grep NAME` shows `(on , on)` - current and boot value."
     mistakes:
-      - "Forgetting `-P`: the value reverts at reboot."
+      - "Forgetting `-P`: the value reverts at reboot. `getsebool` alone looks fine and hides it."
+      - "Turning on a broad boolean when a narrower one exists: read the description in `semanage boolean -l` before choosing."
     related: [getsebool, semanage]
     exam: Always `-P` unless the task explicitly asks for a temporary change.
     drills:

@@ -93,3 +93,43 @@ questions:
       - "systemctl enable --now autofs"
       - "ls /remote/alice; findmnt /remote/alice"
     explanation: Package, master map entry, map, service, then trigger and verify.
+
+  - id: na-08
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [FS-03]
+    skills: [autofs]
+    stem: "A requirement says the archive must appear at exactly `/data/archive` and mount on first use. Which master map line fits?"
+    options:
+      - { id: a, text: "/data  /etc/auto.data", why: "This is an indirect map: /data becomes managed and the key becomes a subdirectory. It would hide other content of /data." }
+      - { id: b, text: "/-  /etc/auto.direct", correct: true, why: "A direct map takes full paths as keys, so the map line can be /data/archive -ro serverb:/exports/archive." }
+      - { id: c, text: "/data/archive  /etc/fstab", why: "fstab is not a map file." }
+    explanation: Use `/-` when the mount must appear at one exact path.
+
+  - id: na-09
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [FS-03]
+    skills: [autofs]
+    stem: "`automount -m` does not list `/team`, although `/etc/auto.master.d/team` contains `/team /etc/auto.team`. What is the most likely cause?"
+    options:
+      - { id: a, text: "The file name does not end in `.autofs`, so it was ignored.", correct: true, why: "Only files matching *.autofs in auto.master.d are read." }
+      - { id: b, text: "The NFS server is down.", why: "The server is only contacted on access; the dump shows configuration." }
+      - { id: c, text: "The map file has no keys.", why: "The mount point would still be listed, with an empty key list." }
+    explanation: The dump shows configuration; a missing mount point means the master map was not read.
+
+  - id: na-10
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [FS-02, FS-03]
+    skills: [autofs, nfs]
+    stem: "After `ls /data/archive`, `findmnt /data/archive` shows `autofs` and no `nfs4` line. What does that mean?"
+    options:
+      - { id: a, text: "The NFS mount has not happened: autofs holds the path but the mount failed.", correct: true, why: "Look at the journal and try a manual mount of the same server:/path." }
+      - { id: b, text: "This is normal, the share is mounted over autofs later.", why: "After a successful access the nfs4 mount is shown." }
+      - { id: c, text: "The share is mounted read-only.", why: "Read-only shows as ro in the options of an nfs4 line." }
+    explanation: A successful access adds an nfs4 mount. Only the autofs placeholder means the mount failed.
+

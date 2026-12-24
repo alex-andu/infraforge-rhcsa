@@ -9,7 +9,7 @@ summary: Beyond RHCSA - run containers with Podman, publish ports, keep data in 
 objectives: [DEPLOY-02, SEC-05]
 skills: [containers]
 commands: [podman, systemctl, firewall-cmd, semanage, curl]
-labs: [POD-01]
+labs: [POD-01, INT-17]
 terms: [container, image, quadlet]
 related: [dnf-repositories, systemd-services, firewalld, selinux-fundamentals]
 sources:
@@ -218,6 +218,8 @@ fix: "semanage fcontext -a -t container_file_t '/srv/web(/.*)?' ; restorecon -Rv
 Run a web container from a Quadlet file with a bind-mounted site, open the port and survive a reboot.
 
 ::lab[POD-01]
+
+::lab[INT-17]
 
 ## Quiz
 
