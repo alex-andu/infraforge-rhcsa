@@ -7,9 +7,9 @@ level: foundation
 summary: Identify disks safely, create and delete GPT partitions without touching existing data, and create, mount and use XFS, ext4 and VFAT file systems.
 objectives: [STOR-01, FS-01, STOR-06]
 skills: [block-devices, partitions, filesystems]
-commands: [lsblk, blkid, parted, mkfs, mount, umount, findmnt, df, resize2fs]
-labs: [STG-01, STG-06, STG-07]
-terms: [block-device, gpt, mbr, partition, filesystem-uuid, filesystem-label, xfs, ext4, vfat, mount-point]
+commands: [lsblk, blkid, parted, fdisk, gdisk, partprobe, mkfs, mount, umount, findmnt, df, resize2fs, xfs-repair]
+labs: [STG-01, STG-06, STG-07, STG-08]
+terms: [block-device, gpt, mbr, partition, filesystem-uuid, filesystem-label, xfs, ext4, vfat, mount-point, mount-option]
 related: [persistent-mounts-swap, lvm]
 sources:
   - { title: "EX200 exam objectives (RHEL 10)", url: "https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam" }
@@ -119,6 +119,32 @@ kernel may need `partprobe /dev/sdb` to notice); then `resize2fs /dev/sdb1` grow
 grows XFS, both while mounted. Shrinking is different: XFS cannot shrink at all, and ext4 only offline and in the reverse
 order (file system first, then the partition), which is why the exam does not ask for it. Whether `resizepart` on a
 mounted partition needs the `-s` flag or a confirmation on RHEL 10: *needs real-VM verification*.
+
+### Which partitioning tool, and what it writes
+
+`parted`, `fdisk` and `gdisk` edit the same on-disk table; they differ in how you drive them.
+
+| Tool | Style | Writes when | Good for |
+|---|---|---|---|
+| [[cmd:parted]] | one-line commands (`-s` for scripts) | immediately, after every command | scripts and exact `MiB` boundaries |
+| [[cmd:fdisk]] | interactive menu (`g n t p w`) | only at `w`; `q` discards | looking around, undoing a mistake |
+| [[cmd:gdisk]] | the same menu, GPT only, hex type codes | only at `w` | repairing a GPT; types `8300`, `8200`, `8e00` |
+
+### Telling the kernel, and repairing
+
+After the table changes, the kernel may keep the old one if any partition of that disk is in use. The partitioning tool says so (`Re-reading the partition table failed`). Run `partprobe DISK`, then `lsblk DISK`: only now can `mkfs` see `/dev/sdb1`. [[cmd:partprobe]] changes nothing on the disk.
+
+If a mount fails with `wrong fs type, bad option, bad superblock`, do not repair first. Compare `blkid DEVICE` with the type you are mounting. Only a real XFS file system that fails to mount after its log was replayed needs [[cmd:xfs-repair]]: unmount it, `xfs_repair -n DEVICE` to look, `xfs_repair DEVICE` to fix. `xfs_repair -L` discards the log and is a last resort. ext4 uses `e2fsck` in the same way.
+
+### A worked example, from requirement to proof
+
+**Requirement:** on the empty disk `/dev/sdb`, create two partitions of 400 MiB and 200 MiB. The first is an XFS file system labelled `reports`.
+
+1. **Look.** `lsblk /dev/sdb` shows no children, so nothing is lost.
+2. **Table and partitions.** `parted -s /dev/sdb mklabel gpt mkpart reports 1MiB 401MiB mkpart spare 401MiB 601MiB` (`mklabel` is allowed only because the disk is empty).
+3. **Kernel.** `partprobe -s /dev/sdb` prints `gpt partitions 1 2`.
+4. **File system.** `mkfs.xfs -L reports /dev/sdb1` (XFS needs a partition of at least about 300 MiB; the tool says so otherwise).
+5. **Proof.** `lsblk -f /dev/sdb` shows `xfs` and the label `reports` on `sdb1`, and `sdb2` without a file system.
 
 ### Mounting and unmounting
 
