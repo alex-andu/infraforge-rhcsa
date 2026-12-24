@@ -140,6 +140,50 @@ address or gateway and running `nmcli connection up`. On real systems keep conso
 network labs, the first NIC is the platform's management link and the lab asks you to configure an additional NIC
 that you own completely.
 
+### A static route, word by word
+
+A **route** is a rule that tells the kernel where to send packets for a destination. Without a matching route, traffic
+goes to the **default route** (the gateway). A **static route** is one you add yourself, because some network lives
+behind a different router than the default one.
+
+Requirement: *"Traffic for 172.16.5.0/24 must go through 10.20.0.254; everything else keeps using the normal gateway."*
+
+```bash
+nmcli connection modify lab-static +ipv4.routes "172.16.5.0/24 10.20.0.254"
+nmcli connection up lab-static
+ip route
+```
+
+| Piece | Meaning |
+|---|---|
+| `connection modify lab-static` | change the stored profile, not the running kernel |
+| `+ipv4.routes` | the `+` **appends** to the list; without it the list is replaced and older routes vanish |
+| `172.16.5.0/24` | destination network in CIDR form (*Classless Inter-Domain Routing*): network address and prefix length |
+| `10.20.0.254` | the **next hop**, which must be reachable directly, i.e. inside a network this host already has an address in |
+| optional third word | a **metric** (cost); when two routes match, the lower metric wins |
+| `connection up` | re-activate the profile so the kernel receives the route |
+
+Proof, in `ip route`: `172.16.5.0/24 via 10.20.0.254 dev eth1 proto static`. `proto static` means "configured", `proto kernel`
+means "created because the interface has an address". `ip route get 172.16.5.9` asks the kernel which route it would use
+for one destination. A route added with `ip route add` works at once but is gone after a reboot; the profile is what persists.
+
+### Diagnose by layers
+
+When "the network does not work", walk from the bottom and stop at the first failure. Each layer has one command.
+
+| Layer | Question | Command | A failure means |
+|---|---|---|---|
+| Link | Is the interface up and connected? | `nmcli device status`, `ip -br link` | `disconnected`/`DOWN`: profile not active or autoconnect off |
+| Address | Does it have the right address and prefix? | `ip -br addr` | no address, or `/16` instead of `/24` |
+| Route | Is there a gateway or a route to the target? | `ip route`, `ip route get ADDR` | no `default via`, or the route uses the wrong device |
+| Reachability | Does the target answer? | `ping -c2 ADDR` | timeouts: gateway, remote host or a firewall |
+| Name | Does the name resolve? | `getent hosts NAME`, `dig NAME` | works by address but not by name: DNS or `/etc/hosts` |
+| Service | Does the port answer? | `ss -tln`, `curl`, `nc -zv HOST PORT` | host reachable, port closed: service or firewall |
+
+Typical stories: an address with the wrong prefix breaks routing silently (the host believes the peer is not local); a
+second NIC with a gateway steals the default route (`ipv4.never-default yes`); a name that resolves with `getent` but not
+with `dig` is in `/etc/hosts`.
+
 ## Visualize
 
 ```layers

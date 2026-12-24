@@ -79,3 +79,18 @@ Per set (what the solution's note lists):
 - **SET-38** the named booleans and port types exist in the RHEL 10 policy; `semanage port -l -C` format for ranges; `selinux-port-missing` really makes httpd fail on 8090.
 - **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
 - **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
+
+## Batch 5: networking, SSH, firewall
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| SSH-02 / `ssh-key-refused` | `ssh -v`, `journalctl -u sshd -b` after the fault | `bad ownership or modes for directory /home/deploy` for mode 775 | the journal line |
+| SSH-02 label | key login with `authorized_keys` as `user_tmp_t` | whether sshd is denied (AVC) or not; the graded label `ssh_home_t` is independent | `ausearch -m avc -ts recent` |
+| SSH-02 | `cat` of `10-legacy.conf` with `PubkeyAuthentication no` | `sshd -T` shows `no`; the first value wins | `sshd -T` output |
+| FW-03 | two `firewall-port-wrong-zone` faults (`work`, `dmz`) in one lab | both zones inactive; `firewall_port ... allowed: false` passes after cleanup | grading report |
+| firewalld lesson | rich rule reject/drop versus accept ordering for one source | which rule wins | `firewall-cmd --list-rich-rules` plus a test |
+| firewalld lesson | source-bound zone replaces the default zone for its clients | web site unreachable until `mgmt` allows http | `curl` before and after |
+| networkmanager lesson | `+ipv4.routes` output shape and the unreachable-gateway error text | route with `proto static`; error on a gateway outside the host's networks | `ip route`, `nmcli connection up` |
+| `dig` | `bind-utils` present in the template | `dig +short` works | `rpm -q bind-utils` |
+| `resolvectl` | not added: availability and role on RHEL 10 are unconfirmed | decide whether a card is warranted | `rpm -q systemd-resolved` |
+

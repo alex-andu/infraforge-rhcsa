@@ -5,7 +5,8 @@ commands:
     group: Networking
     skills: [networkmanager, ip-addressing, name-resolution]
     objectives: [NET-01, NET-02, NET-03]
-    purpose: Configure NetworkManager - devices, connection profiles (stored as keyfiles in `/etc/NetworkManager/system-connections/`), addresses, gateways, DNS and autoconnect.
+    purpose: |
+      **N**etwork**M**anager **c**ommand-**l**ine **i**nterface. Creates, changes and activates connection profiles (stored as keyfiles in `/etc/NetworkManager/system-connections/`): addresses, gateways, DNS, static routes and autoconnect. A profile is the stored recipe; a device is the interface that runs it.
     syntax: nmcli [-t] [-f FIELDS] OBJECT COMMAND [ARGS]
     options:
       - { flag: "device status", meaning: "Each interface, its state and the profile using it." }
@@ -16,6 +17,10 @@ commands:
       - { flag: "ipv4.method manual|auto|disabled", meaning: "Static, DHCP or off (ipv6 has the same plus `ignore`)." }
       - { flag: "ipv4.addresses / ipv4.gateway / ipv4.dns / ipv4.dns-search", meaning: "Static settings (`ipv6.*` likewise)." }
       - { flag: "connection.autoconnect yes", meaning: "Bring the profile up at boot (default yes for new profiles)." }
+      - { flag: "ipv4.routes \"NET/LEN GATEWAY [METRIC]\"", meaning: "Static route: send traffic for NET/LEN through GATEWAY. A **metric** is a cost; the lowest wins when two routes match. `+ipv4.routes` appends, `-ipv4.routes` removes one." }
+      - { flag: "ipv4.never-default yes", meaning: "This profile may never supply the default route (use it on secondary NICs so they cannot hijack the gateway)." }
+      - { flag: "OBJECT", meaning: "`device` (the interface), `connection` (the stored profile), `general`, `networking`. In `connection modify NAME PROPERTY VALUE`, PROPERTY is SECTION.KEY, e.g. `ipv4.addresses`." }
+      - { flag: "-f FIELDS / -g FIELD", meaning: "Print only chosen fields (`-g` prints bare values for scripts)." }
     examples:
       - run: nmcli connection add type ethernet ifname eth1 con-name lab-static ipv4.method manual ipv4.addresses 10.20.0.61/24
         explain: Static IPv4 without a gateway on the second interface.
@@ -27,13 +32,27 @@ commands:
         output: "Connection successfully activated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/4)"
       - run: nmcli -f ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns connection show lab-static
         explain: Read back only the properties you care about.
+        output: |
+          ipv4.method:                            manual
+          ipv4.addresses:                         10.20.0.61/24
+          ipv4.gateway:                           --
+          ipv4.dns:                               --
+      - run: nmcli connection modify lab-static +ipv4.routes "172.16.5.0/24 10.20.0.1" && nmcli connection up lab-static && ip route
+        explain: "Reading it aloud: *to reach 172.16.5.0/24, ask 10.20.0.1*. The `+` appends; without it the whole list is replaced."
+        output: |
+          10.20.0.0/24 dev eth1 proto kernel scope link src 10.20.0.61 metric 101
+          172.16.5.0/24 via 10.20.0.1 dev eth1 proto static metric 101
+      - run: nmcli connection modify lab-static +ipv4.routes "172.16.5.0/24 192.168.99.1"
+        explain: "Trap: the gateway must be inside a network the host already has an address in. Here 192.168.99.1 is not, so `connection up` fails with a *gateway is unreachable* style error - fix the gateway, not the route syntax."
     verify: "`nmcli connection show NAME` for the stored config, `ip -br addr` for the live kernel state. A reboot proves autoconnect."
     mistakes:
       - "Modifying a profile and not running `nmcli connection up`: the change is stored but not applied."
       - "Setting `ipv4.addresses` without `ipv4.method manual` on a DHCP profile (nmcli warns or keeps DHCP)."
       - "Changing the interface that carries your SSH session: you lose the connection. In labs, NIC 1 is the platform's management link."
       - "Two profiles for one interface with autoconnect: either may win at boot. Delete or disable the one you do not use."
-    related: [ip, hostnamectl, ping, getent]
+      - "Writing `ipv4.routes 10.1.0.0/16 10.20.0.1` without quotes: the shell splits it into two arguments. Quote the pair."
+      - "Using `ip route add` for a route that must survive a reboot: it lives only in the running kernel. Put it in the profile."
+    related: [ip, hostnamectl, ping, getent, dig]
     exam: One `nmcli connection add` (or `modify`) with all properties, then `up`, then verify with `ip`. On RHEL 10, ifcfg files and network-scripts are gone.
     drills:
       - id: add-static
@@ -76,6 +95,7 @@ commands:
         output: |
           default via 10.20.0.1 dev eth0 proto static metric 100
           10.20.0.0/24 dev eth0 proto kernel scope link src 10.20.0.21 metric 100
+    output: "`default via G dev D` = where traffic goes when no other route matches. `proto kernel scope link` = created automatically for a directly attached network. `proto static` = added from a profile or by hand. `metric` = cost; lower wins."
     verify: Itself a verification tool.
     mistakes:
       - "Configuring addresses with `ip addr add`: it is not persistent and NetworkManager may remove it. Use nmcli."
@@ -154,6 +174,48 @@ commands:
         example: curl -I http://servera/
         explain: "`-I` sends a HEAD request and prints the headers."
 
+  - id: dig
+    name: dig
+    group: Networking
+    skills: [name-resolution]
+    objectives: [NET-02]
+    purpose: |
+      **d**omain **i**nformation **g**roper (package `bind-utils`). Asks a DNS server a question and shows the raw answer. It queries DNS only, so it ignores `/etc/hosts`; use `getent hosts` to see what applications see.
+    syntax: dig [@SERVER] NAME [TYPE] [+short]
+    options:
+      - { flag: "NAME", meaning: "The name to look up." }
+      - { flag: "@SERVER", meaning: "Ask this DNS server instead of the ones in `/etc/resolv.conf`; isolates a broken server from a broken client." }
+      - { flag: "TYPE", meaning: "Record type: `A` (IPv4), `AAAA` (IPv6), `MX` (mail), `NS`, `PTR` (reverse), `TXT`. Default `A`." }
+      - { flag: "+short", meaning: "Print only the answer values." }
+      - { flag: "-x ADDRESS", meaning: "Reverse lookup (address to name)." }
+    examples:
+      - run: dig +short servera.lab.example
+        explain: Just the address, handy in scripts.
+        output: 10.20.0.21
+      - run: dig @10.20.0.53 servera.lab.example
+        explain: "Read the header: `status: NOERROR` with `ANSWER: 1` is success; `NXDOMAIN` means the name does not exist; `SERVFAIL` or a timeout points to the server."
+        output: |
+          ;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 41234
+          ;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1
+    output: "`status:` is the verdict, `ANSWER SECTION` holds the records (name, TTL in seconds, class IN, type, value), `SERVER:` at the bottom says who answered."
+    verify: "Compare with `getent hosts NAME`: if dig answers and getent does not, `/etc/nsswitch.conf` or `/etc/hosts` is involved; if neither does, check `nmcli -f ipv4.dns connection show`."
+    mistakes:
+      - "Using dig to prove that an application can resolve a name. Applications also read /etc/hosts; dig does not."
+      - "Forgetting that dig is in `bind-utils`, which a minimal install may lack."
+    related: [getent, nmcli, ping]
+    exam: Name resolution tasks are graded with getent; use dig only to find out which side is broken.
+    drills:
+      - id: short
+        prompt: Print only the IPv4 address that DNS returns for `servera.lab.example`.
+        answers: ['dig \+short servera\.lab\.example( A)?', 'dig servera\.lab\.example( A)? \+short']
+        example: dig +short servera.lab.example
+        explain: "+short removes everything except the answer values."
+      - id: ask-server
+        prompt: Ask the DNS server `10.20.0.53` for the MX records of `lab.example`.
+        answers: ['dig @10\.20\.0\.53 lab\.example MX', 'dig lab\.example MX @10\.20\.0\.53', 'dig @10\.20\.0\.53 -t MX lab\.example']
+        example: dig @10.20.0.53 lab.example MX
+        explain: "@SERVER picks who to ask; the type goes after the name."
+
   - id: ssh
     name: ssh
     group: SSH
@@ -165,8 +227,14 @@ commands:
       - { flag: "-i FILE", meaning: "Use a specific private key." }
       - { flag: "-p PORT", meaning: "Non-default port." }
       - { flag: "-o PreferredAuthentications=publickey", meaning: "Fail instead of falling back to a password prompt - proves key login works." }
-      - { flag: "-v", meaning: "Verbose: shows which keys are offered and why authentication fails." }
+      - { flag: "-v", meaning: "Verbose: shows which keys are offered and why authentication fails. `-vv`/`-vvv` add more detail." }
+      - { flag: "-J HOST", meaning: "Jump through another host (bastion) to reach HOST." }
+      - { flag: "~/.ssh/config", meaning: "Per-user client defaults: a `Host NAME` block with `HostName`, `User`, `Port`, `IdentityFile`. Then `ssh NAME` replaces the long form." }
     examples:
+      - run: ssh -v deploy@serverb true 2>&1 | grep -iE 'offering|authentications that can continue'
+        explain: "The first thing to run when a key login fails. Output `password` only: the server no longer offers `publickey`, so look at sshd on the server, not at your key."
+        output: |
+          debug1: Authentications that can continue: password
       - run: ssh deploy@serverb hostname
         explain: Runs one command remotely and returns.
         output: serverb
@@ -175,6 +243,7 @@ commands:
     verify: "Key login: no password prompt; `ssh -v` shows `Authenticated ... using \"publickey\"`."
     mistakes:
       - "Answering yes to an unexpected host key warning: the host may have been reinstalled - or impersonated."
+      - "Debugging a refused key from the client only. The reason is on the server: `journalctl -u sshd` (bad modes, SELinux label, a keyword in a drop-in)."
     related: [ssh-keygen, ssh-copy-id, scp, sshd]
     exam: Test key-based login as the user named in the task, from the host named in the task.
     drills:
