@@ -81,11 +81,25 @@ commands:
       - { flag: "-R", meaning: "Recursive." }
     examples:
       - run: chmod 2770 /srv/devteam
-        explain: Setgid (new files inherit the group) + rwx for owner and group, nothing for others.
+        explain: Setgid (new files inherit the group) + rwx for owner and group, nothing for others. Read the digits left to right - special (2 = setgid), owner 7, group 7, others 0.
+        output: |
+          $ ls -ld /srv/devteam
+          drwxr-xr-x. 2 root devteam 6 Dec 24 10:00 /srv/devteam
+          $ chmod 2770 /srv/devteam
+          $ ls -ld /srv/devteam
+          drwxrws---. 2 root devteam 6 Dec 24 10:00 /srv/devteam
       - run: chmod 1777 /srv/dropbox
         explain: Everyone can create files, the sticky bit lets only owners delete or rename them.
       - run: chmod -R g+rwX,o-rwx /srv/project
         explain: Group gets read/write everywhere and execute on directories only; others lose everything.
+        output: |
+          before:  -rw-r--r--. 1 tom dev 120 Dec 24 10:05 notes.txt    drwxr-xr-x. 2 tom dev 6 Dec 24 10:05 docs
+          after:   -rw-rw----. 1 tom dev 120 Dec 24 10:05 notes.txt    drwxrwx---. 2 tom dev 6 Dec 24 10:05 docs
+      - run: chmod 640 /srv/dropbox/report.txt
+        explain: "Trap: the same number means different things. 640 on a *file* is rw- r-- ---; on a *directory* it would let the group list names but not enter, because directories need `x` to be entered."
+        output: |
+          $ su - guest -c 'ls /srv/dropbox'          # directory is 740: group has r only
+          ls: cannot access '/srv/dropbox/report.txt': Permission denied
       - run: chmod u=rwx,g=rx,o= /srv/bin/tool.sh
         explain: "`=` sets a class to exactly the listed bits, whatever it had before; `o=` with nothing after it clears the class."
     output: "In `ls -l`, an `s` replaces `x` when setuid/setgid is set *with* execute, `S` when set *without* execute; `t`/`T` likewise for sticky."
@@ -178,6 +192,7 @@ commands:
     purpose: Show or set the shell's file-creation mask - the bits removed from the defaults (666 for files, 777 for directories) when new files are created.
     syntax: umask [-S] [MASK]
     options:
+      - { flag: "MASK", meaning: "Octal digits for owner, group and others (a leading 0 for the special bits is allowed): each digit is the set of bits to **remove**. `027` = nothing removed from the owner, `w` from the group, `rwx` from others. Without MASK the command prints the current mask." }
       - { flag: "-S", meaning: "Show the mask as the permissions that remain (`u=rwx,g=rx,o=rx`)." }
     examples:
       - run: umask
@@ -188,6 +203,9 @@ commands:
         output: |
           -rw-r-----. 1 alice alice 0 Oct  4 10:20 f
           drwxr-x---. 2 alice alice 6 Oct  4 10:20 d
+      - run: umask -S
+        explain: Same mask, written as what is allowed instead of what is removed.
+        output: "u=rwx,g=rx,o=rx"
       - run: echo 'umask 0027' >> /home/alice/.bashrc
         explain: Persistent for one user's shells. For everyone, use a script in `/etc/profile.d/` (or UMASK in /etc/login.defs).
     verify: "`su - USER -c umask` shows what the user gets at login."
@@ -370,13 +388,31 @@ commands:
       - { flag: "PERMS: r w x X -", meaning: "`X` grants execute only on directories or on files that already have it, like `chmod X`." }
     examples:
       - run: setfacl -m u:audrey:r /srv/finance/q1.txt
-        explain: audrey can read the file; its owner, group and mode bits for others stay as they were.
+        explain: audrey can read the file; its owner, group and mode bits for others stay as they were. The `+` after the mode in `ls -l` is the sign that an ACL exists.
+        output: |
+          $ ls -l /srv/finance/q1.txt
+          -rw-rw----. 1 fiona finance 17 Dec 24 10:10 /srv/finance/q1.txt
+          $ setfacl -m u:audrey:r /srv/finance/q1.txt
+          $ ls -l /srv/finance/q1.txt
+          -rw-rw----+ 1 fiona finance 17 Dec 24 10:10 /srv/finance/q1.txt
+          $ getfacl /srv/finance/q1.txt
+          user::rw-
+          user:audrey:r--
+          group::rw-
+          mask::rw-
+          other::---
       - run: setfacl -R -m g:auditors:rX /srv/finance/reports
         explain: The group `auditors` can read everything that exists in the tree and enter its directories.
       - run: setfacl -d -m g:auditors:rX /srv/finance/reports
         explain: Default ACL. Files and directories created in the future inherit the auditors entry.
       - run: setfacl -x u:audrey /srv/finance/q1.txt
         explain: Removes only audrey's entry.
+      - run: chmod 640 /srv/finance/q1.txt
+        explain: "Trap: with an ACL present, chmod's group digit sets the **mask**. Here it caps every named entry at the mask, so a user granted `rw` falls back to read only."
+        output: |
+          $ getfacl /srv/finance/q1.txt
+          user:gareth:rw-			#effective:r--
+          mask::r--
     output: "`setfacl` prints nothing on success. `ls -l` then shows a `+` after the mode bits, and `getfacl` lists the entries."
     verify: "`getfacl FILE` shows the entry, and `su - user -c 'cat FILE'` proves the effect. A default ACL shows as `default:` lines on the directory."
     mistakes:
@@ -449,8 +485,17 @@ commands:
     examples:
       - run: chattr +i /srv/app/app.conf
         explain: Freezes the file. Even `rm -f` as root fails with *Operation not permitted*.
+        output: |
+          $ lsattr /srv/app/app.conf
+          ----i---------------- /srv/app/app.conf
+          $ rm -f /srv/app/app.conf
+          rm: cannot remove '/srv/app/app.conf': Operation not permitted
       - run: chattr +a /srv/app/audit.log
         explain: The log can only grow; `>>` works, `>` and `rm` do not.
+        output: |
+          $ echo "line 2" >> /srv/app/audit.log     # works
+          $ echo "x" > /srv/app/audit.log
+          bash: /srv/app/audit.log: Operation not permitted
       - run: chattr -i /srv/app/app.conf
         explain: Unfreezes it, so the file can be changed again.
     output: "`chattr` prints nothing on success. Look for the attribute with `lsattr`."

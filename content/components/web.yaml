@@ -80,6 +80,38 @@ components:
       for i in $(seq 1 20); do ss -ltnH "sport = :"{{port}} | grep -q . && exit 0; sleep 1; done; exit 1
 
   # ------------------------------------------------------------ faults
+  - id: httpd-api-proxy
+    kind: setup
+    title: Reverse proxy to a local back end
+    description: >
+      Adds a `/api/` reverse proxy to the vhost written by httpd-site and starts a tiny back end (python3 http.server,
+      systemd unit inventory-api) on 127.0.0.1. The back end port is a non-web port, so with the default policy httpd
+      is denied the outgoing connection until the boolean httpd_can_network_connect is on. Run it after httpd-site.
+    params:
+      backend_port: { type: port, default: 5000 }
+    script: |
+      conf=/etc/httpd/conf.d/infraforge-site.conf
+      [ -f "$conf" ] || { echo "run httpd-site with a non-default docroot or port first" >&2; exit 1; }
+      mkdir -p /opt/inventory-api
+      printf '%s\n' 'inventory-api: 42 items in stock' > /opt/inventory-api/stock
+      cat > /etc/systemd/system/inventory-api.service <<'UNIT'
+      [Unit]
+      Description=Inventory API back end (lab)
+      After=network.target
+
+      [Service]
+      ExecStart=/usr/bin/python3 -m http.server {{backend_port}} --bind 127.0.0.1 --directory /opt/inventory-api
+
+      [Install]
+      WantedBy=multi-user.target
+      UNIT
+      sed -i '/ProxyPass/d' "$conf"
+      sed -i '/<\/VirtualHost>/i \    ProxyPass "/api/" "http://127.0.0.1:{{backend_port}}/"' "$conf"
+      systemctl daemon-reload
+      systemctl enable -q --now inventory-api
+    verify: |
+      systemctl is-active -q inventory-api && grep -q ProxyPass /etc/httpd/conf.d/infraforge-site.conf
+
   - id: httpd-content-moved
     kind: fault
     title: Web content moved from root's home

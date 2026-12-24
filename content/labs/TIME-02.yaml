@@ -1,0 +1,117 @@
+id: TIME-02
+title: The clock that drifts
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 30
+summary: A server has the wrong time for three independent reasons (a time source that cannot be resolved, a switched-off NTP client and a hardware clock in local time). Find each one with chronyc, timedatectl and the journal, and fix it without changing the time zone.
+story: |
+  The finance team reports that invoices from **servera** carry timestamps that are several minutes off and keep
+  drifting. The company time server is **serverb** ({{serverb.ip}}); it is the only source servera may use. The server's
+  display time zone is correct (Europe/Bucharest) and must stay as it is. Whoever "fixed" the clock last month left no notes.
+objectives: [DEPLOY-04]
+skills: [time, systemd]
+commands: [chronyc, timedatectl, systemctl, journalctl]
+prerequisites: [TIME-01]
+learning:
+  - Work from the bottom up - daemon, source, clock mode - instead of editing the first thing you see
+  - Read timedatectl and chronyc sources as evidence
+  - Tell the NTP client switched off from a client with no usable source
+  - Keep a hardware clock in UTC on a server
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: NTP client with problems }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Lab NTP server (managed for you), terminal: false }
+setup:
+  - node: serverb
+    component: chrony-server
+  - node: servera
+    component: timezone
+    with: { zone: Europe/Bucharest }
+faults:
+  - { node: servera, component: chrony-misconfigured }
+tasks:
+  - id: source
+    title: Synchronised with the company server
+    description: |
+      servera must be synchronised with **{{serverb.ip}}** and with no other source, using the `iburst` option, and
+      chronyd must be running and enabled at boot.
+    skills: [time, systemd]
+    hints:
+      - Start with `timedatectl` and `systemctl status chronyd`. Is the daemon even running?
+      - "Read `chronyc -n sources` once chronyd runs and `grep -E '^(server|pool)' /etc/chrony.conf`: which name is configured, and does it resolve (`getent hosts NAME`)?"
+      - "Replace the unresolvable `server` line with `server {{serverb.ip}} iburst`, then `systemctl enable --now chronyd` and check `chronyc sources` after half a minute."
+    checks:
+      - { type: chrony_source, server: "{{serverb.ip}}" }
+      - { type: command, run: "grep -hE '^\\s*(server|pool)\\s' /etc/chrony.conf /etc/chrony.d/*.conf 2>/dev/null | awk '{print $2}' | sort -u", stdout_equals: "{{serverb.ip}}", label: "No other server or pool lines remain" }
+      - { type: service, unit: chronyd, active: true, enabled: true }
+      - { type: command, run: "for i in 1 2 3 4 5 6; do chronyc -n sources | grep -qE '^\\^[*+] +{{serverb.ip}} ' && exit 0; sleep 5; done; exit 1", label: "chronyd uses {{serverb.ip}} as a selected source" }
+
+  - id: ntp-switch
+    title: The NTP client is switched on
+    description: |
+      `timedatectl` must report the NTP service as on, and the time zone must still be **Europe/Bucharest**.
+    skills: [time]
+    hints:
+      - "`timedatectl` has a line for the NTP service and one for synchronisation. Which one is the switch and which the result?"
+      - "The switch is changed with `timedatectl set-ntp`; the zone is not part of this task."
+    checks:
+      - { type: command, run: "timedatectl show -p NTP --value", stdout_equals: "yes", label: "timedatectl shows the NTP service as on" }
+      - { type: command, run: "timedatectl show -p Timezone --value", stdout_equals: "Europe/Bucharest", label: "The time zone is still Europe/Bucharest" }
+
+  - id: rtc
+    title: The hardware clock is in UTC
+    description: The hardware clock (RTC) of a server must be kept in **UTC**, not in local time.
+    skills: [time]
+    hints:
+      - "`timedatectl` prints a line about the RTC and whether it is in the local time zone."
+      - "`timedatectl set-local-rtc 0` keeps the RTC in UTC."
+    checks:
+      - { type: command, run: "timedatectl show -p LocalRTC --value", stdout_equals: "no", label: "The RTC is in UTC" }
+diagnosis:
+  symptom: "Timestamps on servera are minutes off and keep drifting, and `chronyc sources` does not list a working source."
+  causes:
+    - The only configured source is a host name that does not resolve
+    - The NTP client was switched off with timedatectl set-ntp false, which stops and disables chronyd
+    - The hardware clock is kept in local time
+    - A second source in /etc/chrony.d/ overrides the intended one
+  inspect:
+    - { run: "timedatectl", look_for: "NTP service: inactive and RTC in local TZ: yes" }
+    - { run: "systemctl status chronyd --no-pager", look_for: "inactive (dead) and disabled" }
+    - { run: "grep -E '^(#?pool|#?server)' /etc/chrony.conf; getent hosts timesrv.lab.invalid", look_for: "a server line whose name does not resolve" }
+  evidence: |
+    `timedatectl` shows the NTP service inactive and the RTC in local time, `chronyc` says it cannot talk to the daemon,
+    and the only `server` line names a host that has no address.
+  root_cause: |
+    Three independent changes: a dead source, the NTP client switched off, and the RTC set to local time. Fixing the
+    source line alone would leave chronyd stopped after a reboot.
+  fix: |
+    Put `server {{serverb.ip}} iburst` into chrony.conf, run `timedatectl set-ntp true` (or `systemctl enable --now
+    chronyd`) and `timedatectl set-local-rtc 0`; keep the time zone untouched.
+  verify: |
+    `chronyc -n sources` shows `^*` for {{serverb.ip}}, `timedatectl` shows `NTP service: active` and `RTC in local TZ: no`, and the zone is still Europe/Bucharest.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  timedatectl                                  # NTP service: inactive, RTC in local TZ: yes
+  systemctl status chronyd --no-pager          # inactive (dead), disabled
+  grep -E '^(#?pool|#?server)' /etc/chrony.conf
+  getent hosts timesrv.lab.invalid || echo "does not resolve"
+  sed -i '/^server timesrv.lab.invalid/d' /etc/chrony.conf
+  echo 'server {{serverb.ip}} iburst' >> /etc/chrony.conf
+  timedatectl set-ntp true                     # enables and starts chronyd
+  systemctl enable --now chronyd
+  timedatectl set-local-rtc 0
+  chronyc -n sources                           # ^* {{serverb.ip}} after a few polls
+  ```
+  When it goes wrong:
+
+  | Symptom | Cause | Fix |
+  |---|---|---|
+  | `chronyc: Cannot talk to daemon` | chronyd is stopped | `systemctl enable --now chronyd` |
+  | source stays `^?`, `Reach 0` | name does not resolve or server unreachable | `getent hosts NAME`, use the IP the task gives |
+  | `NTP service: inactive` after a restart of chronyd | the switch is off, not the daemon | `timedatectl set-ntp true` |
+  | commented `pool` line is not enough | other `.conf` files in `/etc/chrony.d/` may add sources | `grep -r -E '^(server|pool)' /etc/chrony.conf /etc/chrony.d/` |
+
+  The grader cannot see why you took a step; it checks the final state, including after a reboot.
+tags: [chrony, ntp, timedatectl, rtc, troubleshooting]
