@@ -244,7 +244,10 @@ commands:
       - { flag: "-type f|d|l", meaning: "Regular file, directory, symlink." }
       - { flag: "-perm -4000", meaning: "All listed bits set (here: setuid). `/MODE` = any bit set." }
       - { flag: "-size +10M", meaning: "Larger than 10 MiB." }
-      - { flag: "-exec CMD {} \\;  /  -exec cp {} DIR \\;", meaning: "Run a command for each match." }
+      - { flag: "-exec CMD {} \\;  /  -exec cp {} DIR \\;", meaning: "Run a command for each match. `{}` is replaced by the path, `\\;` ends the command (the backslash stops the shell from using the `;`). `+` instead of `\\;` passes many paths to one call." }
+      - { flag: "-mtime N / -mmin N", meaning: "Modified N days / minutes ago. `-N` = less than N, `+N` = more than N." }
+      - { flag: "-nouser / -nogroup", meaning: "Owner or group id has no account: typical after a user was deleted." }
+      - { flag: "PATH", meaning: "Where to start. Several paths are allowed; `/` searches everything and is slow." }
     examples:
       - run: find / -user maria -type f -exec cp -a {} /root/maria-files/ \;
         explain: A classic task - copy every file owned by a user, preserving attributes.
@@ -252,6 +255,9 @@ commands:
         explain: Lists setuid programs.
       - run: find /etc -name '*.conf' -size +20k 2>/dev/null
         explain: Quoting the pattern stops the shell from expanding it in the current directory.
+      - run: "cd d && find . -name *.conf"
+        explain: "The trap: the shell expands `*.conf` to the file `a.conf` in the current directory first, so find searches only for that exact name. With the pattern quoted, both files are found."
+        output: "./a.conf"
     verify: Re-run the search; count with `| wc -l`.
     mistakes:
       - "Unquoted `-name *.conf` is expanded by the shell before find runs."
@@ -279,6 +285,9 @@ commands:
       - { flag: "-E", meaning: "Extended regular expressions (`|`, `+`, `?`, `{n}` without backslashes)." }
       - { flag: "-n / -c / -l", meaning: "Line numbers / count / only file names." }
       - { flag: "^ $", meaning: "Anchors: start and end of line. `^$` matches empty lines." }
+      - { flag: "-o", meaning: "Print only the matching part of each line, one match per line. Combine with `sort | uniq -c` to count values." }
+      - { flag: ". * [abc] [0-9] \\+", meaning: "Regex pieces: `.` any one character, `*` zero or more of the previous item, `[abc]` one character from the set, `[0-9]` a range, `\\+` one or more (in basic regex; plain `+` with `-E`)." }
+      - { flag: "PATTERN FILE...", meaning: "The pattern comes first, then the files; without a file grep reads standard input." }
     examples:
       - run: grep -v '^#' /etc/ssh/sshd_config | grep -v '^$'
         explain: Strip comments and empty lines to see only active settings.
@@ -286,6 +295,12 @@ commands:
         explain: Extended regex alternation.
       - run: grep 'ich' /usr/share/dict/words > /root/words.txt
         explain: Save matches to a file, a common task shape (keep the order of the original).
+      - run: grep -c Failed app.log; grep -n Accepted app.log
+        explain: "`-c` prints only how many lines match; `-n` prefixes the line number."
+        output: "4\n3:Oct 04 10:02:03 srv1 sshd[815]: Accepted password for maria from 10.0.0.9 port 5100 ssh2"
+      - run: "grep -o '[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+' app.log | sort | uniq -c | sort -rn"
+        explain: "`-o` prints just each IP address; the rest of the pipe counts them. The regex reads: digits, dot, digits, dot, digits, dot, digits (the dot is escaped, because a bare `.` means any character)."
+        output: "      3 10.0.0.5\n      1 10.0.0.9\n      1 10.0.0.7"
     verify: "`wc -l` on the output file and `head` to compare with the source."
     mistakes:
       - "Forgetting to quote patterns that contain `*`, `$` or spaces."

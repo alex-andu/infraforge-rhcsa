@@ -1,0 +1,126 @@
+id: TOOL-07
+title: Analyse an incident log with grep and pipes
+version: 1
+mode: guided
+level: foundation
+minutes: 30
+summary: Work through a login-failure log step by step. Select lines with grep, extract values with grep -o and awk, build a frequency table with sort and uniq, and save each answer to a file.
+story: |
+  Overnight, **servera** logged a burst of failed SSH logins. The security officer wants three answers by morning, each
+  saved in `/root/incident/`: which lines are failures, which source addresses caused them, and whether any
+  successful login came from one of those addresses. The log was copied to `/srv/incident/auth.log`; you must not
+  modify it.
+objectives: [TOOLS-02, TOOLS-03]
+skills: [redirection, grep-regex]
+commands: [grep, awk, sort, uniq, head, wc]
+prerequisites: [TOOL-02]
+learning:
+  - Choose between grep, awk and cut by the question that is asked
+  - Extract only the matching part of a line with grep -o and a regular expression
+  - Build and read a frequency table with sort | uniq -c | sort -rn
+  - Verify a result file before handing it in
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Server with the incident log }
+setup:
+  - component: file-content
+    with:
+      path: /srv/incident/auth.log
+      mode: "0644"
+      content: |
+        Oct 04 10:01:12 servera sshd[811]: Failed password for root from 10.0.0.5 port 4021 ssh2
+        Oct 04 10:01:15 servera sshd[811]: Failed password for maria from 10.0.0.5 port 4022 ssh2
+        Oct 04 10:02:03 servera sshd[815]: Accepted password for maria from 10.0.0.9 port 5100 ssh2
+        Oct 04 10:03:40 servera httpd[902]: AH00558: could not reliably determine the server's name
+        Oct 04 10:04:01 servera sshd[820]: Failed password for invalid user admin from 10.0.0.5 port 4030 ssh2
+        Oct 04 10:05:22 servera sshd[822]: Failed password for root from 10.0.0.7 port 4100 ssh2
+        Oct 04 10:06:10 servera sshd[830]: Accepted password for devops from 10.0.0.7 port 4200 ssh2
+        Oct 04 10:07:45 servera sshd[833]: Failed password for root from 10.0.0.12 port 4300 ssh2
+        Oct 04 10:08:02 servera sshd[833]: Failed password for root from 10.0.0.12 port 4301 ssh2
+        Oct 04 10:09:30 servera sshd[840]: Failed password for root from 10.0.0.5 port 4400 ssh2
+tasks:
+  - id: failures
+    title: Select the failed logins
+    description: Save every line of `/srv/incident/auth.log` that records a **failed password**, unchanged and in the original order, to `/root/incident/failed.txt`.
+    skills: [grep-regex, redirection]
+    steps:
+      - title: Look at the file first
+        explain: "Before filtering, learn the shape of the data. `head -n 3` shows the first three lines; the interesting words are `Failed password` and `Accepted password`."
+        command: head -n 3 /srv/incident/auth.log
+      - title: Create the directory and select the lines
+        explain: "`mkdir -p` creates the directory (and does not fail if it exists). `grep 'Failed password'` prints only lines containing that text. `>` writes them to the file; error messages would still appear on screen."
+        command: mkdir -p /root/incident && grep 'Failed password' /srv/incident/auth.log > /root/incident/failed.txt
+      - title: Count and compare
+        explain: "`wc -l` counts lines. The count must be 7 here: the file has 10 lines, 2 accepted and 1 unrelated httpd line."
+        command: wc -l < /root/incident/failed.txt
+        expected: "7"
+        why: "If the number is 8 or more, the pattern was too loose; if it is lower, it was too strict (for example `Failed password for root` misses the other users)."
+    checks:
+      - { type: output_file, path: /root/incident/failed.txt, reference: "grep 'Failed password' /srv/incident/auth.log", sort: false }
+
+  - id: sources
+    title: Rank the source addresses
+    description: Write the addresses that caused failures to `/root/incident/top-ips.txt`, one per line, **most failures first**, each preceded by its count as produced by `uniq -c`.
+    skills: [grep-regex, redirection]
+    steps:
+      - title: Extract only the addresses
+        explain: "`grep -o` prints only the part of each line that matches. The regex `[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+` means digits, a literal dot, digits, a literal dot, and so on. Run it on the failures file, so accepted logins are not counted."
+        command: grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' /root/incident/failed.txt | head -n 3
+        expected: |
+          10.0.0.5
+          10.0.0.5
+          10.0.0.5
+      - title: Build the frequency table
+        explain: "`sort` puts equal addresses next to each other, `uniq -c` collapses neighbours and prefixes a count, `sort -rn` orders by that count, numerically, highest first. Skipping the first `sort` gives wrong counts."
+        command: grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' /root/incident/failed.txt | sort | uniq -c | sort -rn > /root/incident/top-ips.txt
+      - title: Read the result
+        command: cat /root/incident/top-ips.txt
+        expected: |
+              4 10.0.0.5
+              2 10.0.0.12
+              1 10.0.0.7
+        why: "10.0.0.5 has four failures (root, maria, admin, root), 10.0.0.12 two, 10.0.0.7 one. The address 10.0.0.9, from maria's accepted login, never failed."
+    checks:
+      - { type: output_file, path: /root/incident/top-ips.txt, reference: "grep 'Failed password' /srv/incident/auth.log | grep -o '[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+' | sort | uniq -c | sort -rn", sort: false }
+
+  - id: crossref
+    title: Did an attacker also log in?
+    description: Save to `/root/incident/suspect-logins.txt` the **accepted** logins whose source address also appears in the failure list. Keep the original lines.
+    skills: [grep-regex, redirection]
+    steps:
+      - title: Put the failing addresses in a pattern file
+        explain: "`grep -f FILE` reads one pattern per line from FILE. `-F` treats them as plain text instead of regexes, so the dots do not mean 'any character'. `-w` would also help to avoid `10.0.0.1` matching inside `10.0.0.12`."
+        command: grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' /root/incident/failed.txt | sort -u > /root/incident/bad-ips.txt
+      - title: Select the accepted lines from those addresses
+        command: grep 'Accepted password' /srv/incident/auth.log | grep -wFf /root/incident/bad-ips.txt > /root/incident/suspect-logins.txt
+      - title: Read it
+        command: cat /root/incident/suspect-logins.txt
+        expected: "Oct 04 10:06:10 servera sshd[830]: Accepted password for devops from 10.0.0.7 port 4200 ssh2"
+        why: "maria's accepted login came from 10.0.0.9, which never failed, so it is not listed. The `devops` login came from 10.0.0.7, which also failed as root: that is the one to investigate."
+    checks:
+      - { type: output_file, path: /root/incident/suspect-logins.txt, reference: "grep 'Failed password' /srv/incident/auth.log | grep -o '[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+' | sort -u | while read ip; do grep 'Accepted password' /srv/incident/auth.log | grep -Fw \"$ip\"; done", sort: false }
+      - { type: command, run: "[ \"$(wc -l < /srv/incident/auth.log)\" = 10 ]", label: The original log was not modified }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  mkdir -p /root/incident
+  grep 'Failed password' /srv/incident/auth.log > /root/incident/failed.txt
+  grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' /root/incident/failed.txt | sort | uniq -c | sort -rn > /root/incident/top-ips.txt
+  grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' /root/incident/failed.txt | sort -u > /root/incident/bad-ips.txt
+  grep 'Accepted password' /srv/incident/auth.log | grep -wFf /root/incident/bad-ips.txt > /root/incident/suspect-logins.txt
+  ```
+  The expected counts were checked by running these commands on the sample log with GNU grep; on a node the `uniq -c`
+  column width can differ by a space, which the grader compares as written because it recomputes the reference with
+  the same command.
+
+  | When it goes wrong | Cause | First command |
+  |---|---|---|
+  | failed.txt has 8 lines | pattern `password` also matches `Accepted password` | `grep -c 'Failed password' /srv/incident/auth.log` |
+  | counts look wrong | `uniq -c` without a first `sort` | rerun with `sort` before `uniq -c` |
+  | top-ips.txt is empty | the grep was run on a file that does not exist or has no matches | `ls -l /root/incident` |
+  | 10.0.0.1 style false matches | missing `-w` or `-F` in the cross-reference | `grep -wFf` |
+
+  Reset: `rm -rf /root/incident`.
+
+  **Needs verification on a real RHEL 10 VM:** the `file-content` setup and the grader's reference command. Not run on RHEL.
+tags: [grep, pipes, log-analysis]

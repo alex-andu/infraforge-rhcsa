@@ -18,7 +18,7 @@ modules:
     title: Essential tools
     summary: Files, directories and links, redirection and pipes, grep and regular expressions, text processing, find, and archives.
     lessons: [files-and-links, redirection-grep, text-processing, archives]
-    track: [TOOL-01, TOOL-02, TOOL-03, TOOL-04, TOOL-05]
+    track: [TOOL-01, TOOL-02, TOOL-03, TOOL-04, TOOL-05, TOOL-07]
 
   - id: users
     number: 3

@@ -223,3 +223,12 @@ catalog. Never run on a real VM; each lab solution lists what to verify.
 config) and `firewalld` (source-bound zone example, rich rules word by word). New lab SSH-02 (fault component
 `ssh-key-refused`: three independent causes); FW-03 gains a third task (a second wrong-zone port, no stray rules). Six new
 quiz questions. Not run on a real VM; items are in `docs/VM_VERIFICATION_PENDING.md` (Batch 5).
+
+### Depth batch 9 (fundamentals, text processing, scripting)
+
+Command cards `find`, `grep`, `sed`, `awk`, `sort`, `uniq`, `tr` now have argument and regex-piece options and
+examples with outputs taken from real runs on a sample log (GNU tools on Ubuntu, not RHEL). Lesson `text-processing`
+gained "grep, sed and awk: three tools, three jobs", "Regular expressions piece by piece" and a worked example;
+`scripting-automation` gained a script built step by step with `getopts`, exit codes and a concrete `set -e` case
+(the script was run in bash and the exit codes are real). New guided lab TOOL-07 (incident log analysis); quiz
+tp-08..10 and sa-07/08. Needs real-VM verification: see TOOL-07 in VM_VERIFICATION_PENDING.md.

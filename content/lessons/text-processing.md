@@ -8,7 +8,7 @@ summary: Turn command output and configuration files into exactly the answer you
 objectives: [TOOLS-02, TOOLS-08, TOOLS-03]
 skills: [redirection, files, grep-regex]
 commands: [cut, sort, uniq, tr, wc, head, tail, find, locate]
-labs: [TOOL-02, TOOL-04]
+labs: [TOOL-02, TOOL-04, TOOL-07]
 terms: [pipe, field-delimiter, command-substitution]
 related: [redirection-grep, files-and-links, scripting-basics]
 sources:
@@ -71,6 +71,89 @@ dropping a header), and `tail -f` follows a growing log file until Ctrl+C.
 `$(command)` is replaced by the command's output: `echo "Kernel: $(uname -r)"`, `cp $(find …) /dest` (only safe when
 names contain no spaces), `chown maria $(cat list.txt)`. [[command-substitution]] is the bridge between text processing
 and every other command - and the basis of shell scripts.
+
+### grep, sed and awk: three tools, three jobs
+
+All three read text line by line, but they answer different questions. Pick by the verb in the task.
+
+| Task says | Tool | Why |
+|---|---|---|
+| "lines that contain…", "how many lines…" | `grep` (**g**lobal **r**egular **e**xpression **p**rint) | selects whole lines, changes nothing |
+| "replace…", "remove the lines starting with…", "print lines 5 to 10" | `sed` (**s**tream **ed**itor) | edits the text as it flows through |
+| "the third column", "users whose UID is at least 1000" | `awk` (named after Aho, Weinberger, Kernighan) | splits lines into fields and can compare or calculate |
+| a fixed-separator column such as `:` in `/etc/passwd` | `cut` | simplest; awk only when separators vary |
+
+The examples below use a small log, `app.log`, with lines such as
+`Oct 04 10:01:12 srv1 sshd[811]: Failed password for root from 10.0.0.5 port 4021 ssh2`. The output shown was produced
+by running these commands on a six-line file with that shape.
+
+```console
+$ grep -c Failed app.log
+4
+$ grep -n Accepted app.log
+3:Oct 04 10:02:03 srv1 sshd[815]: Accepted password for maria from 10.0.0.9 port 5100 ssh2
+$ sed 's/Failed password/FAILED/' app.log | head -1
+Oct 04 10:01:12 srv1 sshd[811]: FAILED for root from 10.0.0.5 port 4021 ssh2
+$ awk '/Failed/ {print $(NF-3)}' app.log | sort | uniq -c | sort -rn
+      3 10.0.0.5
+      1 10.0.0.7
+```
+
+In the awk line, `/Failed/` is the **pattern** (which lines), `{print $(NF-3)}` is the **action** (what to do). `NF` is
+the **n**umber of **f**ields on the line, so `$(NF-3)` is the field three places before the last one: the IP address,
+because the line ends `… from IP port N ssh2`. Counting from the end keeps the command correct for both
+`Failed password for root` and `Failed password for invalid user admin`, where the number of fields differs.
+
+### Regular expressions piece by piece
+
+A **regular expression** (regex, RE) is a pattern that describes a set of strings. `grep`, `sed` and `awk` all use
+them. Read a regex left to right, one piece at a time:
+
+| Piece | Means | Example match |
+|---|---|---|
+| `abc` | the literal characters | `abc` |
+| `.` | any single character | `a.c` matches `abc`, `a-c` |
+| `*` | zero or more of the previous item | `ab*c` matches `ac`, `abbc` |
+| `^` and `$` | start and end of the line | `^#` is a comment line; `^$` is an empty line |
+| `[abc]`, `[0-9]` | one character from a set or range | `[0-9]` is one digit |
+| `[^abc]` | one character **not** in the set | `[^:]` is anything but a colon |
+| `\+`, `\?` | one or more, zero or one (basic syntax; plain `+` and `?` with `-E`) | `[0-9]\+` is a whole number |
+| `\.` | a literal dot (the backslash removes the special meaning) | `10\.0\.0\.5` |
+
+Alternatives ("this or that") are written `root|maria` with `grep -E`; without `-E` the pipe is a literal character.
+That is why `grep -E` is the safer habit.
+
+Worked example, the regex for an IPv4 address, `[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+`: one or more digits, a literal
+dot, one or more digits, a literal dot, and so on. It is not strict (`999.1.1.1` matches), which is fine for pulling
+addresses out of a log:
+
+```console
+$ grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' app.log | sort | uniq -c | sort -rn
+      3 10.0.0.5
+      1 10.0.0.9
+      1 10.0.0.7
+```
+
+`-o` prints only the matching part, one per line; without it grep would print the whole line. Always put the regex in
+single quotes, otherwise the shell tries to expand `*`, `[` and `$` before grep sees them.
+
+### Worked example: who is attacking this server?
+
+Requirement: "List the three source addresses with the most failed SSH logins, most frequent first, in
+`/root/top-ips.txt`." Translate each phrase into a command:
+
+1. "failed SSH logins" → `grep 'Failed password' LOG` selects the lines.
+2. "source addresses" → `grep -o` with the IP regex keeps only the address.
+3. "most frequent" → `sort | uniq -c | sort -rn` builds the frequency table.
+4. "three" → `head -n 3`; "in a file" → `> /root/top-ips.txt`.
+
+```bash
+grep 'Failed password' /var/log/secure | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' | sort | uniq -c | sort -rn | head -n 3 > /root/top-ips.txt
+```
+
+Verify with `cat /root/top-ips.txt` (three lines, each a count and an address) and check that the counts are in
+descending order. If the file is empty, run the first `grep` alone: either the log has no such lines, or you are not
+root and cannot read the file.
 
 ### find
 
@@ -219,6 +302,10 @@ Answer questions about the system with pipelines and find, and save each answer 
 More practice for this chapter, from step-by-step to troubleshooting:
 
 ::lab[TOOL-04]
+
+A guided incident analysis built on grep, pipes and frequency tables:
+
+::lab[TOOL-07]
 
 ## Quiz
 

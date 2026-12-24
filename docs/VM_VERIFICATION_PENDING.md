@@ -41,6 +41,9 @@ the wording of journald's startup line with the size limit (the last check greps
 ## SW-06
 `createrepo_c` is in AppStream; `dnf download` does not need the `dnf-plugins-core` package to be installed separately; `dnf group list` includes a name containing `Server` (for example "Server" or "Minimal Install" only - adjust the second check if no group matches); `rpm -V chrony` prints nothing on a fresh install.
 
+## TOOL-07
+`file-content` creates `/srv/incident/auth.log` with the exact content; the grader reference for `suspect-logins.txt` (a `while read` loop) runs under the grader's shell; output ordering matches the GNU grep, sort and uniq on RHEL 10.
+
 ## TOOL-06
 `rsync` is installed in the template (it is part of the base installation on RHEL; otherwise add it to docs/RHEL_TEMPLATE.md).
 
