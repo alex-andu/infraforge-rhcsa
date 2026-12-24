@@ -13,14 +13,14 @@ The words/questions column gives each lesson's word count and its number of quiz
 |---|---|---|---|
 | 1 | RHEL 10 fundamentals | rhel-overview 2051/6, shell-basics 2635/7, documentation 1725/6 | TOOL-01, DOC-01, FUND-01, FUND-02 |
 | 2 | Essential tools | files-and-links 2175/7, redirection-grep 2190/7, text-processing 1882/7, archives 1853/6 | TOOL-01…05 |
-| 3 | Users, groups, privileged access | users-groups 2531/8, passwords-sudo 2544/8 | USR-01 ✅ verified, USR-02, USR-03 |
-| 4 | Permissions | permissions ~3837/15 | PERM-01…05 |
+| 3 | Users, groups, privileged access | users-groups 2531/8, passwords-sudo 2544/8 | USR-01 ✅ verified, USR-02, USR-03, INT-15 (not run on a VM) |
+| 4 | Permissions | permissions ~3837/15 | PERM-01…05, INT-15 |
 | 5 | Running systems | processes 2100/7, systemd-services 2301/8, tuning 1707/5, scheduling 1925/7, time-sync 1776/5 | PROC-01, SYS-01…04, TUNE-01, SCHED-01, TIME-01 |
 | 6 | Software management | dnf-repositories 1796/6, flatpak 1763/5 | SW-01…05 (SW-03 ✅ verified) |
 | 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01, SSH-02 |
 | 8 | firewalld | firewalld 1759/7 | FW-01…03 |
 | 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4, apache-vhosts (Beyond) | SEL-01…03, SEL-TRB-01 |
-| 10 | Partitions, file systems, swap | partitions-filesystems 2241/7, persistent-mounts-swap 1994/7 | STG-01, STG-05, STG-06, TRB-01 |
+| 10 | Partitions, file systems, swap | partitions-filesystems 2241/7, persistent-mounts-swap 1994/7 | STG-01, STG-05, STG-06, STG-08, TRB-01 |
 | 11 | LVM | lvm ~2676/11, lvm-snapshots (Beyond) 1683/4 | LVM-01…05 |
 | 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01 |
 | 13 | Shell scripting | scripting-basics 2271/7, scripting-automation 1928/6 | SCRIPT-01…04 |

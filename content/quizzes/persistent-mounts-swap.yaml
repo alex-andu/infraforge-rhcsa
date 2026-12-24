@@ -96,3 +96,44 @@ questions:
       - { id: c, text: "`swapon -a` activates all swap entries in fstab.", correct: true, why: "And thereby tests them." }
       - { id: d, text: "Swap must be on a partition; logical volumes cannot be used.", why: "LVs are common swap devices - RHEL's own swap is an LV." }
     explanation: Swap on a partition, LV or file all follow mkswap → fstab → swapon -a.
+
+  - id: pms-08
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [STOR-05]
+    skills: [fstab]
+    stem: |
+      `mount -a` prints `mount: /srv/media: can't find LABEL=media.` `blkid` shows the ext4 partition with `LABEL="old-media"` and a UUID. The task asks for a mount by UUID. What is the correct fix?
+    options:
+      - { id: a, text: "Run `mkfs.ext4 -L media` on the partition.", why: "That destroys the data. The file system is fine; only the identifier in fstab is wrong." }
+      - { id: b, text: "Replace `LABEL=media` in fstab by `UUID=` with the value from `blkid`, then `findmnt --verify` and `mount -a`.", correct: true, why: "The source is what is wrong, and the task asks for the UUID." }
+      - { id: c, text: "Replace `LABEL=media` by `/dev/sdb1`.", why: "Device names can change, and the task asks for the UUID." }
+      - { id: d, text: "Add `nofail` to the line and reboot.", why: "`nofail` hides the failure at boot but does not mount anything." }
+    explanation: "Read the message: it names the label, not the type or the directory. Compare it with `blkid`, then change only field 1."
+
+  - id: pms-09
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [STOR-05]
+    skills: [fstab]
+    stem: |
+      After you edit `/srv/data` to `defaults,noexec` in fstab, `findmnt /srv/data` still shows `rw,relatime` without `noexec`. What is missing?
+    options:
+      - { id: a, text: "`mount -o remount /srv/data` (and `systemctl daemon-reload` after an fstab edit)", correct: true, why: "The mounted file system keeps the options it was mounted with until remounted." }
+      - { id: b, text: "`mkfs` again", why: "Options are not stored in the file system." }
+      - { id: c, text: "`chmod -x /srv/data`", why: "Permissions are not mount options." }
+      - { id: d, text: "Nothing: the options appear only after the next boot", why: "A remount applies them at once." }
+    explanation: "Editing fstab changes the configuration; the live mount changes with a remount, a new mount or a reboot."
+
+  - id: pms-10
+    type: command
+    kind: command
+    level: foundation
+    objectives: [STOR-05]
+    skills: [fstab]
+    stem: Print the UUID of `/dev/sdb1` only, without the other fields.
+    answers: ['blkid -s UUID -o value /dev/sdb1', 'blkid -o value -s UUID /dev/sdb1', 'lsblk -no UUID /dev/sdb1', 'lsblk -n -o UUID /dev/sdb1']
+    example: blkid -s UUID -o value /dev/sdb1
+    explanation: "`-s UUID` selects the tag and `-o value` prints only its value, ready for `$(...)`."

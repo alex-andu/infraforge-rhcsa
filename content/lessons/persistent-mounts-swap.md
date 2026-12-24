@@ -8,7 +8,7 @@ summary: Write /etc/fstab entries that survive device renaming, validate them be
 objectives: [STOR-05, STOR-06, FS-01]
 skills: [fstab, swap, filesystems]
 commands: [blkid, findmnt, mount, mkswap, swapon, free, parted, systemctl]
-labs: [STG-05, STG-01, TRB-01, STG-06]
+labs: [STG-05, STG-01, TRB-01, STG-06, STG-08]
 terms: [fstab, filesystem-uuid, filesystem-label, swap, emergency-target, mount-point]
 related: [partitions-filesystems, lvm, boot-troubleshooting]
 sources:
@@ -69,6 +69,61 @@ UUID=8c2f...a8b9  none       swap   defaults   0 0
 5. **dump** - legacy backup flag, `0`.
 6. **fsck order** - `0` skips the boot-time check, `1` for the root file system, `2` for others. XFS does not use
    boot-time fsck, so `0` is customary for XFS; ext4 data file systems usually use `2` (or `0`).
+
+### Reading one line, field by field
+
+Take a line the way a requirement would ask for it: *mount the 1 GiB XFS file system `records` on `/srv/records`, by UUID, read-only for the application and with no program execution*.
+
+```text
+UUID=5d1c7e0a-3f4b-4c2d-9e8f-1a2b3c4d5e6f  /srv/records  xfs  defaults,ro,noexec  0  0
+```
+
+| Field | Value | What it says | If it is wrong |
+|---|---|---|---|
+| 1. source | `UUID=5d1c...` | find the file system whose superblock holds this identifier | `can't find UUID=...`; the boot stops in emergency mode |
+| 2. mount point | `/srv/records` | the directory that must already exist | `mount point does not exist` |
+| 3. type | `xfs` | which kernel driver reads it | `wrong fs type, bad option, bad superblock` |
+| 4. options | `defaults,ro,noexec` | `defaults` plus two changes (see the table below) | `unknown mount option`, or a writable mount where read-only was required |
+| 5. dump | `0` | old `dump` backup flag; nothing on RHEL uses it | no effect |
+| 6. fsck order | `0` | `0` = no boot-time check, `1` = root, `2` = others | none for XFS, which is never checked at boot |
+
+### Mount options you meet in tasks
+
+An option changes how the **kernel** treats the mount, not the files on disk. `mount -o remount,OPTION MOUNTPOINT` applies a change to a mounted file system without unmounting it; `findmnt MOUNTPOINT` shows the options in force.
+
+| Option | Meaning | Typical reason |
+|---|---|---|
+| `defaults` | `rw,suid,dev,exec,auto,nouser,async` | normal data |
+| `ro` | read-only: writes fail with `Read-only file system` | archives, evidence |
+| `noexec` | files cannot be run as programs from this mount | upload areas, `/tmp`-like places |
+| `nosuid` | the set-user-ID bit is ignored | untrusted data |
+| `nodev` | device files are not interpreted | untrusted data |
+| `nofail` | a missing device does not stop the boot | removable or optional disks; not a fix for a wrong line |
+| `_netdev` | needs the network first | NFS, iSCSI |
+| `x-systemd.automount` | mount at first access | rarely used paths |
+
+### A worked example, from requirement to proof
+
+**Requirement:** a new partition `/dev/sdb1` must be mounted on `/srv/records` as XFS, by UUID, with `noexec`, and survive a reboot.
+
+1. **Read the words.** "By UUID" decides field 1, `noexec` field 4, "XFS" field 3, "survive a reboot" means an fstab line.
+2. **Look first.** `lsblk -f /dev/sdb` must show `sdb1` with `xfs` (or no file system yet).
+3. **Write the line without typing the UUID:**
+   `mkdir -p /srv/records` and
+   `echo "UUID=$(blkid -s UUID -o value /dev/sdb1) /srv/records xfs defaults,noexec 0 0" >> /etc/fstab`
+4. **Validate:** `findmnt --verify`, `systemctl daemon-reload`, `mount -a`.
+5. **Proof:** `findmnt /srv/records` lists `noexec` in `OPTIONS`; `grep records /etc/fstab` shows `UUID=`; after a reboot the same two commands give the same result.
+
+### Message, layer, first command
+
+| What you see | Layer | First command |
+|---|---|---|
+| `can't find UUID=...` | field 1: the identifier does not exist | `blkid`, compare character by character |
+| `LABEL=x`: no such device | field 1: no file system with this label (renamed, not created, or two disks) | `blkid -L x`, `lsblk -f` |
+| `wrong fs type, bad option, bad superblock` | field 3 or 4, or the file system is damaged | `blkid DEVICE`, then `dmesg \| tail` |
+| `mount point does not exist` | field 2 | `ls -ld DIRECTORY`, `mkdir -p` |
+| `unknown mount option` | field 4 | `man mount` for the type, remove the option |
+| emergency mode at boot | any of the above on a local file system | root password on the console, `findmnt --verify` |
 
 ### How systemd uses fstab
 
@@ -255,6 +310,10 @@ More practice for this chapter, from step-by-step to troubleshooting:
 ::lab[STG-06]
 
 ::lab[TRB-01]
+
+Two mounts broken in different ways, plus a constraint to meet:
+
+::lab[STG-08]
 
 ## Quiz
 
