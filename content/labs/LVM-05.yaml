@@ -1,0 +1,151 @@
+id: LVM-05
+title: Room for tonight's import (exam style)
+version: 1
+mode: independent
+level: advanced
+minutes: 45
+summary: Exam-style capacity work on a live server - archive and retire an obsolete volume, give its disk to the application's volume group, grow the application online and add a log volume within a fixed reserve.
+story: |
+  **servera** runs the order application from `/srv/app`. Tonight's import needs 1 GiB more than the volume can offer, and
+  its volume group `vgapp` does not have that much free space. No new disk will arrive today.
+
+  The old application was replaced last year. Its volume, mounted at `/srv/legacy`, is alone in the volume group `vgold` on
+  **{{servera.disk2}}1**. The owner agrees to delete it once its files have been archived.
+
+  **Constraints**
+
+  - `/srv/app` must stay mounted during the work, and its data must stay intact.
+  - **{{servera.disk3}}** is reserved for another team. Do not use it.
+  - Everything must still be correct after a reboot.
+objectives: [STOR-02, STOR-03, STOR-04, STOR-05, FS-01, FS-04, TOOLS-06]
+skills: [lvm, filesystems, fstab, archives]
+commands: [lsblk, findmnt, tar, umount, lvremove, vgextend, lvextend, lvcreate, mkfs, blkid, vgs, lvs, df]
+prerequisites: [LVM-02]
+learning:
+  - Retire a logical volume and its group without leaving traces that break the next boot
+  - Move the freed disk space to another volume group
+  - Grow a volume by a stated amount while it is in use
+  - Plan sizes in extents and keep a reserve
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Order application server }
+setup:
+  - component: lvm-volume
+    with: { disk: "{{servera.disk1}}", part_mib: 1024, vg: vgapp, lv: lvapp, lv_mib: 800, fstype: xfs, mountpoint: /srv/app, seed: "Order data 2026: production" }
+  - component: lvm-volume
+    with: { disk: "{{servera.disk2}}", part_mib: 2048, vg: vgold, lv: lvlegacy, lv_mib: 1024, fstype: ext4, mountpoint: /srv/legacy, seed: "Legacy orders 2019-2024: archive before removal" }
+tasks:
+  - id: archive
+    title: Keep a copy of the legacy files
+    description: Save the content of `/srv/legacy` in the gzip-compressed tar archive **`/root/legacy.tar.gz`**, before you delete anything.
+    skills: [archives]
+    checks:
+      - { type: archive, path: /root/legacy.tar.gz, compression: gzip }
+      - { type: command, run: "tar -xzOf /root/legacy.tar.gz --wildcards '*IMPORTANT.txt' | grep -q 'Legacy orders 2019-2024'", label: The archive contains the legacy data }
+
+  - id: retire
+    title: Retire the legacy volume
+    description: |
+      Remove the logical volume and the volume group **`vgold`**. `/srv/legacy` must no longer be mounted, now or after a
+      reboot, and `/etc/fstab` must be free of errors.
+    skills: [lvm, fstab]
+    checks:
+      - { type: vg, vg: vgold, present: false }
+      - { type: mount, mountpoint: /srv/legacy, mounted: false }
+      - { type: command, run: "! findmnt --fstab -n /srv/legacy", label: /srv/legacy is not in /etc/fstab }
+      - { type: fstab_valid }
+
+  - id: grow
+    title: 1 GiB more for the application
+    description: |
+      Give the partition **{{servera.disk2}}1** to the volume group **`vgapp`**, then make **`vgapp/lvapp`** and its file
+      system **1 GiB larger** than they are now.
+    skills: [lvm, filesystems]
+    checks:
+      - { type: vg, vg: vgapp, pvs: ["{{servera.disk1}}1", "{{servera.disk2}}1"] }
+      - { type: lv, vg: vgapp, lv: lvapp, min_mib: 1816, max_mib: 1832 }
+      - { type: fs_size, mountpoint: /srv/app, min_mib: 1650 }
+      - { type: mount, mountpoint: /srv/app, fstype: xfs }
+      - { type: file_contains, path: /srv/app/IMPORTANT.txt, pattern: "Order data 2026", fixed: true, label: The application data is intact }
+
+  - id: logs
+    title: A separate volume for the logs
+    description: |
+      Create the logical volume **`lvlogs`** in `vgapp` with exactly **75 extents** and an **ext4** file system. Mount it at
+      **`/srv/app-logs`** by **UUID**, now and at every boot.
+    skills: [lvm, filesystems, fstab]
+    checks:
+      - { type: lv, vg: vgapp, lv: lvlogs, extents: 75 }
+      - { type: filesystem, device: /dev/vgapp/lvlogs, fstype: ext4 }
+      - { type: mount, mountpoint: /srv/app-logs, fstype: ext4, source: /dev/vgapp/lvlogs }
+      - { type: fstab, mountpoint: /srv/app-logs, by: uuid, fstype: ext4 }
+
+  - id: reserve
+    title: Keep a reserve
+    description: When you finish, at least **512 MiB** of `vgapp` must be unallocated, and **{{servera.disk3}}** must still be untouched.
+    skills: [lvm]
+    checks:
+      - { type: command, run: "vgs --noheadings --units m --nosuffix -o vg_free vgapp | awk '{exit !($1 >= 512)}'", label: vgapp has at least 512 MiB free }
+      - { type: pv, device: "{{servera.disk3}}", present: false }
+      - { type: command, run: "[ \"$(lsblk -n -o NAME {{servera.disk3}} | wc -l)\" -eq 1 ] && ! blkid {{servera.disk3}}", label: The reserved disk is blank }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  **1. Look before you change anything.**
+
+  ```bash
+  lsblk -f; pvs; vgs; lvs            # vgapp: 220 MiB free; vgold sits on {{servera.disk2}}1
+  findmnt /srv/app /srv/legacy
+  ```
+
+  **2. Archive, and check the archive while the original still exists.**
+
+  ```bash
+  tar -czf /root/legacy.tar.gz -C /srv legacy
+  tar -tzf /root/legacy.tar.gz
+  ```
+
+  **3. Retire the old volume from the top down.**
+
+  ```bash
+  umount /srv/legacy
+  sed -i '\|[[:space:]]/srv/legacy[[:space:]]|d' /etc/fstab
+  systemctl daemon-reload
+  lvremove -y vgold/lvlegacy
+  vgremove vgold
+  ```
+
+  **4. Give the disk to the application and grow it.** The partition is still a physical volume, so `vgextend` accepts it.
+
+  ```bash
+  vgextend vgapp {{servera.disk2}}1
+  lvextend -r -L +1G vgapp/lvapp     # by 1 GiB: 800 + 1024 = 1824 MiB
+  df -h /srv/app
+  ```
+
+  **5. The log volume.** 75 extents × 4 MiB = 300 MiB.
+
+  ```bash
+  lvcreate -n lvlogs -l 75 vgapp
+  mkfs.ext4 /dev/vgapp/lvlogs
+  mkdir -p /srv/app-logs
+  echo "UUID=$(blkid -s UUID -o value /dev/vgapp/lvlogs) /srv/app-logs ext4 defaults 0 0" >> /etc/fstab
+  findmnt --verify && systemctl daemon-reload && mount -a
+  vgs vgapp                          # about 940 MiB free: the reserve is kept
+  ```
+
+  **When it goes wrong**
+
+  | What you see | Cause | Fix |
+  |---|---|---|
+  | `umount: target is busy` | a shell or program is inside `/srv/legacy` | `cd /`, or find it with `fuser -vm /srv/legacy` |
+  | `lvremove` says the volume is in use | it is still mounted | `umount /srv/legacy` first |
+  | `lvextend`: insufficient free space | `vgextend` was skipped | `vgs vgapp`, then add the partition |
+  | the volume is 1 GiB in total | `-L 1G` instead of `-L +1G` | `lvextend -r -L 1824M vgapp/lvapp` |
+  | `df` still shows about 800 MiB | `-r` was forgotten | `xfs_growfs /srv/app` |
+  | the reboot ends in emergency mode | the `/srv/legacy` line is still in fstab | remove it from the console, then reboot |
+
+  **To start again**, use the lab's Reset button. It restores both volumes, including the deleted one.
+
+  The grader cannot see whether `/srv/app` was briefly unmounted. If you did unmount it, repeat the lab: none of these
+  steps needs it.
+tags: [lvm, vgextend, vgremove, lvextend, exam-style]

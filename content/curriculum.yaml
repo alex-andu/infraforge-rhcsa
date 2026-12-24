@@ -97,7 +97,7 @@ modules:
     lessons:
       - lvm
       - lvm-snapshots
-    track: [LVM-01, LVM-02, LVM-04, LVM-03]
+    track: [LVM-01, LVM-02, LVM-04, LVM-05, LVM-03]
 
   - id: network-storage
     number: 12

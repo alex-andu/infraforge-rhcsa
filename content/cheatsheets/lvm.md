@@ -131,3 +131,5 @@ pvremove /dev/sdb /dev/sdc1       # 5. PV labels
 ::lab[LVM-02]
 
 ::lab[LVM-04]
+
+::lab[LVM-05]
