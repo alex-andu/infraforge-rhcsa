@@ -85,3 +85,12 @@ Per set (what the solution's note lists):
 - **SET-38** the named booleans and port types exist in the RHEL 10 policy; `semanage port -l -C` format for ranges; `selinux-port-missing` really makes httpd fail on 8090.
 - **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
 - **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
+
+## Batch 8 (software)
+| Item | Command | Expected | Evidence |
+|---|---|---|---|
+| SW-07 | `flatpak remote-modify --enable flathub` on a remote added with `--no-gpg-verify` | remote listed by `flatpak remotes` | output |
+| SW-07 | `flatpak install -y flathub org.gnome.TextEditor` / `org.gnome.Calculator` | both IDs resolve | output |
+| SW-07 | `flatpak remote-ls --system --updates` right after `flatpak update -y` | prints nothing | output |
+| dnf lesson | `dnf history`, `dnf history info N` layout; NVRA of `chrony`, `tree` | as in the illustrative examples | output |
+| rpm card | `rpm -V chrony` after appending a line to `/etc/chrony.conf` | `S.5....T.  c /etc/chrony.conf` | output |

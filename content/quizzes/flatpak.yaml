@@ -64,3 +64,31 @@ questions:
       - { id: c, text: "`rpm -qa | grep Calculator`", why: "Flatpak apps are not in the RPM database." }
       - { id: d, text: "`dnf repolist`", why: "Lists dnf repositories, not Flatpak remotes." }
     explanation: Flatpak has its own remotes and its own list of installed software.
+
+  - id: fp-90
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SW-04]
+    skills: [flatpak]
+    stem: "You removed the only application that used a runtime with `flatpak uninstall -y APP`, but `flatpak list --runtime` still shows the runtime. What removes it?"
+    options:
+      - { id: a, text: "flatpak uninstall --unused -y", correct: true, why: "It removes runtimes no installed application needs." }
+      - { id: b, text: "flatpak update -y", why: "Updates; does not remove." }
+      - { id: c, text: "dnf remove -y runtime", why: "Runtimes are not RPMs." }
+      - { id: d, text: "flatpak remote-delete flathub", why: "Refused while content from the remote is installed." }
+    explanation: Uninstalling an application leaves its runtime until `--unused` cleans it up.
+
+  - id: fp-91
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SW-03]
+    skills: [flatpak]
+    stem: "`flatpak install -y flathub org.gnome.Calculator` as root, but a grader looking at the system installation finds nothing. `flatpak list --app --columns=application,installation` shows `org.gnome.Calculator  user`. Why?"
+    options:
+      - { id: a, text: "It was installed with --user, so it belongs to root's own installation.", correct: true, why: "Scope is part of the install; --system (the default for root) is what counts here." }
+      - { id: b, text: "The application ID is wrong.", why: "It is listed, so the ID resolved." }
+      - { id: c, text: "Flatpak needs a reboot.", why: "No reboot is involved." }
+      - { id: d, text: "The runtime is missing.", why: "That would stop the install, not change its scope." }
+    explanation: Reinstall with `--system` and remove the user copy.

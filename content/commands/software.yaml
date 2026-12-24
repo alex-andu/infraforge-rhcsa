@@ -41,6 +41,18 @@ commands:
           baseos                      Lab BaseOS
       - run: dnf provides '*/semanage'
         explain: Which package contains a command (here policycoreutils-python-utils).
+      - run: dnf history
+        explain: "One row per transaction. `dnf history info 7` lists what transaction 7 changed, including dependencies you never typed; `dnf history undo 7` reverses all of it."
+        output: |
+          ID | Command line         | Date and time    | Action(s) | Altered
+           7 | install -y nmap tree | 2026-12-24 10:12 | Install   |    4
+           6 | install -y zsh       | 2026-12-23 16:40 | Install   |    1
+      - run: dnf install -y nmap
+        explain: "A trap: with a wrong `baseurl` the error names the repository, not the package. The 404 on repodata/repomd.xml means the URL is wrong (URLs are case-sensitive)."
+        output: |
+          Errors during downloading metadata for repository 'appstream':
+            - Status code: 404 for http://repo.lab.example/rhel10/Appstream/repodata/repomd.xml
+          Error: Failed to download metadata for repo 'appstream'
     verify: "`dnf repolist`, `rpm -q PACKAGE`."
     mistakes:
       - "A typo in `baseurl` only shows up when dnf tries to download metadata: run `dnf repolist` right after writing the file."
@@ -78,6 +90,17 @@ commands:
         explain: The configuration files of a package - a quick way to find where to edit.
       - run: rpm -qd chrony
         explain: Its documentation under /usr/share/doc, available offline on the exam.
+      - run: rpm -qf /usr/bin/tree && rpm -qi tree | head -n 4
+        explain: "`-qf` turns a file into its package (the full NVRA: name, version, release, architecture); `-qi` shows the package's metadata."
+        output: |
+          tree-2.1.0-7.el10.x86_64
+          Name        : tree
+          Version     : 2.1.0
+          Release     : 7.el10
+      - run: rpm -V chrony
+        explain: "After someone appended a line to the config file: S = size, 5 = checksum, T = time differ, `c` = configuration file. Empty output means unchanged."
+        output: |
+          S.5....T.  c /etc/chrony.conf
     verify: Itself a verification tool.
     mistakes:
       - "Installing with `rpm -i`: dependencies are not resolved. Use `dnf install ./file.rpm`."

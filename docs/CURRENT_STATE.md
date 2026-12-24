@@ -37,6 +37,7 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
   See [CONTENT_STATUS](CONTENT_STATUS.md).
+- **Depth batch 8 (software)**: dnf-repositories gained NVRA, a worked `dnf history` example, `rpm -V` reading and a message-layer-command table; five terms (package, repository, dependency, gpg-key, nvra); rpm/dnf cards got outputs; new practice lab SW-07 (Flatpak); 6 quiz questions. SW-07 not run on a real VM (see VM_VERIFICATION_PENDING).
 - **TRB-04 and SW-03 verified on real RHEL 10 VMs** (2026-10-07, run by Alex). Both work as expected; no lab
   content changed. TRB-04 covers console-only root password recovery, SW-03 the local repository served from CT 106.
   Alex reported the result; no raw output is stored in the repo.
