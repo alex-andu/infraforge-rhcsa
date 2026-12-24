@@ -352,6 +352,10 @@ terms:
   - id: mount-point
     term: Mount point
     definition: An existing directory where a file system is attached. Files that were in the directory are hidden while something is mounted on it.
+  - id: mount-option
+    term: Mount option
+    definition: A setting in the fourth fstab field, or after `mount -o`, that changes how the kernel treats one mount - for example `ro` (read-only), `noexec` (no programs), `nosuid`, `nofail` (do not stop the boot if missing). It does not change the files on disk.
+    see: [fstab, mount-point]
   - id: fstab
     term: /etc/fstab
     definition: "The table of file systems to mount at boot - six fields: device (UUID=, LABEL= or path), mount point, type, options, dump, fsck order. systemd turns each line into a mount unit; a broken local entry stops boot in emergency mode."

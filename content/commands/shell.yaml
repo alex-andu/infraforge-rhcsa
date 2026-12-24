@@ -544,7 +544,7 @@ commands:
   - redirection
   objectives:
   - TOOLS-02
-  purpose: Sort lines of text.
+  purpose: '**sort** the lines of a file or a pipe. By default it compares whole lines as text, character by character, in the locale collation order; options change the key (which part of the line), the comparison type (text, number, size) and the direction. Use it before `uniq`, to rank results and to produce a file in a required order.'
   syntax: sort [-n] [-r] [-h] [-u] [-t SEP -k N,N] [FILE]
   options:
   - flag: -n
@@ -557,6 +557,10 @@ commands:
     meaning: Unique.
   - flag: '-t: -k3,3n'
     meaning: By the 3rd `:`-separated field, numerically.
+  - flag: -k START,END
+    meaning: 'Key: sort by the fields START to END (counted from 1) instead of the whole line. `-k2,2` uses only field 2; `-k2` would use field 2 to the end of the line. A type letter may follow, for example `-k2,2n`.'
+  - flag: FILE
+    meaning: 'Optional input file. Without it sort reads standard input, so it works at the end of a pipe.'
   - flag: -o FILE
     meaning: Write to FILE (may be the input file).
   examples:
@@ -564,9 +568,15 @@ commands:
     explain: Highest UIDs last.
   - run: du -sh /var/* | sort -h
     explain: Sizes in order.
+  - run: "printf 'b 10\\na 9\\nc 100\\n' | sort -k2,2"
+    explain: 'The trap: field 2 is compared as text, so `100` and `10` come before `9`. The command succeeds, but the order is wrong for numbers.'
+    output: "b 10\nc 100\na 9"
+  - run: "printf 'b 10\\na 9\\nc 100\\n' | sort -k2,2n"
+    explain: 'Same input with the `n` type letter: now `9 < 10 < 100`.'
+    output: "a 9\nb 10\nc 100"
   mistakes:
-  - Alphabetical sort of numbers.
-  - '`sort f > f` empties f; use `-o f`.'
+  - 'Sorting numbers without `-n`: `100` sorts before `9` because `1` comes before `9` as text. The command reports no error, so only reading the result catches it.'
+  - '`sort f > f` empties f, because the shell truncates the file before sort reads it; use `-o f`.'
   related:
   - uniq
   - cut
@@ -588,7 +598,7 @@ commands:
   - redirection
   objectives:
   - TOOLS-02
-  purpose: Collapse adjacent identical lines; count or show duplicates.
+  purpose: 'Report or filter **uniq**ue lines: collapse *adjacent* identical lines into one, count them or show only the duplicated ones. Because it compares only neighbours, it is almost always placed after `sort`.'
   syntax: uniq [-c] [-d] [-u] [INPUT]
   options:
   - flag: -c
@@ -597,7 +607,15 @@ commands:
     meaning: Only duplicated lines.
   - flag: -u
     meaning: Only unique lines.
+  - flag: INPUT
+    meaning: 'Optional input file; without it uniq reads standard input.'
   examples:
+  - run: "printf 'b\\na\\nb\\n' | uniq -c"
+    explain: 'The trap: the two `b` lines are not adjacent, so uniq counts them separately.'
+    output: "      1 b\n      1 a\n      1 b"
+  - run: "printf 'b\\na\\nb\\n' | sort | uniq -c"
+    explain: 'After sort the duplicates are neighbours and are merged. The count is right-aligned in a column, then a space, then the line.'
+    output: "      1 a\n      2 b"
   - run: 'cut -d: -f7 /etc/passwd | sort | uniq -c | sort -rn'
     explain: Frequency table of login shells.
     output: "     17 /sbin/nologin\n      4 /bin/bash"
@@ -621,7 +639,7 @@ commands:
   - redirection
   objectives:
   - TOOLS-02
-  purpose: Translate, squeeze or delete characters read from standard input.
+  purpose: '**tr**anslate, squeeze or delete single characters read from standard input and write the result to standard output. It works on characters, not words or lines; for text patterns use `sed`.'
   syntax: tr [-d] [-s] SET1 [SET2]
   options:
   - flag: a-z A-Z
@@ -630,7 +648,17 @@ commands:
     meaning: Delete characters.
   - flag: -s SET
     meaning: Squeeze repeats.
+  - flag: '[:lower:] [:upper:] [:digit:] [:space:]'
+    meaning: 'Named character classes. `tr ''[:lower:]'' ''[:upper:]''` is the locale-safe form of `a-z A-Z`; the quotes stop the shell from reading the brackets as a glob.'
+  - flag: SET1 SET2
+    meaning: 'Each character of SET1 is replaced by the character at the same position in SET2. If SET2 is shorter, its last character is repeated.'
   examples:
+  - run: "echo 'Hello   World' | tr -s ' ' | tr 'a-z' 'A-Z'"
+    explain: 'Squeeze the three spaces into one, then upper-case. Two `tr` calls in a pipe, each doing one job.'
+    output: HELLO WORLD
+  - run: "tr -d '\\r' win.txt"
+    explain: 'The trap: tr reads only standard input and takes no file name. The fix is `tr -d ''\\r'' < win.txt`.'
+    output: "tr: extra operand 'win.txt'"
   - run: echo $PATH | tr ':' '\n'
     explain: One PATH directory per line.
   - run: tr -d '\r' < win.txt > unix.txt
@@ -1051,7 +1079,7 @@ commands:
   - redirection
   objectives:
   - TOOLS-02
-  purpose: 'Stream editor: substitute, delete or print lines from files or a pipe.'
+  purpose: '**s**tream **ed**itor: reads text line by line, applies an editing script to each line and writes the result to standard output. The file on disk is not touched unless you add `-i`. Use it to substitute text, delete or print selected lines and to script config edits.'
   syntax: sed [-n] [-E] [-i[SUFFIX]] 'SCRIPT' [FILE...]
   options:
   - flag: s/OLD/NEW/g
@@ -1064,9 +1092,19 @@ commands:
     meaning: Delete matching lines.
   - flag: -E
     meaning: Extended regular expressions.
+  - flag: s/OLD/NEW/
+    meaning: 'Anatomy: `s` = substitute, `/` = delimiter (any character works, so `s|/usr|/opt|` avoids escaping slashes), OLD = a regular expression, NEW = the replacement; `&` in NEW stands for the matched text. Flags after the last `/`: `g` all matches on the line, `I` ignore case.'
+  - flag: ADDRESS
+    meaning: 'A line number (`5`), a range (`5,10`), `$` (last line) or a pattern (`/RE/`) in front of a command limits it to those lines: `3d`, `/^#/d`, `2,4s/a/b/`.'
   examples:
   - run: sed -n '5,10p' /etc/passwd
     explain: Print lines 5 to 10.
+  - run: "sed 's/Failed password/FAILED/' app.log | head -1"
+    explain: 'Without `g`, only the first match on each line changes. The original app.log is unchanged.'
+    output: 'Oct 04 10:01:12 srv1 sshd[811]: FAILED for root from 10.0.0.5 port 4021 ssh2'
+  - run: "sed -n '2,3p' app.log | cut -c1-40"
+    explain: '`-n` turns off the automatic printing of every line, `2,3p` prints only lines 2 to 3.'
+    output: "Oct 04 10:01:15 srv1 sshd[811]: Failed p\nOct 04 10:02:03 srv1 sshd[815]: Accepted"
   - run: sed -i.bak 's/^#Port 22/Port 2222/' /etc/ssh/sshd_config
     explain: Edit in place with a backup.
   - run: sed '/^#/d; /^$/d' /etc/chrony.conf
@@ -1094,7 +1132,7 @@ commands:
   - redirection
   objectives:
   - TOOLS-02
-  purpose: 'Pattern-scanning language: split lines into fields and print or compute with them.'
+  purpose: 'Named after its authors **A**ho, **W**einberger and **K**ernighan. A small programming language that reads lines, splits each into fields and runs an action when a pattern matches. Reach for it when fields are separated by runs of spaces, or when you need a condition or a calculation that `cut` cannot do.'
   syntax: awk [-F SEP] 'PATTERN { ACTION }' [FILE...]
   options:
   - flag: -F SEP
@@ -1103,7 +1141,17 @@ commands:
     meaning: Fields; NF is the number of fields, $0 the whole line.
   - flag: NR
     meaning: Current line number.
+  - flag: PATTERN
+    meaning: 'Which lines the action runs on: `/RE/` a regular expression, `$3 >= 1000` a comparison, `NR>1` a line range. Without a pattern the action runs on every line.'
+  - flag: '{ ACTION }'
+    meaning: 'What to do: `print $1, $2` prints fields separated by a space; with no action, matching lines are printed whole. Quote the whole program in single quotes so the shell leaves `$1` alone.'
   examples:
+  - run: "awk '/Failed/ {print $(NF-3)}' app.log | sort | uniq -c | sort -rn"
+    explain: 'Lines that contain `Failed`; `$(NF-3)` is the field three before the last, here the source IP. The pipe counts failures per address.'
+    output: "      3 10.0.0.5\n      1 10.0.0.7"
+  - run: "awk '{print $5}' app.log | sort | uniq -c"
+    explain: 'Field 5 is `process[pid]`, so the same daemon with different PIDs is counted separately: choose the field that matches the question.'
+    output: "      1 httpd[902]:\n      2 sshd[811]:\n      1 sshd[815]:\n      1 sshd[820]:\n      1 sshd[822]:"
   - run: 'awk -F: ''$3 >= 1000 {print $1}'' /etc/passwd'
     explain: 'Regular users: name where UID is at least 1000.'
   - run: df -h | awk 'NR>1 {print $5, $6}'

@@ -121,3 +121,18 @@ questions:
       - { id: c, text: "The user's crontab.", why: "at jobs are not stored there." }
       - { id: d, text: "That chronyd is synchronised.", why: "Time sync matters little for a missed local job." }
     explanation: "`systemctl status atd`, then `atq`."
+
+  - id: sc-access-1
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [DEPLOY-03]
+    skills: [scheduling]
+    stem: |
+      `/etc/cron.allow` exists and contains only `devops`. User `maria` runs `crontab -e`. What happens?
+    options:
+      - { id: a, text: "She can edit her crontab, because cron.deny is empty.", why: "When cron.allow exists, cron.deny is not consulted." }
+      - { id: b, text: "She is refused, because only users listed in cron.allow (and root) may use crontab.", correct: true, why: "An allow file turns the rule into a whitelist." }
+      - { id: c, text: "She can only use `at`.", why: "`at` has its own files, at.allow and at.deny." }
+      - { id: d, text: "Her jobs run but cannot send mail.", why: "Access is decided before a job exists." }
+    explanation: "Allow file present: only listed users. Otherwise everyone not in the deny file. The exact refusal wording on RHEL 10 needs real-VM verification."

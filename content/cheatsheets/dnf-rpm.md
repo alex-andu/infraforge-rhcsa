@@ -139,3 +139,5 @@ dnf clean all; dnf repolist
 ::lab[SW-02]
 
 ::lab[SW-05]
+
+::lab[SW-07]
