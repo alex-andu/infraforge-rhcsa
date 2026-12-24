@@ -63,7 +63,7 @@ modules:
     title: Networking and SSH
     summary: NetworkManager profiles, static IPv4 and IPv6, host names and name resolution, key-based SSH and secure file transfer.
     lessons: [networkmanager, ssh-keys]
-    track: [NET-02, NET-01, SSH-01, NET-03]
+    track: [NET-02, NET-01, SSH-01, NET-03, SSH-02]
 
   - id: firewall
     number: 8

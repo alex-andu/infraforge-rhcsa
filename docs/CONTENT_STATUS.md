@@ -17,7 +17,7 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 4 | Permissions | permissions ~3837/15 | PERM-01…05 |
 | 5 | Running systems | processes 2100/7, systemd-services 2301/8, tuning 1707/5, scheduling 1925/7, time-sync 1776/5 | PROC-01, SYS-01…04, TUNE-01, SCHED-01, TIME-01 |
 | 6 | Software management | dnf-repositories 1796/6, flatpak 1763/5 | SW-01…05 (SW-03 ✅ verified) |
-| 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01 |
+| 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01, SSH-02 |
 | 8 | firewalld | firewalld 1759/7 | FW-01…03 |
 | 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4, apache-vhosts (Beyond) | SEL-01…03, SEL-TRB-01 |
 | 10 | Partitions, file systems, swap | partitions-filesystems 2241/7, persistent-mounts-swap 1994/7 | STG-01, STG-05, STG-06, TRB-01 |

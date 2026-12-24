@@ -215,3 +215,11 @@ Four lessons flagged `beyond: true` (outside the COMPLETE rule): `apache-vhosts`
 quiz of five questions, glossary terms in `beyond-extra.yaml`, and a skill in the new BEYOND skill group. Commands
 `apachectl`, `modprobe` (with lsmod/modinfo) and `podman` carry `beyond: true`. None of it is in a mock exam or exam-task
 catalog. Never run on a real VM; each lab solution lists what to verify.
+
+### Depth batch 5 (networking, SSH, firewall)
+
+`nmcli` card extended (routes, `never-default`, object structure), new `dig` card, `ssh` card with `~/.ssh/config`. Lessons
+`networkmanager` (static route word by word, diagnosis by layers), `ssh-keys` (refused-key table, StrictModes, client
+config) and `firewalld` (source-bound zone example, rich rules word by word). New lab SSH-02 (fault component
+`ssh-key-refused`: three independent causes); FW-03 gains a third task (a second wrong-zone port, no stray rules). Six new
+quiz questions. Not run on a real VM; items are in `docs/VM_VERIFICATION_PENDING.md` (Batch 5).

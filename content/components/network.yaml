@@ -241,3 +241,36 @@ components:
     verify: |
       m=$(awk '$1 !~ /^#/ && NF >= 2 { print $2; exit }' {{master}})
       [ -n "$m" ] && [ ! -e "$m" ]
+
+  - id: ssh-key-refused
+    kind: fault
+    title: Key login refused for three independent reasons
+    description: >
+      Prepares a user whose public-key login cannot work, whatever key the learner installs: a drop-in sorting before
+      the main file sets `PubkeyAuthentication no`, the home directory is group-writable (StrictModes refuses the
+      key file), and `~/.ssh/authorized_keys` carries a wrong SELinux type, as when a file is moved in from `/tmp` and
+      keeps its label. The file holds one stale key so that `ssh-copy-id` appends to it instead of creating it.
+    params:
+      user: { type: name }
+      dropin: { type: path, default: /etc/ssh/sshd_config.d/10-legacy.conf }
+    script: |
+      u={{user}}; f={{dropin}}
+      id "$u" >/dev/null 2>&1 || { echo "no user $u" >&2; exit 1; }
+      home=$(getent passwd "$u" | cut -d: -f6)
+      t=$(mktemp -d)
+      ssh-keygen -q -t ed25519 -N '' -C "$u@old-laptop" -f "$t/k"
+      install -d -m 0700 -o "$u" -g "$u" "$home/.ssh"
+      install -m 0600 -o "$u" -g "$u" "$t/k.pub" "$home/.ssh/authorized_keys"
+      rm -rf "$t"
+      chmod 0775 "$home"
+      chcon -t user_tmp_t "$home/.ssh/authorized_keys"
+      printf '%s\n' '# Left behind by an old compliance script' 'PubkeyAuthentication no' > "$f"
+      chmod 600 "$f"
+      sshd -t
+      systemctl reload sshd
+    verify: |
+      u={{user}}
+      home=$(getent passwd "$u" | cut -d: -f6)
+      sshd -T | grep -qi '^pubkeyauthentication no'
+      [ $(( 0$(stat -c %a "$home") & 022 )) -ne 0 ]
+      [ "$(stat -c %C "$home/.ssh/authorized_keys" | cut -d: -f3)" = user_tmp_t ]
