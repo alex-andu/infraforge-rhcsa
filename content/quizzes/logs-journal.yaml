@@ -107,3 +107,31 @@ questions:
       - { id: c, text: "A rotate 200 line in /etc/logrotate.d/journal", why: "logrotate does not manage the binary journal." }
       - { id: d, text: "Storage=200M in journald.conf", why: "Storage= selects volatile or persistent, not a size." }
     explanation: "`journalctl --disk-usage` shows the current use."
+
+  - id: lj-09
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-07]
+    skills: [logs]
+    stem: "`systemctl status app` shows `Main PID: 811 (code=exited, status=1/FAILURE)`. What does the number tell you?"
+    options:
+      - { id: a, text: "The program started and ended with its own error; its output is in the journal", correct: true, why: "Codes below 200 are the program's exit code; read `journalctl -u app -b`." }
+      - { id: b, text: "systemd could not execute the program", why: "That is a code from 200 up, such as 203/EXEC." }
+      - { id: c, text: "The unit file has a syntax error", why: "A bad unit file gives a load error, not an exit status." }
+      - { id: d, text: "The service was masked", why: "A masked unit never starts, so it has no exit status." }
+    explanation: "Below 200 the program ran; from 200 systemd itself failed before or while starting it."
+
+  - id: lj-10
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-07]
+    skills: [logs]
+    stem: You fixed the first FATAL message of a service, restarted it, and it failed again with a different message. What is the right conclusion?
+    options:
+      - { id: a, text: "The first fix was wrong and must be undone", why: "The first message is gone, so the fix worked." }
+      - { id: b, text: "The program checks its prerequisites one after another; read the new message and repeat", correct: true, why: "Failures are often layered; each fix reveals the next." }
+      - { id: c, text: "Reboot, because systemd caches the failure", why: "`systemctl reset-failed` clears it if needed; a reboot is not the answer." }
+      - { id: d, text: "Set SELinux to permissive and retry", why: "Disabling controls hides causes and fails exam constraints." }
+    explanation: Restart, read the journal again, and stop only when the service stays active.

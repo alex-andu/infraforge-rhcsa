@@ -114,3 +114,49 @@ components:
     verify: |
       pk={{packages}}
       grep -qxF "excludepkgs=$pk" {{file}}
+
+  - id: gateway-service-broken
+    kind: setup
+    title: Service that fails for three layered reasons, visible only in the journal
+    description: >
+      Installs `orders-gateway`, a small service run by its own user, which checks its prerequisites one after the
+      other and logs the first one that fails: a missing data directory, a token file its user cannot read, and a data
+      directory its user cannot write. `systemctl status` shows only `status=1/FAILURE`; the reason is in the journal.
+      The unit is left stopped and disabled. Fixing one cause reveals the next.
+    params:
+      port: { type: port, default: 8443 }
+    script: |
+      name=orders-gateway
+      id ordersgw >/dev/null 2>&1 || useradd -r -s /sbin/nologin ordersgw
+      mkdir -p /etc/$name
+      printf 'port=%s\ndata_dir=/srv/orders-data\ntoken_file=/etc/%s/token\n' {{port}} "$name" > /etc/$name/gateway.conf
+      printf 'lab-token-not-a-secret\n' > /etc/$name/token
+      chown root:root /etc/$name/token
+      chmod 0600 /etc/$name/token
+      rm -rf /srv/orders-data
+      cat > "/usr/local/bin/$name" <<'EOF2'
+      #!/bin/bash
+      . /etc/orders-gateway/gateway.conf
+      if [ ! -d "$data_dir" ]; then echo "FATAL: data_dir $data_dir does not exist" >&2; exit 1; fi
+      if ! cat "$token_file" >/dev/null 2>&1; then echo "FATAL: cannot read token file $token_file: Permission denied" >&2; exit 1; fi
+      if ! touch "$data_dir/.writable" 2>/dev/null; then echo "FATAL: data_dir $data_dir is not writable by $(id -un)" >&2; exit 1; fi
+      echo "gateway ready on port $port"
+      exec sleep infinity
+      EOF2
+      chmod 0755 "/usr/local/bin/$name"
+      cat > "/etc/systemd/system/$name.service" <<EOF2
+      [Unit]
+      Description=Orders gateway (InfraForge lab)
+
+      [Service]
+      User=ordersgw
+      ExecStart=/usr/local/bin/$name
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF2
+      systemctl daemon-reload
+      systemctl disable -q "$name.service" 2>/dev/null || true
+      systemctl reset-failed "$name.service" 2>/dev/null || true
+    verify: |
+      ! systemctl is-active -q orders-gateway.service

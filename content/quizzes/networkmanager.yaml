@@ -151,3 +151,29 @@ questions:
     answers: ['nmcli (con|connection) (mod|modify) portal-net ipv4\.never-default yes']
     example: nmcli connection modify portal-net ipv4.never-default yes
     explanation: "`ipv4.never-default yes` prevents the profile from providing the default route. Re-activate the profile to apply it."
+
+  - id: nm-12
+    type: single
+    kind: command
+    level: advanced
+    objectives: [NET-01]
+    skills: [ip-addressing]
+    stem: |
+      `ip route` shows `172.16.5.0/24 via 10.20.0.254 dev eth1 proto static metric 101`. What does this line say?
+    options:
+      - { id: a, text: "Traffic for 172.16.5.0/24 is sent to the router 10.20.0.254 through eth1; the route was configured, not created automatically.", correct: true, why: "`via` is the next hop, `dev` the interface, `proto static` marks a configured route." }
+      - { id: b, text: "172.16.5.0/24 is the network directly attached to eth1.", why: "A directly attached network shows `proto kernel scope link` and no `via`." }
+      - { id: c, text: "10.20.0.254 is this machine's own address.", why: "It is the next hop." }
+      - { id: d, text: "All traffic leaves through eth1.", why: "That would be `default via ...`." }
+    explanation: Read it as destination, next hop (`via`), device, origin (`proto`), cost (`metric`).
+
+  - id: nm-13
+    type: command
+    kind: command
+    level: advanced
+    objectives: [NET-01]
+    skills: [ip-addressing]
+    stem: Add a static route for `172.16.5.0/24` via `10.20.0.254` to the existing profile `lab-static`, keeping any routes it already has.
+    answers: ['nmcli (c|con|connection) (m|mod|modify) lab-static \+ipv4\.routes ["'']172\.16\.5\.0/24 10\.20\.0\.254["'']']
+    example: nmcli connection modify lab-static +ipv4.routes "172.16.5.0/24 10.20.0.254"
+    explanation: The `+` appends; without it the list is replaced. Quote the destination and next hop together, then `nmcli connection up lab-static`.

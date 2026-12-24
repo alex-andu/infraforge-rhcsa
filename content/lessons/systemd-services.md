@@ -81,6 +81,44 @@ The **enablement state** answers "will it start at boot?":
 `systemctl enable --now` does both - the normal way to satisfy "running now and at boot". `disable --now` reverses
 both.
 
+### systemctl subcommands by family
+
+`systemctl` has dozens of subcommands. Group them by what they change and you only need to remember the families.
+
+| Family | Subcommands | Changes | Survives a reboot? |
+|---|---|---|---|
+| Runtime | `start`, `stop`, `restart`, `reload`, `reload-or-restart` | the running processes | no |
+| Boot | `enable`, `disable`, `mask`, `unmask` (and `--now`) | symlinks in /etc/systemd/system | yes |
+| State | `status`, `is-active`, `is-enabled`, `is-failed`, `show` | nothing (read only) | - |
+| Unit file | `cat`, `edit`, `daemon-reload`, `reset-failed` | what systemd has loaded in memory | `edit` writes a drop-in, which survives |
+| Overview | `list-units`, `list-unit-files`, `list-dependencies`, `--failed` | nothing (read only) | - |
+| Target | `get-default`, `set-default`, `isolate`, `rescue`, `emergency` | the boot target (`set-default`) or the running system | `set-default` only |
+| Power | `reboot`, `poweroff`, `halt` | the machine | - |
+
+Worked example, "make `chronyd` run now and after reboots": the task has a runtime half and a boot half, so one command
+from each family, or `enable --now`; the proof is two State commands: `systemctl is-active chronyd` and
+`systemctl is-enabled chronyd`.
+
+### Reading unit states
+
+A unit has several state words, and each answers a different question.
+
+| Word | Where you see it | Meaning |
+|---|---|---|
+| `loaded` / `not-found` / `masked` | `LOAD` column, `Loaded:` line | was the unit file found and read |
+| `active (running)` | `Active:` | a process is running |
+| `active (exited)` | `Active:` | a one-shot program finished successfully and the unit counts as up |
+| `inactive (dead)` | `Active:` | not running; includes units that never ran |
+| `failed` | `Active:` | it ran and failed, or could not start; `systemctl --failed` lists these |
+| `activating (auto-restart)` | `Active:` | it failed, `Restart=` is set and systemd will try again; read the journal now |
+| `enabled` / `disabled` | `Loaded:`, `is-enabled` | start at boot or not |
+| `static` | `list-unit-files` | no `[Install]` section; only started as a dependency |
+| `masked` | `list-unit-files` | cannot be started at all |
+
+The column `SUB` in `list-units` is the finer state of the type: `running`, `exited`, `dead` for services,
+`listening` for sockets, `mounted` for mounts. A combination that looks odd is often a clue: `enabled` + `inactive`
+means "survived a reboot, but not started yet"; `disabled` + `active` means "will vanish at the next reboot".
+
 ### restart, reload and dependencies
 
 `restart` stops and starts the service (new process, connections dropped). `reload` asks the running process to

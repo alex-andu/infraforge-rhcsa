@@ -112,3 +112,53 @@ questions:
       - { id: c, text: "Remove the fstab line, reboot, lvremove", why: "Unnecessary reboot." }
       - { id: d, text: "vgremove vgdata", why: "Deletes every LV in the VG." }
     explanation: Remove top-down and never leave an fstab line pointing to a deleted LV.
+
+  - id: lv-09
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [STOR-04]
+    skills: [lvm]
+    context: |
+      ```console
+      # lvs vgdata
+        LV     VG     Attr       LSize
+        lvapps vgdata -wi-ao---- 960.00m
+        lvtemp vgdata -wi-a----- 256.00m
+      ```
+    stem: What does the difference in the `Attr` column tell you about `lvtemp`?
+    options:
+      - { id: a, text: "It is not open: nothing has it mounted or uses it as swap", correct: true, why: "The sixth character is `o` when the volume is open, and a dash when it is not." }
+      - { id: b, text: "It is read-only", why: "The second character is `w`, so it is writeable." }
+      - { id: c, text: "It is not active, so its device file is missing", why: "The fifth character is `a` for both volumes: active." }
+      - { id: d, text: "It has no file system", why: "LVM attributes say nothing about the content. Use `lsblk -f` for that." }
+    explanation: Position 5 is the state (`a` = active) and position 6 shows whether the device is open (`o`).
+
+  - id: lv-10
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [FS-04]
+    skills: [lvm, filesystems]
+    stem: "`vgapp/lvdata` is 400 MiB. The task says *add 600 MiB*. You run `lvextend -r -L 600M vgapp/lvdata` and it succeeds. What is the result?"
+    options:
+      - { id: a, text: "The volume is 1000 MiB, as required", why: "That needs `+600M`." }
+      - { id: b, text: "The volume is 600 MiB: too small, although no error appeared", correct: true, why: "Without `+` the size is a total, so only 200 MiB were added." }
+      - { id: c, text: "The volume is 600 MiB, but its file system is still 400 MiB", why: "`-r` grew the file system as well." }
+      - { id: d, text: "Nothing changed, because LVM needs a `+`", why: "An absolute size larger than the current one is valid." }
+    explanation: "A successful command is not proof that the task is solved. Compare `lvs` with the requirement. Here `lvextend -r -L 1000M vgapp/lvdata` corrects it."
+
+  - id: lv-11
+    type: order
+    kind: order
+    level: advanced
+    objectives: [STOR-02, STOR-03, STOR-04]
+    skills: [lvm, fstab]
+    stem: The volume `vgold/lvold`, mounted on /old, is the only one in its group on `/dev/sdc1`. Order the steps to give that partition to `vgapp`.
+    items:
+      - "umount /old"
+      - "Delete the /old line from /etc/fstab"
+      - "lvremove vgold/lvold"
+      - "vgremove vgold"
+      - "vgextend vgapp /dev/sdc1"
+    explanation: Stop using the volume, remove its persistence, then remove the layers from the top down. The partition is still a PV, so vgextend can take it directly.
