@@ -1,0 +1,135 @@
+id: SSH-02
+title: The key is installed but ssh still asks for a password
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 40
+summary: ssh-copy-id reports success, yet the login keeps prompting for a password. Find three independent causes on the server - sshd configuration, file permissions and an SELinux label - and fix each at its source.
+story: |
+  The `deploy` account on **servera** must reach **serverb** for automated releases, without a password. A colleague
+  ran `ssh-copy-id` from servera to serverb: it printed "Number of key(s) added: 1", but every `ssh deploy@serverb`
+  still asks for a password. The colleague regenerated the key twice, without any change in behaviour.
+
+  Make the key login work for `deploy`. Constraints from the security team: SELinux stays **enforcing**, you may not
+  loosen any permission more than needed, and sshd must keep running. The password of `deploy` on both machines is
+  `Lab-Password-2026`; you need it only for the first copy of the key.
+objectives: [SEC-03, SEC-06, TOOLS-04]
+skills: [ssh-keys, selinux, remote-access]
+commands: [ssh, ssh-keygen, ssh-copy-id, sshd, journalctl, restorecon, ls, ausearch]
+prerequisites: [SSH-01]
+learning:
+  - Read sshd's side of a failed key login (`journalctl -u sshd`) instead of guessing from the client
+  - Use `ssh -v` to see whether the key is offered at all
+  - Recognise StrictModes refusals and fix modes without making files more open
+  - Repair an SELinux label with restorecon rather than disabling SELinux
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Release server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - { node: servera, component: local-users, with: { users: deploy } }
+  - { node: serverb, component: local-users, with: { users: deploy } }
+faults:
+  - { node: serverb, component: ssh-key-refused, with: { user: deploy } }
+tasks:
+  - id: sshd-accepts-keys
+    title: sshd accepts public keys
+    description: On **serverb**, the effective sshd configuration must allow public-key authentication, and sshd must be running and enabled.
+    skills: [ssh-keys]
+    hints:
+      - "On the client, `ssh -v deploy@serverb` prints which authentication methods the server still offers. Is `publickey` among them?"
+      - "`sshd -T` prints the configuration sshd actually uses, after every include. Filter it for the keyword you suspect."
+      - "The first value sshd reads wins. Search the main file **and** the drop-in directory for the keyword."
+      - "Fix the file that sets it, then `sshd -t && systemctl reload sshd` and read `sshd -T` again."
+    checks:
+      - { type: sshd_option, node: serverb, option: PubkeyAuthentication, value: "yes" }
+      - { type: service, node: serverb, unit: sshd, active: true, enabled: true }
+
+  - id: files-acceptable
+    title: sshd accepts the key file
+    description: |
+      On **serverb**, the home directory of `deploy` must not be writable by group or others, and
+      `~/.ssh/authorized_keys` must carry the SELinux type sshd expects for it. SELinux stays enforcing.
+    skills: [ssh-keys, selinux]
+    hints:
+      - "After fixing the first cause, read sshd's own log on serverb: `journalctl -u sshd -b`. It states why it ignored the key."
+      - "`ls -ld /home/deploy /home/deploy/.ssh /home/deploy/.ssh/authorized_keys` - compare the modes with what StrictModes allows."
+      - "`ls -Z /home/deploy/.ssh/authorized_keys` shows the SELinux type. Which type do the other files in `.ssh` and the policy say it should have?"
+      - "`matchpathcon /home/deploy/.ssh/authorized_keys` prints the expected label; `restorecon -v` applies it. Never `setenforce 0`."
+    checks:
+      - { type: command, node: serverb, run: 'test $(( 0$(stat -c %a /home/deploy) & 022 )) -eq 0', expect_exit: 0 }
+      - { type: selinux_file_type, node: serverb, path: /home/deploy/.ssh/authorized_keys, setype: ssh_home_t }
+      - { type: selinux_mode, node: serverb, runtime: enforcing }
+
+  - id: key-login
+    title: Key login works
+    description: The user **deploy on servera** can log in to **deploy@serverb** with an SSH key and no password prompt.
+    skills: [ssh-keys, remote-access]
+    hints:
+      - "The key pair must belong to `deploy` **on servera**, not to root."
+      - "Install the public key with `ssh-copy-id`, then test with `ssh -o PreferredAuthentications=publickey deploy@serverb true`."
+    checks:
+      - { type: ssh_key_login, node: servera, from_user: deploy, to_host: serverb, to_user: deploy }
+diagnosis:
+  symptom: ssh-copy-id succeeds, but `ssh deploy@serverb` still prompts for a password.
+  causes:
+    - The key is not offered (wrong user, wrong file, no key on the client)
+    - sshd does not offer or accept public-key authentication (a keyword in a drop-in)
+    - StrictModes rejects the home directory, `.ssh` or `authorized_keys` (group/other write, wrong owner)
+    - The SELinux label of `authorized_keys` is wrong
+    - The account is locked, expired or not in AllowUsers/AllowGroups
+  inspect:
+    - { run: "ssh -v deploy@serverb true 2>&1 | grep -iE 'offering|authentications that can continue'", look_for: "`Authentications that can continue: password` with no publickey" }
+    - { run: "sshd -T | grep -i pubkeyauthentication; grep -ri pubkeyauthentication /etc/ssh/", look_for: "a drop-in setting `no` before the main file" }
+    - { run: "journalctl -u sshd -b | grep -iE 'refused|ownership|modes'", look_for: "`bad ownership or modes for directory /home/deploy`" }
+    - { run: "ls -ld /home/deploy; ls -Z /home/deploy/.ssh/authorized_keys", look_for: "mode 775 on the home directory and the type `user_tmp_t`" }
+  evidence: |
+    The client side shows only that the key did not work. The server side shows why: the keyword in the drop-in, the
+    StrictModes line in the journal, and the label in `ls -Z`. Each one alone is enough to keep the password prompt.
+  root_cause: |
+    Three independent problems: a drop-in disabling public keys, a group-writable home directory, and a file moved
+    in with a stale SELinux label.
+  fix: |
+    ```bash
+    sed -i 's/^PubkeyAuthentication no/PubkeyAuthentication yes/' /etc/ssh/sshd_config.d/10-legacy.conf
+    sshd -t && systemctl reload sshd
+    chmod g-w /home/deploy
+    restorecon -Rv /home/deploy/.ssh
+    ```
+  verify: |
+    `sshd -T | grep -i pubkeyauthentication` shows `yes`; `ls -ld /home/deploy` has no `w` for group or others;
+    `ls -Z ~deploy/.ssh/authorized_keys` shows `ssh_home_t`; from servera as deploy,
+    `ssh -o PreferredAuthentications=publickey deploy@serverb hostname` prints the host name.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  On serverb, as root:
+  ```bash
+  sshd -T | grep -i pubkeyauthentication                  # no
+  grep -ri pubkeyauthentication /etc/ssh/                 # 10-legacy.conf
+  sed -i 's/^PubkeyAuthentication no/PubkeyAuthentication yes/' /etc/ssh/sshd_config.d/10-legacy.conf
+  sshd -t && systemctl reload sshd
+  ls -ld /home/deploy; chmod g-w /home/deploy             # 775 -> 755
+  ls -Z /home/deploy/.ssh/authorized_keys                 # user_tmp_t
+  restorecon -Rv /home/deploy/.ssh
+  ```
+  On servera, as deploy:
+  ```bash
+  su - deploy
+  ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+  ssh-copy-id deploy@serverb                              # password: Lab-Password-2026
+  ssh -o PreferredAuthentications=publickey deploy@serverb hostname
+  ```
+  Work from the server side: the client only ever says "permission denied". `journalctl -u sshd` names the StrictModes
+  problem, and `sshd -T` shows the configuration sshd really uses.
+
+  **When it goes wrong**
+
+  | Symptom | Layer | First command |
+  |---|---|---|
+  | `Authentications that can continue: password` | sshd configuration | `sshd -T \| grep -i pubkey` |
+  | `Authentication refused: bad ownership or modes` | file modes | `ls -ld ~ ~/.ssh ~/.ssh/authorized_keys` |
+  | Key offered, silently ignored, modes fine | SELinux label | `ls -Z`, `ausearch -m avc -ts recent` |
+  | `Permission denied (publickey)` with the key not offered | client key missing | `ssh -v`, `ls ~/.ssh` |
+
+  To reset, use **Reset** on the environment. The grader cannot verify that you read the journal.
+tags: [ssh, troubleshooting, selinux, strictmodes]

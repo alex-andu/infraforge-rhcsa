@@ -14,6 +14,18 @@ the dracut shell prompt and the `rd.break` steps (as in TRB-04); that the relabe
 ## KMOD-01
 the `dummy` and `pcspkr` modules exist in the template's kernel packages (otherwise `kernel-modules-extra` is needed, which must then be installed in the template); `modprobe -c` prints `blacklist pcspkr`; the dummy interfaces are named `dummy0` and `dummy1`; a NetworkManager unmanaged state does not change that.
 
+## LVM-05 and the lvm lesson (RHEL 10.2)
+
+| Item | Command or behavior | Expected result | Evidence to collect |
+|---|---|---|---|
+| LVM-05 | solution as written, then Check with reboot | full score, both passes | grading report |
+| LVM-05 | `vgextend vgapp DISK2-partition-1` after `vgremove vgold` | accepted without `pvcreate` | command output, `pvs` |
+| LVM-05 | submit with nothing done | every task fails | grading report |
+| LVM-05 | `lvextend -L 1G` instead of `+1G` | only the size checks fail | grading report |
+| lesson, `lvextend` page | `lvextend -r` on a mounted XFS volume | `lvs` and `df -h` both show the new size; exact message lines | full output |
+| `lvreduce` page | `lvreduce -L` without `-r` on a volume with XFS | LVM refuses (newer versions) | full output, on a test volume only |
+| lesson | LVM devices file | `pvcreate` adds the new disk | `lvmdevices` before and after |
+
 ## LOG-02
 the wording of journald's startup line with the size limit (the last check greps for `200.0M`); the name of the rotated file (`app.log-YYYYMMDD` depends on `dateext`, a RHEL default in /etc/logrotate.conf); that `logrotate -f` works for a file without a SELinux label problem under /var/log/orders.
 
@@ -94,3 +106,56 @@ Per set (what the solution's note lists):
 | SW-07 | `flatpak remote-ls --system --updates` right after `flatpak update -y` | prints nothing | output |
 | dnf lesson | `dnf history`, `dnf history info N` layout; NVRA of `chrony`, `tree` | as in the illustrative examples | output |
 | rpm card | `rpm -V chrony` after appending a line to `/etc/chrony.conf` | `S.5....T.  c /etc/chrony.conf` | output |
+
+## Depth batch 6: processes, services, scheduling, time
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| PROC-02 | the whole guided lab as written | `renice` output wording; `nohup nice -n 15 ... &` leaves `NI 15`; all four tasks pass | grader report |
+| `top` card | `top -b -n 1 \| head -12` | header lines and column names as shown on the card | the output |
+| `jobs` card | `Ctrl+Z`, `bg %1`, `jobs -l` | messages as on the card | terminal output |
+| TIME-02 | `chrony-misconfigured` fault: `timedatectl set-ntp false` stops and disables chronyd; `set-local-rtc 1` accepted | `NTP service: inactive`, `RTC in local TZ: yes`; fixed by the solution, also after reboot | `timedatectl` before and after |
+| TIME-02 | `timedatectl show -p NTP --value`, `-p LocalRTC --value` | `yes` / `no` when fixed | the output |
+| `timedatectl` card | `timedatectl set-time` with NTP on | "Automatic time synchronization is enabled" | the output |
+| scheduling lesson | `crontab` for a user not in `cron.allow`; behaviour with neither allow nor deny file; default files shipped by RHEL 10 | refusal message; who is allowed | `su - USER -c 'crontab -l'` and `ls /etc/cron.*` |
+## SEL-04 and the SELinux command pages (batch 4)
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| Port 5000 type | `semanage port -l \| grep -w 5000` | not `http_port_t` (expected `commplex_main_port_t`), so the proxy is denied | output |
+| Denial at the start | `ausearch -m AVC -ts recent -c httpd` after the faults | `name_bind` on 8090, later `name_connect` with `dest=5000` | audit lines |
+| Proxy modules | `httpd -M \| grep proxy` | `proxy_module` and `proxy_http_module` loaded by `conf.modules.d/00-proxy.conf` | output |
+| Boolean fix | `setsebool -P httpd_can_network_connect on`, then `curl /api/stock` | HTTP 200, body `42 items in stock` | curl output |
+| Back end unit | `systemctl status inventory-api` | active, runs under an unconfined domain and reads `/opt/inventory-api` | status |
+| AVC / `matchpathcon` wording | examples in `content/commands/security.yaml` | field order and `matchpathcon` output match the pages | output |
+## INT-15 (and the users/permissions depth batch)
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| Start state | `id dana`, `ls -ld /srv/teams/ops`, `getfacl /srv/teams/ops/oncall.txt`, `ls /etc/sudoers.d` | dana only in `docs`; directory `drwxr-s---`; entry `user:dana:rw-` with `#effective:r--`; file `ops.conf` | output of the four commands after Start |
+| sudo drop-in with a dot | `sudo -l -U dana` before and after `mv ops.conf ops` | empty before, the `chronyd` rule after (wording of the header to be noted) | both outputs |
+| Task failures | submit without changes | every task fails | grading report |
+| Full solution | the commands in the lab solution, then reboot | pass score 100, also after reboot | report |
+| Examples in `groupmod`, `groupdel`, `last`, `chage`, `setfacl`, `chattr` | run each example | output as in the command page; the wording of `groupdel` and `last` columns may differ | pasted output |
+## Batch 2: partitions and mounts (STG-08 and the new command sheets)
+
+| Element | Command | Expected result | Evidence |
+|---|---|---|---|
+| `fdisk`, `partprobe`, `xfs_repair` sheets | the three example sessions | outputs match the sheets (captured on Ubuntu with loop devices, wording may differ on RHEL 10.2) | the output of each |
+| `gdisk` | `dnf provides */gdisk`; `rpm -q gdisk` | package available in the RHEL 10 repos; the sheet says it is not confirmed on a default install | both outputs |
+| XFS minimum size | `mkfs.xfs` on a 250 MiB partition | refuses with `Filesystem must be larger than 300MB` (Ubuntu xfsprogs 6.x) | the message on RHEL 10.2 |
+| STG-08 `fstab-label-mismatch` | the lab's setup and fault | `mount -a` prints `can't find LABEL=media`; `findmnt --verify` reports the source unreachable | both outputs |
+| STG-08 | fix both lines, `mount -o remount /srv/media`, Check with reboot | pass, `noexec` listed by `findmnt /srv/media` | grading report |
+| `tune2fs -L` on a mounted ext4 | `tune2fs -L archive DEV` then `blkid` | label changes, UUID the same | the output |
+## Batch 5: networking, SSH, firewall
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| SSH-02 / `ssh-key-refused` | `ssh -v`, `journalctl -u sshd -b` after the fault | `bad ownership or modes for directory /home/deploy` for mode 775 | the journal line |
+| SSH-02 label | key login with `authorized_keys` as `user_tmp_t` | whether sshd is denied (AVC) or not; the graded label `ssh_home_t` is independent | `ausearch -m avc -ts recent` |
+| SSH-02 | `cat` of `10-legacy.conf` with `PubkeyAuthentication no` | `sshd -T` shows `no`; the first value wins | `sshd -T` output |
+| FW-03 | two `firewall-port-wrong-zone` faults (`work`, `dmz`) in one lab | both zones inactive; `firewall_port ... allowed: false` passes after cleanup | grading report |
+| firewalld lesson | rich rule reject/drop versus accept ordering for one source | which rule wins | `firewall-cmd --list-rich-rules` plus a test |
+| firewalld lesson | source-bound zone replaces the default zone for its clients | web site unreachable until `mgmt` allows http | `curl` before and after |
+| networkmanager lesson | `+ipv4.routes` output shape and the unreachable-gateway error text | route with `proto static`; error on a gateway outside the host's networks | `ip route`, `nmcli connection up` |
+| `dig` | `bind-utils` present in the template | `dig +short` works | `rpm -q bind-utils` |
+| `resolvectl` | not added: availability and role on RHEL 10 are unconfirmed | decide whether a card is warranted | `rpm -q systemd-resolved` |
+

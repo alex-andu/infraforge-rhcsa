@@ -1,0 +1,29 @@
+terms:
+  - id: ntp
+    term: NTP (Network Time Protocol)
+    definition: The protocol machines use to compare clocks over UDP port 123. A client asks one or more servers for the time and corrects its own clock gradually. Servers are ranked by stratum.
+    see: [chronyd, stratum]
+  - id: chronyd
+    term: chronyd
+    definition: The NTP client and server daemon on RHEL (package chrony). It reads /etc/chrony.conf, adjusts the system clock and is queried with chronyc. It replaces the older ntpd.
+    see: [ntp, rtc]
+  - id: stratum
+    term: Stratum
+    definition: The distance of a time source from a reference clock. Stratum 1 has a reference clock attached; a client of a stratum 2 server is stratum 3. A lower number is closer to the real time.
+    see: [ntp]
+  - id: rtc
+    term: RTC (real-time clock)
+    definition: The battery-backed hardware clock of a machine, also called the hardware clock. The kernel reads it at boot to initialise the system clock. On servers it is kept in UTC (timedatectl set-local-rtc 0).
+    see: [chronyd]
+  - id: signal
+    term: Signal
+    definition: A short message the kernel or another process sends to a process, identified by a number and a name (SIGTERM 15, SIGKILL 9, SIGHUP 1). A program may handle most signals; SIGKILL and SIGSTOP cannot be caught.
+    see: [niceness]
+  - id: niceness
+    term: Niceness (NI)
+    definition: A number from -20 to 19 that biases the CPU share of a process. Higher means nicer to others, so less CPU. The default is 0; only root can lower it or use negative values.
+    see: [signal]
+  - id: zombie-process
+    term: Zombie process
+    definition: A process that has finished but whose parent has not yet read its exit status. It shows state Z, uses no CPU or memory, and cannot be killed; the parent has to collect it or be ended.
+    see: [signal]

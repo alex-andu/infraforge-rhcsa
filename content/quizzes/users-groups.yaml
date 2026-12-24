@@ -131,3 +131,33 @@ questions:
       - { id: c, text: "Only root's home.", why: "root's home is not affected." }
       - { id: d, text: "Nobody, skel is read-only.", why: "Administrators can add files to it." }
     explanation: Existing homes need a manual copy.
+
+  - id: ug-10
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [USERS-03]
+    skills: [groups]
+    stem: |
+      You change the GID of the group `ledger` from 3100 to 3500 with `groupmod -g 3500 ledger`. `ls -l /srv/ledger/plan.txt` now shows `fiona 3100` in the group column. Why?
+    options:
+      - { id: a, text: "groupmod failed silently.", why: "It changed /etc/group; check with `getent group ledger`." }
+      - { id: b, text: "Files store the numeric GID. The old number no longer belongs to a group, so ls prints it as a number.", correct: true, why: "Re-own the files with `chgrp -R ledger /srv/ledger`; `find / -xdev -nogroup` finds the rest." }
+      - { id: c, text: "The file system caches group names until the next reboot.", why: "There is no such cache; the file simply carries the old number." }
+      - { id: d, text: "fiona must log in again.", why: "Logins do not change file ownership." }
+    explanation: "Renaming a group (`-n`) is harmless because the GID stays. Changing or deleting the GID orphans files."
+
+  - id: ug-11
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [USERS-03]
+    skills: [groups]
+    stem: |
+      `groupdel maria` prints `groupdel: cannot remove the primary group of user 'maria'`. What do you do?
+    options:
+      - { id: a, text: "Run `groupdel -f maria` and ignore the user.", why: "The group is still the user's primary group; the user would be left with a dangling GID." }
+      - { id: b, text: "Change the user's primary group with `usermod -g`, or delete the user (which removes the private group).", correct: true, why: "A primary group can be removed only when no account uses it." }
+      - { id: c, text: "Edit /etc/group by hand.", why: "That leaves /etc/passwd pointing at a missing group." }
+      - { id: d, text: "Reboot, then retry.", why: "The membership is stored on disk, not in memory." }
+    explanation: "The error names the account that still depends on the group."

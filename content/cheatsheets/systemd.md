@@ -195,10 +195,14 @@ Other timer forms: `OnBootSec=15min`, `OnUnitActiveSec=1h`, `OnCalendar=hourly`,
 - Lessons: [Processes](/learn/processes), [systemd services](/learn/systemd-services), [Tuning](/learn/tuning),
   [Scheduling](/learn/scheduling), [Time synchronisation](/learn/time-sync).
 
+::lab[PROC-02]
+
 ::lab[PROC-01]
 
 ::lab[SYS-02]
 
 ::lab[SCHED-01]
+
+::lab[TIME-02]
 
 ::lab[SYS-03]

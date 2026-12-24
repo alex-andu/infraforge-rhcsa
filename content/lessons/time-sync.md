@@ -8,8 +8,8 @@ summary: Configure a RHEL system as an NTP client with chronyd, point it at the 
 objectives: [DEPLOY-04]
 skills: [time]
 commands: [chronyc, timedatectl, systemctl, date]
-labs: [TIME-01]
-terms: [systemd, enabled-unit, firewalld-service]
+labs: [TIME-01, TIME-02]
+terms: [systemd, enabled-unit, firewalld-service, ntp, chronyd, stratum, rtc]
 related: [systemd-services, scheduling, logs-journal]
 sources:
   - { title: "EX200 exam objectives (RHEL 10)", url: "https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam" }
@@ -110,6 +110,33 @@ client side.
 
 The `Reach` column is an octal register of the last eight polls: `377` means all eight answered. Right after a
 restart it climbs from `1` to `3`, `7`, `17` … so wait a few polls (or check again after `iburst`'s quick burst).
+
+The other columns of the same table, using one line as an example:
+
+```text
+MS Name/IP address         Stratum Poll Reach LastRx Last sample
+^* 172.25.10.12                  8   6   377    41   +12us[ +25us] +/-  230us
+```
+
+| Column | Meaning |
+|---|---|
+| `MS` | **M**ode (`^` server, `=` peer, `#` local clock) and **S**tate (the symbol from the table above) |
+| `Stratum` | distance from a reference clock; this server serves its own clock at stratum 8 |
+| `Poll` | log2 of the polling interval: 6 means every 2^6 = 64 seconds |
+| `Reach` | octal history of the last eight polls; `0` means none were answered |
+| `LastRx` | seconds since the last good answer; a value that keeps growing means polls are lost |
+| `Last sample` | offset between local and server time, with the error bound after `+/-` |
+
+Which symptom means which layer:
+
+| Symptom | Layer | First command |
+|---|---|---|
+| `chronyc: Cannot talk to daemon` | chronyd is not running | `systemctl status chronyd` |
+| source `^?`, `Reach 0`, stays that way | name, route, firewall or wrong server | `getent hosts NAME`, `ping`, `chronyc -n sources` |
+| source `^?`, `Reach` rising 1, 3, 7 | normal, validating | wait 30 seconds |
+| `timedatectl`: `NTP service: inactive` | the client was switched off | `timedatectl set-ntp true` |
+| `timedatectl`: `RTC in local TZ: yes` | hardware clock in local time | `timedatectl set-local-rtc 0` |
+| time correct but wrong zone shown | zone, not clock | `timedatectl set-timezone ZONE` |
 
 `chronyc tracking` summarises the selected source, the stratum, and the current offset ("System time : 0.000012 seconds
 fast of NTP time"). `chronyc makestep` forces an immediate step - handy after a big manual time change.
@@ -238,6 +265,10 @@ fix: "Correct the server line, fix name resolution if needed, restart chronyd an
 Point a server at the lab's own NTP server, remove the default pool, and fix its time zone.
 
 ::lab[TIME-01]
+
+Then a troubleshooting lab where the clock is wrong for several reasons at once:
+
+::lab[TIME-02]
 
 ## Quiz
 

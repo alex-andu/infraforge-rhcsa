@@ -1,101 +1,187 @@
 # Command reference: LVM.
 commands:
   - id: pvcreate
-    name: pvcreate
+    name: pvcreate / pvremove
     group: LVM
     skills: [lvm]
     objectives: [STOR-02]
-    purpose: Initialise a disk or partition as an LVM physical volume (PV). `pvremove` removes the label again.
-    syntax: pvcreate DEVICE... | pvremove DEVICE...
+    purpose: |
+      **p**hysical **v**olume **create**: writes an LVM label and a metadata area at the start of a disk or partition, which
+      turns it into a physical volume (PV) that a volume group can use. It is always the first step when you give LVM new
+      space. `pvremove` erases the label again and returns the device to ordinary use.
+    syntax: pvcreate [-y] [-f] DEVICE... | pvremove DEVICE...
     options:
-      - { flag: "-f", meaning: "Force (overwrite existing signatures) - only when you are sure." }
+      - { flag: "DEVICE...", meaning: "One or more whole disks (`/dev/sdb`) or partitions (`/dev/sdc1`), separated by spaces. Everything on them is lost to LVM." }
+      - { flag: "-y", meaning: "**y**es: answer the confirmation questions, for example \"Wipe it?\" when an old file system signature is found. Use it in scripts, after you have checked the device." }
+      - { flag: "-f", meaning: "**f**orce: skip the usual checks. One `-f` still refuses a PV that belongs to a volume group; `-ff` overrides even that and damages the group." }
     examples:
       - run: pvcreate /dev/sdb /dev/sdc
-        explain: Whole disks as PVs.
+        explain: Two whole disks become PVs in one command. No volume group exists yet; the disks are only prepared.
         output: |
           Physical volume "/dev/sdb" successfully created.
           Physical volume "/dev/sdc" successfully created.
+      - run: pvcreate -f /dev/sdb
+        explain: The device already belongs to `vgdata`, so LVM protects it. This message almost always means you typed the wrong disk.
+        output: |
+          Can't initialize physical volume "/dev/sdb" of volume group "vgdata" without -ff
+          /dev/sdb: physical volume not initialized.
       - run: pvremove /dev/sdc
-        explain: Only possible once the PV is not part of a volume group (`vgreduce` first).
-    verify: "`pvs` lists the device."
+        explain: Works only when the PV is in no volume group. Otherwise take it out first with `vgreduce VG DEVICE`.
+        output: Labels on physical volume "/dev/sdc" successfully wiped.
+    output: |
+      Success is one line per device. **What changed on the system:** only the label area on the device. No device file
+      appears, nothing is mounted, and no space is usable until the PV joins a volume group.
+    verify: "`pvs` lists the device; its VG column stays empty until `vgcreate` or `vgextend`."
     mistakes:
-      - "Creating a PV on a partition without first creating the partition (pvcreate on `/dev/sdb1` needs sdb1 to exist)."
-    related: [pvs, vgcreate, vgextend]
-    exam: Partitions or whole disks both work - follow the task wording.
+      - "Naming a partition that does not exist: `pvcreate /dev/sdb1` needs the partition to be created first (`lsblk` shows it)."
+      - "Using the whole disk (`/dev/sdb`) when it already has partitions you need. Run `lsblk -f` before every `pvcreate`."
+      - "Reaching for `-ff` when LVM refuses. Read which volume group the message names, then decide."
+    related: [pvs, vgcreate, vgextend, wipefs, lsblk]
+    exam: Partitions and whole disks both work; follow the task wording. Check the device with `lsblk -f` before you write to it.
     drills:
       - id: create
         prompt: Initialise `/dev/vdb1` as an LVM physical volume.
-        answers: ['pvcreate /dev/vdb1']
+        answers: ['pvcreate /dev/vdb1', 'pvcreate -y /dev/vdb1']
+        example: pvcreate /dev/vdb1
         explain: Then add it to a VG with vgcreate or vgextend.
+      - id: remove
+        prompt: "`/dev/vdc` was already taken out of its volume group. Erase its LVM label."
+        answers: ['pvremove /dev/vdc', 'pvremove -y /dev/vdc']
+        example: pvremove /dev/vdc
+        explain: "`pvremove` is the reverse of `pvcreate`. It refuses a PV that still belongs to a volume group."
 
   - id: pvs
     name: pvs / pvdisplay
     group: LVM
     skills: [lvm]
     objectives: [STOR-02, STOR-03]
-    purpose: List physical volumes with their volume group, size and free space (`pvdisplay` for details).
-    syntax: pvs [DEVICE] | pvdisplay [DEVICE]
-    options: []
+    purpose: |
+      **p**hysical **v**olume**s**: a one-line summary per PV, with its volume group, size and unallocated space. Use it to see
+      which disks LVM owns and where free space is. `pvdisplay` prints the same facts as a longer block, including extent counts.
+    syntax: pvs [-o +FIELD] [DEVICE] | pvdisplay [DEVICE]
+    options:
+      - { flag: "DEVICE", meaning: "Limit the report to one PV. Without it, every PV is listed." }
+      - { flag: "-o +FIELD", meaning: "**o**utput: add a column to the default ones. `pvs -o +pv_used` adds the allocated space." }
+      - { flag: "-a", meaning: "**a**ll: also list devices that LVM could use but that are not PVs yet." }
     examples:
       - run: pvs
-        explain: An empty VG column means the PV is not in a volume group yet.
+        explain: "`/dev/sdd` was initialised but belongs to no volume group: its VG column is empty and its whole size is free."
         output: |
           PV         VG     Fmt  Attr PSize  PFree
           /dev/sda2  rhel   lvm2 a--  19.00g     0
-          /dev/sdb   vgdata lvm2 a--  <5.00g <4.06g
-          /dev/sdc   vgdata lvm2 a--  <5.00g <5.00g
-    verify: Itself a verification tool.
-    mistakes: []
+          /dev/sdb   vgdata lvm2 a--   4.99g 3.55g
+          /dev/sdc   vgdata lvm2 a--   4.99g 4.99g
+          /dev/sdd          lvm2 ---   5.00g 5.00g
+      - run: pvdisplay /dev/sdb | grep PE
+        explain: The same PV counted in extents. Total = Free + Allocated.
+        output: |
+          PE Size               8.00 MiB
+          Total PE              639
+          Free PE               455
+          Allocated PE          184
+    output: |
+      | Column | Meaning |
+      |---|---|
+      | `PV` | the disk or partition |
+      | `VG` | the volume group it belongs to; empty = not used yet |
+      | `Fmt` | metadata format, always `lvm2` on current systems |
+      | `Attr` | `a` = allocatable, new extents may be taken from it |
+      | `PSize` / `PFree` | total size / space not given to any logical volume |
+
+      `PFree` equal to `PSize` means no logical volume uses this PV, so `vgreduce` can release it.
+    verify: "It is a verification tool: it reads LVM metadata and changes nothing."
+    mistakes:
+      - "Reading `PFree` as free space in a file system. It is space not yet allocated to any LV; use `df -h` for files."
     related: [pvcreate, vgs, lvs]
-    exam: pvs, vgs, lvs - three short commands for the whole LVM picture.
+    exam: pvs, vgs, lvs are three short commands for the whole LVM picture. Run all three before you change anything.
     drills:
       - id: list
         prompt: List all physical volumes in a short table.
         answers: ['pvs']
         explain: "`pvdisplay` gives the long form."
+      - id: detail
+        prompt: Show the detailed report, with extent counts, for the physical volume `/dev/vdb`.
+        answers: ['pvdisplay /dev/vdb']
+        explain: "`pvs` prints a table row, `pvdisplay` a block with `Total PE`, `Free PE` and `Allocated PE`."
 
   - id: vgcreate
     name: vgcreate
     group: LVM
     skills: [lvm]
     objectives: [STOR-03]
-    purpose: Create a volume group from one or more physical volumes, optionally with a custom physical extent (PE) size.
+    purpose: |
+      **v**olume **g**roup **create**: pools one or more physical volumes under a name and fixes the extent size, the unit in
+      which all space in the pool is handed out. Run it once per pool; later disks are added with `vgextend`.
     syntax: vgcreate [-s PESIZE] VGNAME PV...
     options:
-      - { flag: "-s 8M", meaning: "Physical extent size (default 4 MiB). LV sizes are multiples of it." }
+      - { flag: "VGNAME", meaning: "The name you choose. It becomes the directory `/dev/VGNAME/` that holds the logical volumes, and it comes **before** the devices." }
+      - { flag: "PV...", meaning: "One or more devices. A device that is not a PV yet is initialised automatically." }
+      - { flag: "-s SIZE", meaning: "Physical extent **s**ize, for example `-s 8M`. The default is 4 MiB. Every LV in the group is a whole number of these extents. Long form: `--physicalextentsize`." }
     examples:
+      - run: vgcreate vgapp /dev/sdd
+        explain: The simplest form, with the default 4 MiB extents.
+        output: Volume group "vgapp" successfully created
       - run: vgcreate -s 8M vgdata /dev/sdb /dev/sdc
-        explain: A VG with 8 MiB extents from two PVs. Devices that are not yet PVs are initialised automatically.
+        explain: "Two disks in one pool. An LV may be larger than either disk, because its extents can come from both."
         output: Volume group "vgdata" successfully created
-    verify: "`vgs VG` and `vgdisplay VG | grep 'PE Size'`."
+    output: |
+      One success line. **What changed on the system:** the group's metadata is written to every PV in it, so the group is
+      found again after a reboot without any configuration file.
+    verify: "`vgs VG` for size and PV count; `vgdisplay VG | grep 'PE Size'` for the extent size."
     mistakes:
-      - "Forgetting `-s` when an extent size is required - it cannot be changed casually later."
+      - "Forgetting `-s` when an extent size is required. Find out before you create LVs, while the empty group is still easy to remove and recreate."
+      - "Writing the device before the name. The first word that is not an option is always the VG name."
+      - "Losing a little space is normal: a 5 GiB disk with 8 MiB extents gives 639 extents (4.99 GiB), because metadata and an incomplete last extent are not usable."
     related: [vgextend, vgs, vgdisplay, lvcreate]
-    exam: When a task gives LV sizes in extents, check the PE size it implies.
+    exam: When a task gives LV sizes in extents, look for the extent size it requires and set it here.
     drills:
       - id: pe
         prompt: Create the volume group `vgexam` from `/dev/vdb1` with 16 MiB physical extents.
         answers: ['vgcreate -s 16M vgexam /dev/vdb1', 'vgcreate -s 16m vgexam /dev/vdb1', 'vgcreate --physicalextentsize 16M vgexam /dev/vdb1', 'vgcreate vgexam -s 16M /dev/vdb1', 'vgcreate -s 16MiB vgexam /dev/vdb1']
         example: vgcreate -s 16M vgexam /dev/vdb1
         explain: "`-s` sets the extent size."
+      - id: two-disks
+        prompt: Create the volume group `vgpool` with default settings from `/dev/vdc` and `/dev/vdd`.
+        answers: ['vgcreate vgpool /dev/vdc /dev/vdd', 'vgcreate vgpool /dev/vdd /dev/vdc']
+        explain: Name first, then every device of the pool.
 
   - id: vgs
     name: vgs
     group: LVM
     skills: [lvm]
     objectives: [STOR-03, FS-04]
-    purpose: List volume groups with their number of PVs and LVs, total size and free space.
-    syntax: vgs [VG]
+    purpose: |
+      **v**olume **g**roup**s**: one line per group with its number of PVs and LVs, its size and its unallocated space. This is the
+      command that answers "can I create or grow a volume right now?".
+    syntax: vgs [--units UNIT] [-o +FIELD] [VG]
     options:
-      - { flag: "-o +vg_extent_size", meaning: "Add the PE size column." }
+      - { flag: "VG", meaning: "Limit the report to one group." }
+      - { flag: "-o +vg_extent_size", meaning: "Add the extent size column (`Ext`)." }
+      - { flag: "-o +vg_free_count", meaning: "Add the number of free extents (`Free`), the value you can pass to `lvcreate -l`." }
+      - { flag: "--units m", meaning: "Print sizes in MiB (`m`), GiB (`g`) and so on instead of a rounded, automatic unit." }
     examples:
       - run: vgs vgweb
-        explain: VFree tells you whether an LV can grow without adding a PV.
+        explain: "Can an LV grow by 500 MiB? No: `VFree` is only 420 MiB, so a PV must be added first."
         output: |
           VG    #PV #LV #SN Attr   VSize    VFree
           vgweb   1   1   0 wz--n- 1020.00m 420.00m
-    verify: Itself a verification tool.
-    mistakes: []
+      - run: vgs -o +vg_extent_size,vg_free_count vgdata
+        explain: "Extent size and free extents next to the usual columns: 1094 × 8 MiB is 8.55 GiB."
+        output: |
+          VG     #PV #LV #SN Attr   VSize VFree  Ext   Free
+          vgdata   2   2   0 wz--n- 9.98g <8.55g 8.00m 1094
+    output: |
+      | Column | Meaning |
+      |---|---|
+      | `#PV` `#LV` `#SN` | number of physical volumes, logical volumes and snapshots |
+      | `Attr` | `w` writeable, `z` resizeable, `n` normal allocation policy |
+      | `VSize` | sum of the extents of all PVs |
+      | `VFree` | extents that belong to no LV yet |
+
+      A `<` in front of a size means "slightly less than", the result of rounding.
+    verify: "It is a verification tool: it changes nothing."
+    mistakes:
+      - "Checking `df` to see whether an LV can grow. `df` shows space inside a file system; only `VFree` shows space in the pool."
     related: [vgdisplay, vgextend, lvextend]
     exam: Check VFree before every lvcreate or lvextend.
     drills:
@@ -104,46 +190,87 @@ commands:
         answers: ['vgs -o \+vg_extent_size', 'vgs -o \+extent_size']
         example: vgs -o +vg_extent_size
         explain: "`-o +FIELD` appends a column."
+      - id: one-mib
+        prompt: Show the volume group `vgweb` with its sizes in MiB.
+        answers: ['vgs --units m vgweb', 'vgs --units=m vgweb', 'vgs vgweb --units m']
+        example: vgs --units m vgweb
+        explain: Exact MiB values are easier to compare with a task than rounded GiB values.
 
   - id: vgdisplay
     name: vgdisplay
     group: LVM
     skills: [lvm]
     objectives: [STOR-03]
-    purpose: Detailed volume group information, including PE size, total and free extents.
-    syntax: vgdisplay [VG]
-    options: []
+    purpose: |
+      **v**olume **g**roup **display**: the long report of a group, with extent size and extent counts written out. Choose it when a
+      task speaks in extents; choose `vgs` for a quick overview.
+    syntax: vgdisplay [-v] [VG]
+    options:
+      - { flag: "VG", meaning: "Show only this group. Without a name, every group is printed." }
+      - { flag: "-v", meaning: "**v**erbose: also print the details of every LV and PV in the group." }
     examples:
       - run: vgdisplay vgdata | grep -E 'PE Size|Total PE|Free  PE'
-        explain: The numbers you need for extent-based sizes.
+        explain: "The numbers you need for extent-based sizes. `Free  PE` has two spaces in the real output."
         output: |
           PE Size               8.00 MiB
           Total PE              1278
           Free  PE / Size       1278 / <9.99 GiB
-    verify: Itself a verification tool.
-    mistakes: []
-    related: [vgs]
+      - run: vgdisplay vgdata | grep -E 'Cur LV|Cur PV|Alloc PE'
+        explain: "How much of the group is in use: 184 extents, spread over 2 logical volumes."
+        output: |
+          Cur LV                2
+          Cur PV                2
+          Alloc PE / Size       184 / <1.44 GiB
+    output: |
+      - `PE Size` × `Total PE` = `VG Size`
+      - `Alloc PE` is used by logical volumes, `Free  PE` is available
+      - `Cur LV` / `Cur PV` count the volumes and devices; `Open LV` counts the LVs in use (mounted or active swap)
+    verify: "It is a verification tool: it changes nothing."
+    mistakes:
+      - "Grepping for `Free PE` with one space: it matches nothing. Use `grep Free` or two spaces."
+    related: [vgs, lvcreate]
     exam: "`Free PE` is the exact number for `lvcreate -l` when you must use all remaining space (or use `-l 100%FREE`)."
     drills:
       - id: one
         prompt: Show detailed information about the volume group `vgdata`.
         answers: ['vgdisplay vgdata', 'vgdisplay -v vgdata']
         explain: vgdisplay with a VG name.
+      - id: pe-size
+        prompt: Print only the `PE Size` line of the volume group `vgdata`.
+        answers: ['vgdisplay vgdata ?\| ?grep (-i )?[''"]?PE Size[''"]', 'vgdisplay vgdata ?\| ?grep PE\\ Size']
+        example: vgdisplay vgdata | grep 'PE Size'
+        explain: Quote the pattern, because it contains a space.
 
   - id: vgextend
-    name: vgextend
+    name: vgextend / vgreduce
     group: LVM
     skills: [lvm]
     objectives: [STOR-03, FS-04]
-    purpose: Add physical volumes to an existing volume group (grow its capacity). `vgreduce` removes an unused PV.
-    syntax: vgextend VG PV... | vgreduce VG PV
-    options: []
+    purpose: |
+      **v**olume **g**roup **extend**: adds physical volumes to an existing group, so its logical volumes have room to grow. No LV is
+      touched and nothing is unmounted. `vgreduce` does the reverse: it takes an **unused** PV out of the group.
+    syntax: vgextend VG PV... | vgreduce VG PV...
+    options:
+      - { flag: "VG", meaning: "The existing group. It comes first in both commands." }
+      - { flag: "PV...", meaning: "Devices to add or remove. `vgextend` initialises a device that is not a PV yet." }
+      - { flag: "vgreduce -a", meaning: "**a**ll: remove every unused PV from the group." }
     examples:
       - run: vgextend vgweb /dev/sdc
-        explain: The VG gains the PV's capacity; existing LVs are untouched.
+        explain: The group gains the PV's capacity; existing LVs keep their size until you run `lvextend`.
         output: Volume group "vgweb" successfully extended
-    verify: "`vgs VG` shows the larger VSize and VFree."
-    mistakes: []
+      - run: vgreduce vgweb /dev/sdc
+        explain: Allowed, because no LV has extents on `/dev/sdc`. The device stays a PV; `pvremove` would erase its label.
+        output: Removed "/dev/sdc" from volume group "vgweb"
+      - run: vgreduce vgweb /dev/sdb1
+        explain: "Refused: a logical volume still has extents there. `pvmove /dev/sdb1` would move them to other PVs in the group first."
+        output: Physical volume "/dev/sdb1" still in use
+    output: |
+      **What changed on the system:** the group's metadata on all of its PVs. The new space shows up as `VFree`; file systems
+      do not get any larger by themselves.
+    verify: "`vgs VG`: `#PV`, `VSize` and `VFree` have grown."
+    mistakes:
+      - "Stopping after `vgextend` and expecting `df` to change. The pool grew, not the volume: `lvextend -r` is still needed."
+      - "Running `vgcreate` with an existing name instead of `vgextend`. A group is created once and extended afterwards."
     related: [pvcreate, vgs, lvextend]
     exam: "Not enough VFree to extend an LV? Add a disk or new partition: pvcreate, vgextend, then lvextend."
     drills:
@@ -151,28 +278,45 @@ commands:
         prompt: Add `/dev/vdc` to the volume group `vgweb`.
         answers: ['vgextend vgweb /dev/vdc']
         explain: VG first, then the PV.
+      - id: take-out
+        prompt: No logical volume uses `/dev/vdc` any more. Take it out of the volume group `vgweb`.
+        answers: ['vgreduce vgweb /dev/vdc']
+        explain: Afterwards `pvremove /dev/vdc` erases the LVM label.
 
   - id: lvcreate
     name: lvcreate
     group: LVM
     skills: [lvm, swap]
     objectives: [STOR-04, STOR-06]
-    purpose: Create a logical volume in a volume group, sized in units (`-L`) or extents (`-l`).
+    purpose: |
+      **l**ogical **v**olume **create**: takes free extents from a volume group and presents them as a new block device, ready for
+      `mkfs` or `mkswap`. You choose the name and exactly one way of giving the size: in units (`-L`) or in extents (`-l`).
     syntax: lvcreate -n NAME (-L SIZE | -l EXTENTS) VG
     options:
-      - { flag: "-n NAME", meaning: "LV name; it appears as /dev/VG/NAME and /dev/mapper/VG-NAME." }
-      - { flag: "-L 512M", meaning: "Size with a unit (rounded up to a whole extent)." }
-      - { flag: "-l 120 / -l 100%FREE", meaning: "Number of extents, or a percentage of free space." }
+      - { flag: "-n NAME", meaning: "**n**ame of the LV. It appears as `/dev/VG/NAME` and as `/dev/mapper/VG-NAME`." }
+      - { flag: "-L SIZE", meaning: "Capital L: a size with a unit, for example `-L 512M` or `-L 2G`. It is rounded **up** to a whole extent." }
+      - { flag: "-l N", meaning: "Small l: a **number of extents**, for example `-l 120`. The size is N × the group's extent size." }
+      - { flag: "-l N%FREE / N%VG", meaning: "A share of the free space or of the whole group. `-l 100%FREE` takes everything that is left." }
+      - { flag: "VG", meaning: "The volume group that supplies the space. Add a PV after it to choose the disk as well." }
     examples:
       - run: lvcreate -n lvapps -l 120 vgdata
         explain: 120 extents; with 8 MiB extents that is 960 MiB.
         output: Logical volume "lvapps" created.
+      - run: lvcreate -n lvlogs -L 101M vgdata
+        explain: "101 MiB is not a multiple of 8 MiB, so LVM rounds up to 13 extents. This message is information, not an error."
+        output: |
+          Rounding up size to full physical extent 104.00 MiB
+          Logical volume "lvlogs" created.
       - run: lvcreate -n lvswap -L 512M vgweb && mkswap /dev/vgweb/lvswap
-        explain: A logical volume used as swap.
+        explain: A logical volume prepared as swap. It still needs an fstab line and `swapon -a`.
+    output: |
+      **What changed on the system:** a new block device exists and is activated at every boot. It is empty: without
+      `mkfs`, a mount point and an fstab line, no user can store files on it.
     verify: "`lvs VG` shows the size; `lvdisplay VG/LV | grep 'Current LE'` the extent count."
     mistakes:
       - "Confusing `-l` (extents) and `-L` (size): `-l 512` with 8 MiB extents is 4 GiB."
       - "Answering `y` to \"WARNING: xfs signature detected ... Wipe it?\" without thinking - it is usually a leftover from an old LV in the same place."
+      - "Using `-l 100%FREE` when a later task needs space in the same group. Read all the tasks first."
     related: [lvs, lvextend, mkfs, vgs]
     exam: Read whether the size is in extents or MiB/GiB, and use the matching option.
     drills:
@@ -192,19 +336,41 @@ commands:
     group: LVM
     skills: [lvm]
     objectives: [STOR-04, FS-04]
-    purpose: List logical volumes with their size and attributes (`lvdisplay` for details such as the number of extents).
-    syntax: lvs [VG] | lvdisplay VG/LV
+    purpose: |
+      **l**ogical **v**olume**s**: one line per LV with its group, state and size. Use it to confirm a create or resize, and to see
+      whether a volume is in use. `lvdisplay` prints the long form, including the device path and the number of extents.
+    syntax: lvs [--units UNIT] [-o +FIELD] [VG | VG/LV] | lvdisplay VG/LV
     options:
-      - { flag: "--units m", meaning: "Sizes in MiB." }
+      - { flag: "VG or VG/LV", meaning: "Limit the report to one group or one volume." }
+      - { flag: "--units m", meaning: "Sizes in MiB, to compare exactly with a task." }
+      - { flag: "-o +devices", meaning: "Add the PV each volume lives on, with its first extent, for example `/dev/sdb(0)`." }
     examples:
       - run: lvs vgdata
-        explain: "`o` in the attributes means open (mounted or in use)."
+        explain: Both volumes are active and in use; here they are mounted.
         output: |
           LV     VG     Attr       LSize
           lvapps vgdata -wi-ao---- 960.00m
           lvlogs vgdata -wi-ao---- 512.00m
-    verify: Itself a verification tool.
-    mistakes: []
+      - run: lvdisplay vgdata/lvapps | grep -E 'LV Path|LV Size|Current LE'
+        explain: "`Current LE` (logical extents) is the proof for a task that asks for exactly 120 extents."
+        output: |
+          LV Path                /dev/vgdata/lvapps
+          LV Size                960.00 MiB
+          Current LE             120
+    output: |
+      `Attr` has ten positions; a dash means "nothing special". Four of them matter here. In `-wi-ao----`:
+
+      | Position | Character | Meaning |
+      |---|---|---|
+      | 1 | `-` | type: a plain volume (`s` = snapshot, `o` = a volume that has a snapshot, `t` / `V` = thin pool / thin volume) |
+      | 2 | `w` | writeable (`r` = read-only) |
+      | 5 | `a` | active: the device file exists |
+      | 6 | `o` | open: mounted or used as swap. `lvremove` refuses an open volume |
+
+      Position 3 (`i`) says that the allocation policy is inherited from the group.
+    verify: "It is a verification tool: it changes nothing."
+    mistakes:
+      - "Stopping at `lvs` after a resize. It shows the volume, not the file system; `df -h` must show the new size too."
     related: [lvcreate, lvextend, vgs]
     exam: Compare `lvs` with `df` after a resize to see whether the file system was grown too.
     drills:
@@ -212,31 +378,53 @@ commands:
         prompt: List the logical volumes of the volume group `vgdata`.
         answers: ['lvs vgdata']
         explain: lvs with a VG name filters to that VG.
+      - id: devices
+        prompt: List all logical volumes together with the physical devices they use.
+        answers: ['lvs -o \+devices', 'lvs -o\+devices']
+        example: lvs -o +devices
+        explain: "Useful before `vgreduce`: it shows which LV still sits on a disk."
 
   - id: lvextend
     name: lvextend
     group: LVM
     skills: [lvm, filesystems]
     objectives: [FS-04, STOR-06]
-    purpose: Grow a logical volume; with `-r` also grow the file system on it (xfs_growfs or resize2fs), online.
-    syntax: lvextend (-L [+]SIZE | -l [+]EXTENTS) [-r] VG/LV
+    purpose: |
+      **l**ogical **v**olume **extend**: gives an LV more extents from its group while it stays mounted. With `-r` it also grows the
+      file system inside, by calling the right tool for XFS or ext4. Without `-r`, users see no extra space.
+    syntax: lvextend [-r] (-L [+]SIZE | -l [+]EXTENTS) VG/LV
     options:
-      - { flag: "-L 1800M / -L +500M", meaning: "To an absolute size / by an amount." }
-      - { flag: "-l +100%FREE", meaning: "Use all free space in the VG." }
-      - { flag: "-r", meaning: "Resize the file system too. Without it, the file system keeps its old size." }
+      - { flag: "-L 1800M", meaning: "Grow **to** this total size. It must be larger than the current size." }
+      - { flag: "-L +500M", meaning: "Grow **by** this amount. The `+` is the whole difference." }
+      - { flag: "-l +50", meaning: "Grow by 50 extents. Without `+`, to a total of 50 extents." }
+      - { flag: "-l +100%FREE", meaning: "Add all the free space in the group." }
+      - { flag: "-r", meaning: "**r**esize the file system in the same step (`--resizefs`). XFS and ext4 both grow while mounted." }
+      - { flag: "VG/LV", meaning: "The volume, as `vgweb/lvcontent` or as the path `/dev/vgweb/lvcontent`." }
     examples:
       - run: lvextend -r -L 1800M vgweb/lvcontent
-        explain: LV and XFS grow together while mounted.
+        explain: LV and XFS grow together while mounted. The last line comes from the XFS tool and shows that the file system grew. Newer LVM versions print a few extra lines about the file system.
         output: |
           Size of logical volume vgweb/lvcontent changed from 600.00 MiB (150 extents) to <1.76 GiB (450 extents).
           Logical volume vgweb/lvcontent successfully resized.
           meta-data=/dev/mapper/vgweb-lvcontent ...
           data blocks changed from 153600 to 460800
+      - run: lvextend -r -L +200M vgdata/lvapps
+        explain: "The group has no room: 25 extents are needed (200 MiB ÷ 8 MiB) and 1 is free. Add a PV with `vgextend`, then repeat."
+        output: "Insufficient free space: 25 extents needed, but only 1 available"
+      - run: lvextend -r -L 300M vgdata/lvapps
+        explain: "The missing `+`: the command asks for a **total** of 300 MiB, but the volume already has 400 MiB. LVM refuses and changes nothing."
+        output: |
+          Rounding size to boundary between physical extents: 304.00 MiB.
+          New size given (38 extents) not larger than existing size (50 extents)
+    output: |
+      Read the first line as *from → to*, with the extents in brackets. If no line about the file system follows, only the
+      volume grew.
     verify: "`lvs` for the LV size and `df -h MOUNTPOINT` for the file system size."
     mistakes:
       - "Forgetting `-r`: lvs shows the new size, df the old one. Fix with xfs_growfs or resize2fs."
-      - "`-L 500M` when the task says \"add 500 MiB\": that sets the size to 500 MiB (and fails if it is already larger). Use `+500M`."
-    related: [lvs, xfs-growfs, vgextend, df]
+      - "`-L 500M` when the task says \"add 500 MiB\": that asks for a total of 500 MiB. If the volume is smaller than that, it succeeds with the wrong size. Use `+500M`."
+      - "Unmounting first. It is not needed, and it interrupts the service."
+    related: [lvs, lvreduce, xfs-growfs, resize2fs, vgextend, df]
     exam: Always `-r`, and check both lvs and df afterwards. A size within a few percent of the target is normal (extent rounding).
     drills:
       - id: grow-fs
@@ -250,25 +438,75 @@ commands:
         example: lvextend -r -L 2G vgweb/lvcontent
         explain: Without `+` the size is absolute.
 
+  - id: lvreduce
+    name: lvreduce
+    group: LVM
+    skills: [lvm, filesystems]
+    objectives: [STOR-04]
+    beyond: true
+    purpose: |
+      **l**ogical **v**olume **reduce**: takes extents away from an LV and returns them to the group. It is the only command here that can
+      cut off live data: the file system must become smaller **first**, and XFS cannot. Know it so that you recognise the danger.
+    syntax: lvreduce -r (-L [-]SIZE | -l [-]EXTENTS) VG/LV
+    options:
+      - { flag: "-L 1G", meaning: "Shrink **to** a total of 1 GiB." }
+      - { flag: "-L -200M", meaning: "Shrink **by** 200 MiB. The minus sign plays the role of `+` in `lvextend`." }
+      - { flag: "-r", meaning: "**r**esize the file system first, then the volume. For ext4 this is the only sensible way to run the command." }
+    examples:
+      - run: umount /logs && lvreduce -r -L 300M vgdata/lvlogs && mount /logs
+        explain: "ext4 only: unmount, shrink file system and volume in the right order, mount again. Take a backup first."
+      - run: lvreduce -L 300M vgdata/lvapps
+        explain: "Never do this on a volume with data. Without `-r` nothing shrinks the file system first. Newer LVM versions refuse when they detect a file system that does not fit; do not rely on that to protect you."
+    output: "The first line has the same *from → to* form as `lvextend`. Read it before you confirm any question."
+    verify: "`lvs` and `df -h` agree on the smaller size, and the files can still be read."
+    mistakes:
+      - "Trying to shrink XFS. There is no tool for it: back up, create a smaller volume, and restore the files."
+      - "Answering `y` to a warning about data loss because the command \"needs it\". Stop and check the file system type with `lsblk -f`."
+    related: [lvextend, lvs, resize2fs]
+    exam: Shrinking is not in the EX200 objectives. If you feel the need to shrink something in a task, read the task again.
+    drills:
+      - id: shrink-ext4
+        prompt: "`vgdata/lvlogs` holds an unmounted ext4 file system. Shrink the volume **to** 300 MiB together with its file system."
+        answers: ['lvreduce -r -L ?300[Mm] (/dev/)?vgdata/lvlogs', 'lvreduce -L ?300[Mm] -r (/dev/)?vgdata/lvlogs', 'lvreduce -rL ?300[Mm] (/dev/)?vgdata/lvlogs', 'lvreduce --resizefs (-L ?|--size )300[Mm] (/dev/)?vgdata/lvlogs']
+        example: lvreduce -r -L 300M vgdata/lvlogs
+        explain: "`-r` shrinks the file system before the volume."
+      - id: shrink-by
+        prompt: Shrink the unmounted ext4 volume `vgdata/lvlogs` **by** 100 MiB together with its file system.
+        answers: ['lvreduce -r -L ?-100[Mm] (/dev/)?vgdata/lvlogs', 'lvreduce -L ?-100[Mm] -r (/dev/)?vgdata/lvlogs', 'lvreduce -rL ?-100[Mm] (/dev/)?vgdata/lvlogs']
+        example: lvreduce -r -L -100M vgdata/lvlogs
+        explain: "The minus sign makes the size relative, as `+` does for `lvextend`."
+
   - id: lvremove
     name: lvremove / vgremove
     group: LVM
     skills: [lvm]
     objectives: [STOR-04, STOR-02]
-    purpose: Delete logical volumes and volume groups (data is lost). Unmount and remove fstab entries first.
-    syntax: lvremove VG/LV | vgremove VG
+    purpose: |
+      **l**ogical **v**olume **remove**: deletes an LV and returns its extents to the group. `vgremove` deletes a whole group. The data is
+      gone in both cases, so first stop using the volume and delete its fstab line.
+    syntax: lvremove [-y] VG/LV | vgremove [-y] VG
     options:
-      - { flag: "-y", meaning: "Do not ask for confirmation." }
+      - { flag: "VG/LV", meaning: "One volume. `lvremove VG` without a volume name offers to remove **every** LV in the group." }
+      - { flag: "-y", meaning: "**y**es: do not ask for confirmation. With `vgremove -y`, all volumes in the group are deleted without a question." }
     examples:
       - run: umount /apps && sed -i '\|/apps|d' /etc/fstab && lvremove -y vgdata/lvapps
-        explain: Unmount, remove the fstab line, delete the LV.
+        explain: "Unmount, remove the fstab line, delete the LV. The `sed` pattern deletes every line that contains `/apps`, so check it with `grep /apps /etc/fstab` first."
         output: Logical volume "lvapps" successfully removed.
+      - run: vgremove vgdata
+        explain: "The question shows how many volumes would be lost. If you expected an empty group, answer `n` and look with `lvs`."
+        output: |
+          Do you really want to remove volume group "vgdata" containing 2 logical volumes? [y/n]: n
+          Volume group "vgdata" not removed
       - run: vgremove vgdata && pvremove /dev/sdb /dev/sdc
-        explain: Remove the whole stack from the top down.
+        explain: For an empty group. This removes the rest of the stack, from the top down.
+    output: |
+      **What changed on the system:** the device files disappear and the extents return to `VFree`. `/etc/fstab` is **not** updated;
+      that is your job.
     verify: "`lvs`, `vgs`, `pvs` no longer list them; `findmnt --verify` is clean."
     mistakes:
       - "Leaving the fstab entry behind: the next boot stops in emergency mode."
-    related: [lvcreate, pvcreate, findmnt]
+      - "Deleting a volume that is still mounted: LVM refuses because it is in use. Run `umount` (or `swapoff` for swap) first."
+    related: [lvcreate, pvcreate, vgextend, findmnt]
     exam: Remove top-down - mount, fstab, LV, VG, PV.
     drills:
       - id: lv
@@ -276,3 +514,8 @@ commands:
         answers: ['lvremove vgdata/lvold', 'lvremove -y vgdata/lvold', 'lvremove /dev/vgdata/lvold', 'lvremove -y /dev/vgdata/lvold', 'lvremove -f vgdata/lvold']
         example: lvremove vgdata/lvold
         explain: VG/LV notation or the device path both work.
+      - id: vg
+        prompt: The volume group `vgold` has no logical volumes left. Delete the group.
+        answers: ['vgremove vgold', 'vgremove -y vgold']
+        example: vgremove vgold
+        explain: Its disks remain PVs until `pvremove`.

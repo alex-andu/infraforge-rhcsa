@@ -147,4 +147,6 @@ For a non-standard port also label it and open it: `semanage port -a -t ssh_port
 
 ::lab[SSH-01]
 
+::lab[SSH-02]
+
 ::lab[NET-03]

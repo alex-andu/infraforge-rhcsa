@@ -92,3 +92,33 @@ questions:
       - { id: c, text: "`--add-service=http`", why: "Port 80, not 443." }
       - { id: d, text: "`--add-port=https/tcp`", why: "Ports are numbers." }
     explanation: Follow the wording - service when a service is named, port when a port is named.
+
+  - id: fw-08
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [SEC-01]
+    skills: [firewalld]
+    stem: |
+      A zone `mgmt` is bound to the source 10.20.0.0/24 and allows only port 9090/tcp. Hosts in that network can no longer reach the web site that everyone else can. Why?
+    options:
+      - { id: a, text: "Traffic from that source is judged by `mgmt` instead of the default zone, and `mgmt` does not allow http.", correct: true, why: "A source match is checked before the interface and the default zone." }
+      - { id: b, text: "firewalld blocks all traffic from a source-bound zone.", why: "A zone only applies its own rules." }
+      - { id: c, text: "The rule needs `--reload` to take effect.", why: "A missing reload would affect everyone, not just that network." }
+      - { id: d, text: "Source-bound zones ignore ports.", why: "They honour ports and services as normal." }
+    explanation: A source-bound zone replaces the default zone for its clients, so it must list every service they need.
+
+  - id: fw-09
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [SEC-01]
+    skills: [firewalld]
+    stem: |
+      `firewall-cmd --list-ports` is empty, yet `firewall-cmd --permanent --zone=dmz --list-ports` prints `9100/tcp`, and `--get-active-zones` lists only `public`. Why can clients still not reach port 9100?
+    options:
+      - { id: a, text: "The rule is stored in a zone that no interface or source uses, so no packet is ever judged by it.", correct: true, why: "Rules only match in the zone that handles the traffic." }
+      - { id: b, text: "Permanent rules never apply until a reboot.", why: "`--reload` loads them at once." }
+      - { id: c, text: "dmz blocks all ports by design.", why: "It allows what you add to it, but only for its own traffic." }
+      - { id: d, text: "`--list-ports` hides ports above 9000.", why: "It lists every port of the zone." }
+    explanation: Move the port to the active default zone and remove it from the unused one, then `firewall-cmd --reload`.
