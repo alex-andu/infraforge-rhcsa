@@ -62,6 +62,7 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   stop point for which failure" table in `boot-troubleshooting`. Components `exam-boot-arg-added`,
   `exam-scheduled-reboot` and `root-password-lab`. Never run on a real VM.
 
+- **Depth batch 7 (systemctl, boot, logs)**: `systemctl` card by subcommand families, unit-state tables in the systemd lesson, `dracut` card, richer `journalctl` card and a log-location map in the logs lesson; new labs BOOT-05 (exam-style root recovery with constraints) and INT-16 (exam-style service failure with layered causes, new component `gateway-service-broken`). Neither lab has run on a real VM (see docs/VM_VERIFICATION_PENDING.md).
 - **Content expansion, batch 3**: troubleshooting labs BOOT-04 (pre-flight check before a scheduled reboot: default
   target, leftover kernel argument, mandatory mount of an optional disk) and SYS-04 (masked dependency, double
   `ExecStart=` in a drop-in, ordering vs requirement), with the component `shop-stack`. Never run on a real VM.

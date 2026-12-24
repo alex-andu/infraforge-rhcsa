@@ -122,7 +122,7 @@ modules:
       - logs-journal
       - boot-troubleshooting
       - bootloader
-    track: [TRB-03, LOG-01, TRB-02, TRB-01, BOOT-02, TRB-04]
+    track: [TRB-03, LOG-01, TRB-02, TRB-01, BOOT-02, TRB-04, INT-16, BOOT-05]
 
   - id: exam-prep
     number: 15

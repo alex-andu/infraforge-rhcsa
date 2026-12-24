@@ -2,8 +2,14 @@
 
 Everything below was written without access to a RHEL 10 VM. Each item must be confirmed by running the commands on a lab VM; correct the lab or lesson if the result differs.
 
+## BOOT-05
+the dracut shell prompt and the `rd.break` steps (as in TRB-04); that the relabel after `touch /.autorelabel` finishes and removes `/.autorelabel`; that `grubby --info=ALL` shows no `rd.break` afterwards.
+
 ## COCKPIT-01
 `cockpit` is available from the lab mirror (AppStream) or installed in the template; the SELinux type for port 9090 is `websm_port_t` (`semanage port -l | grep 9090`); the cockpit.socket unit name and the clearing behavior of `ListenStream=`; that `curl -k` output contains the word Cockpit.
+
+## INT-16
+`systemctl status orders-gateway` shows `status=1/FAILURE` for the three layered failures; the exact `journalctl -o cat` text of each FATAL line; `runuser -u ordersgw -- cat` works for a `nologin` user; the `gateway-service-broken` component leaves the unit stopped and disabled.
 
 ## KMOD-01
 the `dummy` and `pcspkr` modules exist in the template's kernel packages (otherwise `kernel-modules-extra` is needed, which must then be installed in the template); `modprobe -c` prints `blacklist pcspkr`; the dummy interfaces are named `dummy0` and `dummy1`; a NetworkManager unmanaged state does not change that.

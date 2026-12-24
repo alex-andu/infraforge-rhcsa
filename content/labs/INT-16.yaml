@@ -1,0 +1,118 @@
+id: INT-16
+title: "Orders gateway down: find the cause in the logs (exam style)"
+version: 1
+mode: independent
+level: advanced
+minutes: 45
+summary: Exam-style incident - a service refuses to start, and the reason is only in the journal. Read the messages, fix the causes one after another, keep the secret file private, record the evidence and make the journal survive the reboot.
+story: |
+  The **orders gateway** on **servera** (unit `orders-gateway`, runs as the system user `ordersgw`) was installed by a
+  contractor and has never started. `systemctl status` only says that it failed. Orders cannot be accepted until it
+  runs, and operations wants it up now and after every reboot.
+
+  The gateway reads `/etc/orders-gateway/gateway.conf`. Its token file `/etc/orders-gateway/token` is a **secret**: it
+  must never be readable by other users. The next person to face an incident on this server must be able to read the
+  logs of earlier boots, and the incident file `/root/incident.txt` must quote the messages that explained the failures.
+objectives: [RUN-07, RUN-08, RUN-09, USERS-04, FS-05]
+skills: [logs, systemd, permissions]
+commands: [systemctl, journalctl, chown, chmod, mkdir, grep]
+prerequisites: [LOG-01, SYS-02]
+learning:
+  - Read the unit's messages from the journal instead of guessing
+  - Fix a failure, restart, and read the next one - failures can be layered
+  - Fix a permission without making a secret world-readable
+  - Keep evidence and make the journal persistent
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Application server }
+setup:
+  - { component: gateway-service-broken }
+  - { component: log-messages, with: { tag: orders-batch, lines: "err nightly export skipped\nwarning queue length above 500\nerr smtp relay timeout\ninfo export finished" } }
+tasks:
+  - id: running
+    title: The gateway runs now and at boot
+    description: "`orders-gateway` must be active and enabled. Do not change the unit file or the program: fix the causes the logs report."
+    skills: [logs, systemd]
+    checks:
+      - { type: service, unit: orders-gateway, active: true, enabled: true }
+      - { type: command, run: "journalctl -u orders-gateway -b --no-pager | grep -q 'gateway ready on port 8443'", label: "The journal shows the gateway reached its ready message", persistent: false }
+      - { type: file_contains, path: /usr/local/bin/orders-gateway, pattern: "gateway ready on port", fixed: true, label: The program was not rewritten }
+
+  - id: secret
+    title: The token stays private
+    description: "`/etc/orders-gateway/token` must stay unreadable by users that are neither its owner nor in its group, yet readable by the gateway's user."
+    skills: [permissions]
+    checks:
+      - { type: command, run: "[ \"$(stat -c %a /etc/orders-gateway/token | cut -c3)\" = 0 ]", label: Others have no access to the token }
+      - { type: command, run: "runuser -u ordersgw -- cat /etc/orders-gateway/token >/dev/null", label: The gateway user can read the token }
+
+  - id: data
+    title: The data directory belongs to the gateway
+    description: "The gateway stores data in the directory named in its configuration. It must exist, be owned by the gateway's user and not be accessible to others."
+    skills: [permissions]
+    checks:
+      - { type: owner, path: /srv/orders-data, user: ordersgw }
+      - { type: command, run: "[ \"$(stat -c %a /srv/orders-data | cut -c3)\" = 0 ]", label: Others have no access to the data directory }
+
+  - id: evidence
+    title: Evidence for the incident file
+    description: "`/root/incident.txt` must contain the FATAL messages that the journal gave for the data directory and for the token file, copied as written."
+    skills: [logs]
+    checks:
+      - { type: file_contains, path: /root/incident.txt, pattern: "FATAL: data_dir /srv/orders-data does not exist", fixed: true, label: The missing-directory message }
+      - { type: file_contains, path: /root/incident.txt, pattern: "FATAL: cannot read token file /etc/orders-gateway/token", fixed: true, label: The token message }
+
+  - id: journal
+    title: Logs of earlier boots survive
+    description: The journal must be persistent.
+    skills: [logs]
+    checks:
+      - { type: journal_persistent }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  **1. Start it and read the journal, not the status.**
+  ```bash
+  systemctl start orders-gateway
+  systemctl status orders-gateway          # status=1/FAILURE: the program ran and reported an error
+  journalctl -u orders-gateway -b -o cat --no-pager
+  ```
+  The message names the cause. `status=1` (below 200) means the program itself ended with an error, so the answer is in
+  its own output, which systemd stores in the journal.
+
+  **2. Fix one cause, start again, read again.** Each failure hides the next one.
+  ```bash
+  mkdir /srv/orders-data                   # FATAL: data_dir ... does not exist
+  systemctl start orders-gateway; journalctl -u orders-gateway -b -o cat --no-pager | tail -2
+  chgrp ordersgw /etc/orders-gateway/token # FATAL: cannot read token file ... Permission denied
+  chmod 0640 /etc/orders-gateway/token     # group read only; others stay at 0
+  systemctl start orders-gateway; journalctl -u orders-gateway -b -o cat --no-pager | tail -2
+  chown ordersgw: /srv/orders-data         # FATAL: data_dir ... is not writable by ordersgw
+  chmod 0750 /srv/orders-data
+  systemctl enable --now orders-gateway
+  ```
+  `chmod 644` or `chmod o+r` on the token would also start the service, but it breaks the constraint and the check.
+
+  **3. Evidence and journal.**
+  ```bash
+  journalctl -u orders-gateway -b -o cat --no-pager | grep FATAL > /root/incident.txt
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\n' > /etc/systemd/journald.conf.d/persistent.conf
+  systemctl restart systemd-journald
+  ```
+  The FATAL lines are in the journal only if you started the service while it was still broken. If you fixed
+  everything before the first start, reproduce them by temporarily moving the directory, or read the unit's earlier
+  start attempts with `journalctl -u orders-gateway`.
+
+  | When it goes wrong | Why |
+  |---|---|
+  | `status` shows `failed` again after the first fix | a second cause was hidden behind the first; read the journal again |
+  | `grep FATAL` finds nothing | `-b` without the unit, or the failures happened before this boot: use `-u orders-gateway` only |
+  | token fixed but others can read it | `chmod 644` was used instead of changing the group |
+  | passes before the reboot, fails after | the unit was started but not enabled, or the journal stayed volatile |
+
+  **Reset:** run the setup again (a new lab session). **What the grader cannot check:** that you read the journal first
+  rather than guessing; the incident file only proves you saw the messages.
+
+  Needs verification on a real RHEL 10 VM: that `status` shows `status=1/FAILURE` for this unit, that `runuser -u` is
+  available, and the exact `journalctl -o cat` text.
+tags: [logs, journal, systemd, permissions, troubleshooting, exam-style]
