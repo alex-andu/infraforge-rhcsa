@@ -326,7 +326,15 @@ commands:
     options:
       - { flag: "sources -v", meaning: "Configured sources with state; `^*` marks the one in use." }
       - { flag: "tracking", meaning: "Offset and synchronisation details." }
+      - { flag: "-n", meaning: "Show IP addresses instead of resolving names (faster and shows what chronyd really uses)." }
+      - { flag: "makestep", meaning: "Step the clock now instead of slewing slowly; useful after a large manual change." }
     examples:
+      - run: chronyc -n sources
+        explain: "A source that never answers: `Reach` stays 0 and the state is `^?`. Check the address, the name resolution and that the server allows you."
+        output: |
+          MS Name/IP address         Stratum Poll Reach LastRx Last sample
+          ===============================================================================
+          ^? 172.25.10.99                  0   6     0     -     +0ns[   +0ns] +/-    0ns
       - run: chronyc sources
         explain: "After adding `server time.lab.example iburst` to /etc/chrony.conf and restarting chronyd."
         output: |
@@ -335,6 +343,7 @@ commands:
           ^* time.lab.example              2   6    17    12   +105us[ +210us] +/-   18ms
       - run: timedatectl
         explain: "`System clock synchronized: yes` and `NTP service: active` confirm the client works."
+    output: "`MS` = mode and state (`^` server, `*` selected, `+` usable, `?` not valid yet, `x` false ticker). `Stratum` = distance from a reference clock. `Poll` = log2 of the poll interval in seconds. `Reach` = octal history of the last 8 polls (377 = all answered). `LastRx` = seconds since the last answer."
     verify: "`chronyc sources` shows the configured server, `timedatectl` shows synchronized: yes."
     mistakes:
       - "Editing /etc/chrony.conf without restarting chronyd."
@@ -594,3 +603,195 @@ commands:
         answers: ['modprobe loop']
         explain: "modprobe resolves dependencies; insmod does not."
 
+
+  - id: top
+    name: top
+    group: Processes
+    skills: [processes]
+    objectives: [RUN-04, RUN-05]
+    purpose: "**Table of processes** - a live, refreshing view of CPU, memory and every process, sorted by CPU use. Use it when you want to watch what is busy right now; use `ps` when you want a snapshot you can script."
+    syntax: top [-b] [-n COUNT] [-u USER] [-p PID,...]
+    options:
+      - { flag: "-b", meaning: "**b**atch mode: plain text, no key handling, so the output can go to a file or a pipe." }
+      - { flag: "-n COUNT", meaning: "Stop after COUNT refreshes. `top -b -n 1` is one snapshot." }
+      - { flag: "-u USER", meaning: "Show only the processes of USER." }
+      - { flag: "-p PID,...", meaning: "Show only these PIDs." }
+      - { flag: "keys inside top", meaning: "`P` sort by CPU, `M` by memory, `k` kill a PID, `r` renice a PID, `1` one line per CPU, `q` quit." }
+    examples:
+      - run: top -b -n 1 | head -12
+        explain: One snapshot. The first five lines are the summary, then the process table starts at the `PID` header.
+        output: |
+          top - 10:42:07 up 3 days,  2:11,  1 user,  load average: 1.02, 0.64, 0.30
+          Tasks: 118 total,   2 running, 116 sleeping,   0 stopped,   0 zombie
+          %Cpu(s): 51.0 us,  0.8 sy,  0.0 ni, 48.1 id,  0.0 wa,  0.1 hi,  0.0 si,  0.0 st
+          MiB Mem :   1740.3 total,    812.5 free,    401.7 used,    526.1 buff/cache
+          MiB Swap:   2048.0 total,   2048.0 free,      0.0 used.   1190.4 avail Mem
+
+              PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+             2210 maria     20   0    2896    896    808 R  99.7   0.1   4:12.33 reportgen
+      - run: top -b -n 1 -u maria
+        explain: Only maria's processes. Combine with the `P` or `M` sort when you run it interactively.
+    output: |
+      **Load average** is three numbers: the average number of runnable processes over 1, 5 and 15 minutes. Compare it with the CPU count (`nproc`); a load of 1.02 on one CPU is full, on four CPUs it is quiet.
+      `us` is user programs, `sy` the kernel, `ni` niced processes, `id` idle, `wa` waiting for disk, `st` stolen by the hypervisor.
+      `S` is the process state: `R` running, `S` sleeping, `D` waiting for I/O (cannot be killed), `T` stopped, `Z` zombie. `NI` is the niceness, `PR` the kernel priority (20 + NI for normal processes).
+    verify: "The process you acted on disappears (after `k`) or shows the new `NI` (after `r`)."
+    mistakes:
+      - "Reading `free` memory as the amount available: look at `avail Mem`, because the kernel uses spare RAM for cache."
+      - "Pressing `k` and accepting the default signal 15 for a process that ignores it; it stays. Send 9 only after 15 failed."
+    related: [ps, kill, nice]
+    exam: "`top` is for finding the culprit; write down PID and owner, then act with `kill`, `pkill` or `renice`."
+    drills:
+      - id: snapshot
+        prompt: Print one snapshot of `top` to the terminal and then exit (no interactive screen).
+        answers: ['top -b -n 1', 'top -bn1', 'top -n 1 -b', 'top -b -n1', 'top -bn 1']
+        example: top -b -n 1
+        explain: "`-b` is batch mode, `-n 1` is one iteration."
+      - id: user
+        prompt: Show only the processes owned by `maria` in `top`.
+        answers: ['top -u maria', 'top -b -n 1 -u maria', 'top -bn1 -u maria']
+        example: top -u maria
+        explain: "`-u` filters on the owner."
+
+  - id: pgrep
+    name: pgrep / pidof
+    group: Processes
+    skills: [processes]
+    objectives: [RUN-04]
+    purpose: "**p**rocess **grep** - print the PIDs of processes selected by name, owner or terminal, without the `grep` problem of `ps aux | grep`. `pidof` does the same for an exact program name."
+    syntax: pgrep [-a] [-l] [-x] [-u USER] [-n|-o] PATTERN | pidof NAME
+    options:
+      - { flag: "PATTERN", meaning: "A regular expression matched against the process name. Without `-x` it matches any part of the name." }
+      - { flag: "-x", meaning: "e**x**act: the whole name must match. `pgrep -x sh` does not match `sshd`." }
+      - { flag: "-u USER", meaning: "Only processes owned by USER." }
+      - { flag: "-a", meaning: "Print the full command line next to each PID." }
+      - { flag: "-l", meaning: "Print the process name next to each PID." }
+      - { flag: "-n / -o", meaning: "Only the **n**ewest or **o**ldest match." }
+    examples:
+      - run: pgrep -a reportgen
+        explain: Confirm that a process exists, and see its arguments.
+        output: |
+          2210 /usr/local/bin/reportgen /dev/zero
+          2214 /usr/local/bin/reportgen /dev/zero
+      - run: pgrep -u guest -l
+        explain: What would `pkill -u guest` hit? Look before you kill.
+        output: |
+          3301 sleep
+          3302 sleep
+      - run: pgrep -x reportgen; echo "exit=$?"
+        explain: The exit status is 0 when something matched and 1 when nothing did. That is what the lab graders test.
+        output: exit=1
+    verify: "Run it again after `kill`: no output and exit status 1 means the process is gone."
+    mistakes:
+      - "Forgetting `-x`: `pgrep ssh` also matches `sshd` and `ssh-agent`, and `pkill ssh` ends them all."
+    related: [ps, kill, top]
+    exam: "Use `pgrep -a NAME` to find the PID and `pkill -x NAME` to end every instance."
+    drills:
+      - id: byuser
+        prompt: List the PIDs and names of all processes owned by `guest`.
+        answers: ['pgrep -u guest -l', 'pgrep -l -u guest', 'pgrep -lu guest', 'pgrep -u guest -a', 'pgrep -a -u guest']
+        example: pgrep -u guest -l
+        explain: "`-u` selects the owner, `-l` adds the names."
+      - id: exact
+        prompt: Print the PID of the process named exactly `indexer`.
+        answers: ['pgrep -x indexer', 'pidof indexer', 'pgrep -xl indexer', 'pgrep -x -l indexer']
+        example: pgrep -x indexer
+        explain: "`-x` avoids matching longer names that contain the word."
+
+  - id: jobs
+    name: jobs / bg / fg / nohup
+    group: Processes
+    skills: [processes]
+    objectives: [RUN-04]
+    purpose: "Control the **jobs** of your current shell: start a command in the background with `&`, list jobs with `jobs`, move them with `fg` (foreground) and `bg` (background), and keep them alive after logout with `nohup`."
+    syntax: COMMAND & | jobs [-l] | fg [%N] | bg [%N] | nohup COMMAND [ARGS] &
+    options:
+      - { flag: "&", meaning: "At the end of a command line: run it in the background of this shell." }
+      - { flag: "Ctrl+Z", meaning: "Stop (suspend) the foreground job; it keeps its memory but does not run." }
+      - { flag: "%N", meaning: "Job number as printed by `jobs`. `%+` is the current job, `%-` the previous one." }
+      - { flag: "jobs -l", meaning: "Also print the PID of each job." }
+      - { flag: "nohup", meaning: "Start the command immune to SIGHUP (the signal sent when the terminal closes). Output goes to `nohup.out` unless redirected." }
+    examples:
+      - run: |
+          sleep 600 &
+          sleep 900 &
+          jobs -l
+        explain: Two background jobs; the `+` marks the job that `fg` and `bg` use when you give no number.
+        output: |
+          [1]- 4011 Running                 sleep 600 &
+          [2]+ 4012 Running                 sleep 900 &
+      - run: |
+          sleep 300
+          ^Z
+          bg %1
+        explain: "Start in the foreground, press Ctrl+Z to stop it, then `bg` lets it run in the background."
+        output: |
+          [1]+  Stopped                 sleep 300
+          [1]+ sleep 300 &
+      - run: nohup /usr/local/bin/batchjob 7200 >/dev/null 2>&1 &
+        explain: Survives closing the terminal. Without the redirections, `nohup` writes `nohup.out` in the current directory.
+    verify: "`jobs` for this shell, `pgrep -a NAME` for any shell. After logging in again, `jobs` is empty but `pgrep` still finds a nohup process."
+    mistakes:
+      - "Expecting `jobs` to list processes started from another terminal or another user; it only knows the current shell."
+      - "Starting a long job with only `&` and logging out: the shell sends SIGHUP and the job ends. Use `nohup`, a systemd unit or a timer."
+    related: [kill, nice, ps]
+    exam: "A task that says the job must survive logout needs `nohup` (or a unit); `&` alone is not enough."
+    drills:
+      - id: resume
+        prompt: A job is stopped with Ctrl+Z. Resume job number 1 in the background.
+        answers: ['bg %1', 'bg 1', 'bg']
+        example: bg %1
+        explain: "`bg` resumes a stopped job without taking the terminal; `fg` would bring it to the foreground."
+      - id: survive
+        prompt: Start `/usr/local/bin/batchjob 7200` in the background so that it survives closing the terminal; discard its output.
+        answers: ['nohup /usr/local/bin/batchjob 7200 >/dev/null 2>&1 &', 'nohup /usr/local/bin/batchjob 7200 > /dev/null 2>&1 &', 'nohup /usr/local/bin/batchjob 7200 &>/dev/null &', 'nohup /usr/local/bin/batchjob 7200 &']
+        example: nohup /usr/local/bin/batchjob 7200 >/dev/null 2>&1 &
+        explain: "`nohup` ignores SIGHUP, `&` backgrounds it, the redirections keep `nohup.out` away."
+
+  - id: timedatectl
+    name: timedatectl
+    group: Services & boot
+    skills: [time]
+    objectives: [DEPLOY-04]
+    purpose: "**time date control** - show and change the system clock, the time zone, the hardware clock (RTC) mode and whether the NTP client is switched on. It talks to `systemd-timedated`, which in turn starts or stops `chronyd`."
+    syntax: timedatectl [status | show | set-timezone ZONE | list-timezones | set-ntp BOOL | set-local-rtc BOOL | set-time TIME]
+    options:
+      - { flag: "(no argument) / status", meaning: "Local time, UTC, RTC time, zone, `System clock synchronized` and `NTP service`." }
+      - { flag: "set-timezone ZONE", meaning: "Persistent zone, in `Region/City` form (`Europe/Bucharest`). It changes how time is shown, not the clock." }
+      - { flag: "list-timezones", meaning: "Valid zone names; filter with `grep`." }
+      - { flag: "set-ntp yes|no", meaning: "Enable or disable the NTP client. `no` also stops chronyd, which makes the clock drift." }
+      - { flag: "set-local-rtc 0|1", meaning: "0 keeps the hardware clock in UTC (right for servers), 1 in local time (only for dual-boot with Windows)." }
+      - { flag: "set-time TIME", meaning: "Set the clock by hand (`2026-12-24 10:00:00`). Refused while NTP is on." }
+      - { flag: "show -p PROPERTY --value", meaning: "Machine-readable form for scripts, e.g. `show -p Timezone --value`." }
+    examples:
+      - run: timedatectl
+        explain: Read the two lines that matter for synchronisation, not just the time.
+        output: |2
+                         Local time: Thu 2026-12-24 12:44:30 EET
+                     Universal time: Thu 2026-12-24 10:44:30 UTC
+                           RTC time: Thu 2026-12-24 10:44:30
+                          Time zone: Europe/Bucharest (EET, +0200)
+          System clock synchronized: yes
+                        NTP service: active
+                    RTC in local TZ: no
+      - run: timedatectl set-time "2026-12-24 10:00:00"
+        explain: With NTP on, the request is refused. Turn NTP off first only when the task needs a manual time.
+        output: "Failed to set time: Automatic time synchronization is enabled"
+    output: "`System clock synchronized: no` with `NTP service: active` means chronyd runs but has no usable source yet; `NTP service: inactive` means the client is switched off."
+    verify: "`timedatectl` for the whole picture, `chronyc sources` for the sources."
+    mistakes:
+      - "Changing the time zone and expecting the clock to jump: the zone only changes the display (UTC does not move)."
+      - "Running `timedatectl set-ntp no` while debugging and forgetting it, so the server drifts for weeks."
+    related: [chronyc, systemctl]
+    exam: "Set the zone with `set-timezone`; never edit `/etc/localtime` by hand."
+    drills:
+      - id: zone
+        prompt: Set the time zone to `Europe/Bucharest`.
+        answers: ['timedatectl set-timezone Europe/Bucharest']
+        example: timedatectl set-timezone Europe/Bucharest
+        explain: "The change is persistent; verify with `timedatectl`."
+      - id: ntp
+        prompt: Switch the NTP client on with `timedatectl`.
+        answers: ['timedatectl set-ntp yes', 'timedatectl set-ntp true', 'timedatectl set-ntp on', 'timedatectl set-ntp 1']
+        example: timedatectl set-ntp true
+        explain: "It enables and starts the NTP service for you (chronyd on RHEL)."

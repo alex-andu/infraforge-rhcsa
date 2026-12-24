@@ -79,3 +79,15 @@ Per set (what the solution's note lists):
 - **SET-38** the named booleans and port types exist in the RHEL 10 policy; `semanage port -l -C` format for ranges; `selinux-port-missing` really makes httpd fail on 8090.
 - **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
 - **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
+
+## Depth batch 6: processes, services, scheduling, time
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| PROC-02 | the whole guided lab as written | `renice` output wording; `nohup nice -n 15 ... &` leaves `NI 15`; all four tasks pass | grader report |
+| `top` card | `top -b -n 1 \| head -12` | header lines and column names as shown on the card | the output |
+| `jobs` card | `Ctrl+Z`, `bg %1`, `jobs -l` | messages as on the card | terminal output |
+| TIME-02 | `chrony-misconfigured` fault: `timedatectl set-ntp false` stops and disables chronyd; `set-local-rtc 1` accepted | `NTP service: inactive`, `RTC in local TZ: yes`; fixed by the solution, also after reboot | `timedatectl` before and after |
+| TIME-02 | `timedatectl show -p NTP --value`, `-p LocalRTC --value` | `yes` / `no` when fixed | the output |
+| `timedatectl` card | `timedatectl set-time` with NTP on | "Automatic time synchronization is enabled" | the output |
+| scheduling lesson | `crontab` for a user not in `cron.allow`; behaviour with neither allow nor deny file; default files shipped by RHEL 10 | refusal message; who is allowed | `su - USER -c 'crontab -l'` and `ls /etc/cron.*` |

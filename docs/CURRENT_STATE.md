@@ -209,3 +209,13 @@ Four lessons flagged `beyond: true` (outside the COMPLETE rule): `apache-vhosts`
 quiz of five questions, glossary terms in `beyond-extra.yaml`, and a skill in the new BEYOND skill group. Commands
 `apachectl`, `modprobe` (with lsmod/modinfo) and `podman` carry `beyond: true`. None of it is in a mock exam or exam-task
 catalog. Never run on a real VM; each lab solution lists what to verify.
+
+### Depth batch 6 (processes, services, scheduling, time)
+
+Commands `top`, `pgrep`, `jobs` (jobs, bg, fg, nohup) and `timedatectl` rewritten to the LVM standard (the thinner
+copies in `commands/admin.yaml` were removed); `chronyc` gained `-n`, `makestep`, an unreachable-source example and the
+column table. Lessons: `processes` (column and state tables, worked example, message table, jobs example),
+`time-sync` (`chronyc sources` columns, symptom table), `scheduling` (one access-control rule, cron/timer
+translation table). New labs PROC-02 (guided) and TIME-02 (troubleshooting, fault `chrony-misconfigured`); glossary
+`services-extra.yaml`; 6 new quiz questions. Item 12 (systemctl subcommand families, unit states) is not done in this batch; `systemd-services` is
+left as it is. Nothing here has run on a real RHEL 10 VM; see `VM_VERIFICATION_PENDING.md`.
