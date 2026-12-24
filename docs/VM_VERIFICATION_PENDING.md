@@ -79,3 +79,15 @@ Per set (what the solution's note lists):
 - **SET-38** the named booleans and port types exist in the RHEL 10 policy; `semanage port -l -C` format for ranges; `selinux-port-missing` really makes httpd fail on 8090.
 - **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
 - **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
+
+## Batch 2: partitions and mounts (STG-08 and the new command sheets)
+
+| Element | Command | Expected result | Evidence |
+|---|---|---|---|
+| `fdisk`, `partprobe`, `xfs_repair` sheets | the three example sessions | outputs match the sheets (captured on Ubuntu with loop devices, wording may differ on RHEL 10.2) | the output of each |
+| `gdisk` | `dnf provides */gdisk`; `rpm -q gdisk` | package available in the RHEL 10 repos; the sheet says it is not confirmed on a default install | both outputs |
+| XFS minimum size | `mkfs.xfs` on a 250 MiB partition | refuses with `Filesystem must be larger than 300MB` (Ubuntu xfsprogs 6.x) | the message on RHEL 10.2 |
+| STG-08 `fstab-label-mismatch` | the lab's setup and fault | `mount -a` prints `can't find LABEL=media`; `findmnt --verify` reports the source unreachable | both outputs |
+| STG-08 | fix both lines, `mount -o remount /srv/media`, Check with reboot | pass, `noexec` listed by `findmnt /srv/media` | grading report |
+| `tune2fs -L` on a mounted ext4 | `tune2fs -L archive DEV` then `blkid` | label changes, UUID the same | the output |
+

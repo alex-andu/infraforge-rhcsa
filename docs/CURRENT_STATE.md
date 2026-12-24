@@ -202,6 +202,15 @@ STG-07 (grow a mounted ext4 partition with parted resizepart + resize2fs, relabe
 `resize2fs` (with tune2fs/xfs_admin); lesson sections on growing partitions, mount options, /etc/skel and who/last;
 quiz pf-08/09, ug-09. Needs real-VM verification: see the STG-07 solution.
 
+### Depth plan, batch 2 (partitions and mounts)
+
+Command sheets `fdisk`, `gdisk`, `partprobe`, `xfs_repair`, `tune2fs` (real output from loop devices on Ubuntu, not RHEL);
+lesson sections in partitions-filesystems (tool table, partprobe, worked example) and persistent-mounts-swap (fstab line
+field by field, mount options table, worked example, message-to-layer table); glossary `mount-option`; quiz pf-10/11,
+pms-08..10; lab STG-08 (two independent fstab faults, new fault `fstab-label-mismatch`). The plan's "partition not seen by
+the kernel" fault was not built: it cannot be faked reliably. Needs real-VM verification: see
+`docs/VM_VERIFICATION_PENDING.md`.
+
 ### Content expansion, batch 9 (Beyond RHCSA)
 
 Four lessons flagged `beyond: true` (outside the COMPLETE rule): `apache-vhosts` (lab WEB-01), `kernel-modules` (KMOD-01),
