@@ -113,7 +113,7 @@ systemctl reload autofs
 - Man pages: `nfs(5)` (mount options), `mount.nfs(8)`, `showmount(8)`, `nfsstat(8)`, `auto.master(5)`, `autofs(5)` (map format, `&` and `*`), `automount(8)`.
 - Files: `/etc/fstab`, `/etc/auto.master`, `/etc/auto.master.d/`, `/etc/autofs.conf`, `/etc/nfs.conf`, `/etc/auto.misc` (commented examples).
 - Glossary: [[nfs]], [[export]], [[autofs]], [[master-map]], [[indirect-map]], [[direct-map]], [[fstab]].
-- Commands: [[cmd:showmount]], [[cmd:mount]], [[cmd:umount]], [[cmd:findmnt]], [[cmd:systemctl]], [[cmd:setsebool]].
+- Commands: [[cmd:showmount]], [[cmd:automount]], [[cmd:mount]], [[cmd:umount]], [[cmd:findmnt]], [[cmd:systemctl]], [[cmd:setsebool]].
 - Lesson: [NFS client mounts and autofs](/learn/nfs-autofs).
 
 ::lab[NFS-02]
@@ -121,5 +121,7 @@ systemctl reload autofs
 ::lab[NFS-01]
 
 ::lab[AUTOFS-01]
+
+::lab[AUTOFS-02]
 
 ::lab[NFS-03]

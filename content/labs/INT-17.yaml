@@ -1,0 +1,114 @@
+id: INT-17
+title: "Intranet container on its own volume (exam style: LVM, Quadlet, firewall)"
+version: 1
+mode: independent
+level: advanced
+minutes: 50
+summary: Exam-style scenario that combines three chapters - a container served from a logical volume, started by systemd only after the volume is mounted, reachable through the firewall, and still working after the volume has been grown. Beyond RHCSA.
+story: |
+  The intranet pages live on the logical volume `vgsite/lvsite`, mounted at `/srv/site` on **servera**. The team wants them
+  served by a container (image `registry.access.redhat.com/ubi10/httpd-24`) on port **8083**, managed like any other
+  service by systemd. Two incidents have already happened on other servers: the container started before the volume was
+  mounted and served an empty directory, and a read-only SELinux denial hid the content. Neither may happen here.
+
+  The volume is nearly full, so it must also grow by **256 MiB** while the container keeps running.
+objectives: [DEPLOY-02, SEC-05, STOR-03, STOR-05, FS-01, NET-04]
+skills: [containers, systemd, lvm, firewalld, selinux]
+commands: [podman, systemctl, lvextend, firewall-cmd, findmnt, curl, journalctl]
+prerequisites: [POD-01, LVM-02]
+requires: [internet]
+learning:
+  - Tie a service to a mount with systemd so that start order is guaranteed
+  - Relabel a bind-mounted volume for the container with the right option
+  - Grow a mounted volume and its file system online and prove the service did not notice
+  - Prove persistence after a reboot, which is where start-order mistakes show up
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Intranet server }
+setup:
+  - component: lvm-volume
+    with: { disk: "{{servera.disk1}}", part_mib: 1024, vg: vgsite, lv: lvsite, lv_mib: 600, fstype: xfs, mountpoint: /srv/site, seed: "Intranet content 2026" }
+tasks:
+  - id: unit
+    title: The container is a systemd service tied to the volume
+    description: |
+      Write the Quadlet file `/etc/containers/systemd/site.container` so that `site.service` runs the image, publishes host port **8083** to container
+      port 8080 and serves the content of `/srv/site` from `/var/www/html` inside the container. The unit must
+      require the mount of `/srv/site`, and it must start at boot. Start it now.
+    skills: [containers, systemd]
+    checks:
+      - { type: file_contains, path: /etc/containers/systemd/site.container, pattern: "^PublishPort=8083:8080$", label: Port 8083 is published }
+      - { type: file_contains, path: /etc/containers/systemd/site.container, pattern: "^Volume=/srv/site:/var/www/html:.*Z", label: The volume is bind-mounted with the relabel option }
+      - { type: file_contains, path: /etc/containers/systemd/site.container, pattern: "^RequiresMountsFor=/srv/site$", label: The unit requires the mount of /srv/site }
+      - { type: file_contains, path: /etc/containers/systemd/site.container, pattern: "^WantedBy=multi-user.target$", label: Wanted by multi-user.target }
+      - { type: service, unit: site.service, active: true }
+
+  - id: served
+    title: The content is served and the firewall allows it
+    description: The file `IMPORTANT.txt` of the volume is readable through `http://localhost:8083/IMPORTANT.txt`, and port **8083/tcp** is open permanently in the default zone.
+    skills: [firewalld, selinux]
+    checks:
+      - { type: command, run: "curl -s http://localhost:8083/IMPORTANT.txt | grep -q 'Intranet content 2026'", label: The volume's file is served by the container }
+      - { type: firewall_port, port: 8083, protocol: tcp }
+
+  - id: grow
+    title: 256 MiB more, without stopping the container
+    description: Make `vgsite/lvsite` and the file system on it **256 MiB** larger (the volume group has the space). The service must stay active.
+    skills: [lvm, filesystems]
+    checks:
+      - { type: lv, vg: vgsite, lv: lvsite, min_mib: 848, max_mib: 864 }
+      - { type: fs_size, mountpoint: /srv/site, min_mib: 760 }
+      - { type: service, unit: site.service, active: true }
+      - { type: command, run: "curl -s http://localhost:8083/IMPORTANT.txt | grep -q 'Intranet content 2026'", label: The content is still served after the growth }
+
+  - id: reboot
+    title: Everything returns by itself
+    description: After the reboot the volume is mounted, the service is running and the page is served, without any manual command.
+    skills: [systemd, fstab]
+    checks:
+      - { type: mount, mountpoint: /srv/site, fstype: xfs }
+      - { type: service, unit: site.service, active: true }
+      - { type: command, run: "curl -s http://localhost:8083/IMPORTANT.txt | grep -q 'Intranet content 2026'", label: The page is served after the reboot }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  dnf install -y podman                      # only if rpm -q podman fails
+  cat > /etc/containers/systemd/site.container <<'EOF2'
+  [Unit]
+  Description=Intranet container
+  RequiresMountsFor=/srv/site
+
+  [Container]
+  Image=registry.access.redhat.com/ubi10/httpd-24
+  PublishPort=8083:8080
+  Volume=/srv/site:/var/www/html:Z
+
+  [Install]
+  WantedBy=multi-user.target
+  EOF2
+  systemctl daemon-reload
+  systemctl start site.service
+  firewall-cmd --permanent --add-port=8083/tcp; firewall-cmd --reload
+  curl -s http://localhost:8083/IMPORTANT.txt
+  lvextend -r -L +256M /dev/vgsite/lvsite    # -r grows the XFS file system as well
+  lvs vgsite; df -h /srv/site; systemctl is-active site.service
+  ```
+  Why each line: `RequiresMountsFor=` makes systemd start the mount first and stop the container if the mount goes away, which
+  removes the "empty directory" incident. `:Z` relabels `/srv/site` with a container-private SELinux label, which removes the
+  "denied although permissions are fine" incident. `lvextend -r` grows the logical volume and the XFS in one step, and the
+  bind mount follows the same file system, so the container never notices.
+
+  | When it goes wrong | Why |
+  |---|---|
+  | `site.service` not found after writing the file | `systemctl daemon-reload` was not run, so the Quadlet generator did not run |
+  | the page returns 403 or empty | the volume is mounted without relabeling, or the unit started before the mount |
+  | the grow check fails with the file system still small | `lvextend` was used without `-r`; run `xfs_growfs /srv/site` |
+  | passes now, fails after the reboot | the unit lacks `[Install]` `WantedBy`, or the mount is not in fstab (the setup created it, do not remove it) |
+
+  **Reset:** start the lab again. **What the grader cannot check:** that the unit starts after the mount in the boot order.
+  The reboot check shows the result of that order.
+
+  Needs verification on a real RHEL 10 VM: that `RequiresMountsFor=` in the `[Unit]` section of a Quadlet file is passed
+  through to the generated unit, that the image is reachable and listens on 8080 as a non-root user, and that `:Z` on the
+  root directory of a mounted XFS volume works when the volume already holds a file.
+tags: [integrated, containers, quadlet, lvm, firewalld, exam-style]

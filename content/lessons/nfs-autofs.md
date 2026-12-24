@@ -7,8 +7,8 @@ level: intermediate
 summary: Discover NFS exports, mount them manually and at boot, and configure autofs master and indirect maps - including wildcard maps - so shares mount on demand.
 objectives: [FS-02, FS-03, STOR-05]
 skills: [nfs, autofs, fstab]
-commands: [showmount, mount, umount, findmnt, systemctl]
-labs: [NFS-01, AUTOFS-01, NFS-02, NFS-03]
+commands: [showmount, mount, umount, findmnt, systemctl, automount]
+labs: [NFS-01, AUTOFS-01, AUTOFS-02, NFS-02, NFS-03]
 terms: [nfs, export, autofs, master-map, indirect-map, direct-map, fstab, mount-point]
 related: [persistent-mounts-swap, firewalld]
 sources:
@@ -103,6 +103,31 @@ is replaced by the matched key:
 
 Accessing `/remote/bob` mounts `serverb:/exports/homes/bob`; a new user's directory works without touching the map.
 
+### Reading a map line piece by piece
+
+A map line has three parts separated by white space: **key**, **options**, **location**.
+
+| Part | Example | Meaning |
+|---|---|---|
+| key | `sales` | In an indirect map: the subdirectory name under the managed directory. In a direct map: the full absolute path. `*` matches any name. |
+| options | `-ro,sync` | Mount options, always starting with a dash. They are passed to `mount`. Optional. |
+| location | `serverb:/exports/sales` | `server:/path`. `&` is replaced by the key. |
+
+The master map line has two parts: the **managed directory** and the **map file** (optionally followed by options for the
+whole map, such as `--timeout=60`). `/-` as the managed directory means "this is a direct map".
+
+| | Indirect map | Direct map |
+|---|---|---|
+| Master line | `/team  /etc/auto.team` | `/-  /etc/auto.direct` |
+| Map line | `sales  -rw  serverb:/exports/sales` | `/data/archive  -ro  serverb:/exports/archive` |
+| Result | `/team/sales` | `/data/archive` |
+| Use it when | many shares below one parent, or wildcards | a share must appear at one exact path outside any shared parent |
+
+Worked example. Requirement: *"The archive export must be readable at `/data/archive`, never writable, and mounted
+only when used."* Reading it: "exact path" means a **direct** map, "never writable" means the option **`ro`**,
+"only when used" means **autofs** and no fstab line. Commands: a master drop-in with `/-`, a one-line map, then
+`systemctl enable --now autofs`, and the proof is `ls /data/archive; findmnt /data/archive`.
+
 ### Running and checking autofs
 
 Install `autofs`, write the maps, then `systemctl enable --now autofs`. After changing the master map, `systemctl
@@ -185,6 +210,30 @@ notes:
   - { line: 2, text: "The real NFS mount, created on first access to /remote/alice. vers=4.2 was negotiated; hard is the default retry behaviour." }
 ```
 
+
+`automount -m` shows what autofs has actually loaded, which is the first thing to compare with the files you wrote:
+
+```annotated
+command: automount -m
+output: |
+  autofs dump map information
+  ===========================
+  global options: none configured
+  Mount point: /team
+
+  source(s):
+
+    instance type(s): file
+    map: /etc/auto.team
+
+    sales | -rw,sync serverb:/exports/sales
+    ops | -rw,sync serverb:/exports/ops
+notes:
+  - { line: 4, text: "The managed directory from the master map. If it is missing here, the master map line was not read: check the .autofs suffix and reload." }
+  - { line: 9, text: "The map file that belongs to this mount point." }
+  - { line: 11, text: "One line per key: key, then options and location. An empty list means the map file is empty or unreadable." }
+```
+
 ## Verify
 
 - `findmnt MOUNTPOINT` shows type `nfs4` and the expected source.
@@ -228,6 +277,16 @@ cause: "The server's firewall does not allow the nfs service (or the server is d
 fix: "On the server: firewall-cmd --permanent --add-service=nfs; firewall-cmd --reload (not part of a client-only task, but know the symptom)."
 ```
 
+## Message, layer, first command
+
+| What you see | Layer | First command |
+|---|---|---|
+| `No such file or directory` below the managed directory | autofs did not take over the directory | `automount -m`, then `systemctl status autofs` |
+| `clnt_create: RPC: Program not registered` or no export list | server side or firewall | `showmount -e SERVER`, then try a manual `mount` |
+| `Permission denied` on a mounted share | server export rules or file ownership by numeric UID | `ls -ln`, `id` on both sides |
+| `Read-only file system` | the `ro` option, or the export is `ro` | `findmnt -o TARGET,OPTIONS PATH` |
+| works only until the reboot | service not enabled | `systemctl is-enabled autofs` |
+
 ## Exam Focus
 
 > [!EXAM]
@@ -245,6 +304,8 @@ Mount a share manually and at boot, then configure on-demand home directories wi
 ::lab[NFS-01]
 
 ::lab[AUTOFS-01]
+
+::lab[AUTOFS-02]
 
 More practice for this chapter, from step-by-step to troubleshooting:
 

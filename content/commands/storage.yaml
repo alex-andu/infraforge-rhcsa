@@ -362,21 +362,28 @@ commands:
     group: Network storage
     skills: [nfs, autofs]
     objectives: [FS-02]
-    purpose: Ask an NFS server's mount daemon which directories it exports (nfs-utils). NFSv4-only servers without mountd do not answer.
+    purpose: "**show** **mount** information: ask an NFS server's mount daemon which directories it exports and to whom (nfs-utils). Use it to find the exact export path before you write an fstab line or an autofs map. NFSv4-only servers without mountd do not answer."
     syntax: showmount -e [--no-headers] SERVER
     options:
-      - { flag: "-e", meaning: "Export list." }
-      - { flag: "--no-headers", meaning: "Omit the \"Export list for ...\" line." }
+      - { flag: "SERVER", meaning: "Host name or address of the NFS server. Required. It must resolve and be reachable on the rpc-bind and mountd ports." }
+      - { flag: "-e", meaning: "**e**xports: print the export list. Without an option showmount lists the clients that have mounted something, which is rarely what you need." }
+      - { flag: "--no-headers", meaning: "Omit the \"Export list for ...\" line, so the output can be piped into other commands." }
     examples:
       - run: showmount -e serverb
-        explain: Each line is an exported directory and the clients allowed.
+        explain: Each line is an exported directory, then the clients allowed to mount it (`*` means any client).
         output: |
           Export list for serverb:
           /exports/projects *
-          /exports/archive  *
+          /exports/archive  10.20.0.0/24
+      - run: showmount -e serverb
+        explain: "A failure is a lead, not a verdict. This message says nothing answered on the rpc-bind port: a firewall or an NFSv4-only server. The next step is to mount `serverb:/` and browse."
+        output: |
+          clnt_create: RPC: Port mapper failure - Unable to receive: errno 113 (No route to host)
+    output: "Read each line as `export-path  allowed-clients`. The path is exactly what follows the colon in `server:/path`."
     verify: Mount one of the exports and read a file.
     mistakes:
       - "Assuming an export is missing because showmount fails: the firewall may block mountd/rpc-bind, or the server is NFSv4-only. Try mounting `server:/` and browse."
+      - "Copying the allowed-clients column into the fstab line. The fstab source is only `server:/path`."
     related: [mount]
     exam: Discover the export path before writing fstab or autofs maps.
     drills:
@@ -384,6 +391,57 @@ commands:
         prompt: List the NFS exports of `nas`.
         answers: ['showmount -e nas', 'showmount --exports nas']
         explain: "`-e` asks mountd for the export list."
+      - id: exports-plain
+        prompt: List the exports of `nas` without the header line.
+        answers: ['showmount -e --no-headers nas', 'showmount --no-headers -e nas', 'showmount --no-headers --exports nas']
+        explain: "`--no-headers` removes the first line, which helps when the output is parsed."
+
+  - id: automount
+    name: automount
+    group: Network storage
+    skills: [autofs]
+    objectives: [FS-03]
+    purpose: "The **autofs** daemon program. You rarely start it by hand (systemd runs it); you use it to **print what autofs has loaded** or to run it in the foreground to see why a map does not work."
+    syntax: automount [-m] [-f] [-v] [-d]
+    options:
+      - { flag: "-m", meaning: "**m**aps: print every master map entry, its map file and the keys, then exit. Compare this with the files you wrote." }
+      - { flag: "-f", meaning: "**f**oreground: do not detach, so messages appear in the terminal. Stop the service first (`systemctl stop autofs`)." }
+      - { flag: "-v", meaning: "**v**erbose: log more events, such as each lookup and mount." }
+      - { flag: "-d", meaning: "**d**ebug: log everything. Noisy; use it only when -v is not enough." }
+    examples:
+      - run: automount -m
+        explain: A managed directory, its map file and one line per key. A missing mount point means the master map was not read.
+        output: |
+          autofs dump map information
+          ===========================
+          global options: none configured
+          Mount point: /team
+
+          source(s):
+
+            instance type(s): file
+            map: /etc/auto.team
+
+            sales | -rw,sync serverb:/exports/sales
+            ops | -rw,sync serverb:/exports/ops
+      - run: systemctl stop autofs; automount -f -v
+        explain: Runs autofs in the foreground and logs each lookup. Access a path from a second terminal and read the reason for a failure here. Stop it with Ctrl+C and start the service again.
+    output: "What changed on the system: nothing for `-m`; `-f` replaces the service until you stop it."
+    verify: "`automount -m` lists the managed directory; accessing a key then shows an `nfs4` mount in `findmnt`."
+    mistakes:
+      - "Running `automount -f` while the autofs service is active. The two collide; stop the service first."
+      - "Expecting `automount -m` to show active mounts. It shows configuration; `findmnt -t nfs4` shows mounts."
+    related: [findmnt, showmount]
+    exam: "After editing the master map, reload autofs and use `automount -m` to see whether it was read."
+    drills:
+      - id: dump
+        prompt: Print the maps that autofs has loaded.
+        answers: ['automount -m', 'automount --dumpmaps']
+        explain: "`-m` dumps the master map and the maps it points to."
+      - id: foreground
+        prompt: Run autofs in the foreground with verbose output (the service is already stopped).
+        answers: ['automount -f -v', 'automount -v -f', 'automount -fv', 'automount -vf']
+        explain: "`-f` keeps it in the terminal and `-v` logs each lookup."
 
   - id: wipefs
     name: wipefs

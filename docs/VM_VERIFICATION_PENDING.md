@@ -112,3 +112,19 @@ Per set (what the solution's note lists):
 | `dig` | `bind-utils` present in the template | `dig +short` works | `rpm -q bind-utils` |
 | `resolvectl` | not added: availability and role on RHEL 10 are unconfirmed | decide whether a card is warranted | `rpm -q systemd-resolved` |
 
+
+## Batch 10: NFS, autofs and combined scenarios
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| AUTOFS-02 | `automount -m` with one indirect and one direct map | output shape as in the lesson (mount point, map, one line per key) | the output |
+| AUTOFS-02 | `findmnt -n -o OPTIONS /data/archive` after access | contains `ro` | the output |
+| AUTOFS-02 | idle timeout of autofs on RHEL 10 | 300 seconds | `mount` output, `timeout=` |
+| showmount card | `showmount -e` against an NFSv4-only server | the error text in the card | the output |
+| INT-17 | `RequiresMountsFor=` in `[Unit]` of a Quadlet file | present in the generated `site.service` | `systemctl cat site.service` |
+| INT-17 | `:Z` on the root of a mounted XFS volume with data | content served, no AVC | `curl`, `ausearch -m avc` |
+| INT-17 | image `ubi10/httpd-24` reachable from the lab network | image pulled | `podman pull` |
+| INT-17 | `lvextend -r` with a running container | service stays active | `systemctl is-active` |
+| INT-18 | vendor of the lab mirror packages | `Red Hat, Inc.` | `rpm -q --qf '%{VENDOR}\n' httpd` |
+| INT-18 | dnf messages for a missing GPG key and for excludes | wording in the solution table | the output |
+| INT-18 | `rpm -qc httpd` against the check's reference | identical list | grading report |

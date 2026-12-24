@@ -8,7 +8,7 @@ summary: Configure RPM repositories in /etc/yum.repos.d, install, update and rem
 objectives: [SW-01, SW-02, DEPLOY-05]
 skills: [dnf]
 commands: [dnf, rpm, createrepo-c]
-labs: [SW-01, SW-03, SW-04, SW-05, SW-06]
+labs: [SW-01, SW-03, SW-04, SW-05, SW-06, INT-18]
 terms: [baseos-repo, appstream-repo, subscription, rhel, package-group, repodata]
 related: [rhel-overview, flatpak, documentation]
 sources:
@@ -273,6 +273,8 @@ More practice for this chapter, from step-by-step to troubleshooting:
 ::lab[SW-04]
 
 ::lab[SW-05]
+
+::lab[INT-18]
 
 ## Quiz
 

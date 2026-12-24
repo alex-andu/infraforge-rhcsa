@@ -1,0 +1,106 @@
+id: INT-18
+title: "Web server cannot be installed: broken repository, exclusion and service (exam style)"
+version: 1
+mode: independent
+level: advanced
+minutes: 45
+summary: Exam-style scenario that combines software management and services - three separate causes stop the installation of httpd, and after it is installed the service still has to run, be reachable and be documented.
+story: |
+  A new web server was ordered for **servera**, which has no Red Hat subscription and installs only from the lab mirror
+  (BaseOS at `{{lab.baseos_url}}`, AppStream at `{{lab.appstream_url}}`). A colleague tried `dnf install httpd` and gave up. You are
+  asked to find out why, install the package, and deliver a running web server that survives a reboot and can be reached
+  by other machines. The repositories must stay signature-checked: switching `gpgcheck` off is not an acceptable fix.
+
+  For the handover you also leave a file, `/root/httpd-config-files.txt`, that lists the configuration files that the
+  httpd package owns.
+objectives: [SW-01, SW-02, DEPLOY-05, RUN-01, NET-04]
+skills: [dnf, systemd, firewalld]
+commands: [dnf, rpm, systemctl, firewall-cmd, curl]
+prerequisites: [SW-03]
+requires: [repo]
+learning:
+  - Read what dnf says and map each message to one cause
+  - Treat a repository, a signature key and an exclusion as three independent layers
+  - Deliver a package as a service - install, enable, open the port - and prove it from another machine
+  - Use the RPM database to document what a package owns
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: New web server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Workstation }
+faults:
+  - { node: servera, component: repo-file, with: { id: lab-baseos, name: "Lab mirror - BaseOS", baseurl: "{{lab.baseos_url}}", gpgkey: "file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-relese" } }
+  - { node: servera, component: repo-file, with: { id: lab-appstream, name: "Lab mirror - AppStream", baseurl: "{{lab.appstream_url}}/typo" } }
+  - { node: servera, component: dnf-exclude, with: { packages: "httpd* nginx*" } }
+tasks:
+  - id: repos
+    title: Both repositories work and check signatures
+    description: Both lab repositories are enabled with their correct URLs and `gpgcheck` on, and `dnf makecache` succeeds.
+    skills: [dnf]
+    checks:
+      - { type: repo, baseurl: "{{lab.baseos_url}}", enabled: true, gpgcheck: true }
+      - { type: repo, baseurl: "{{lab.appstream_url}}", enabled: true, gpgcheck: true }
+      - { type: command, run: "dnf -q makecache >/dev/null 2>&1", label: dnf can read the metadata of all enabled repositories }
+
+  - id: install
+    title: httpd is installed
+    description: The `httpd` package is installed from the repository. Do not install it from a downloaded file.
+    skills: [dnf]
+    checks:
+      - { type: package, name: httpd, installed: true }
+      - { type: command, run: "rpm -q --qf '%{VENDOR}\\n' httpd | grep -qi red", label: The package comes from the Red Hat repository and passed its signature check }
+
+  - id: service
+    title: The web server runs and is reachable
+    description: "`httpd` is active and enabled, and **serverb** can open `http://servera/` (any HTTP status that proves the server answers is acceptable; a missing page is fine)."
+    skills: [systemd, firewalld]
+    checks:
+      - { type: service, unit: httpd, active: true, enabled: true }
+      - { type: firewall_service, service: http }
+      - { type: tcp_reachable, host: servera, port: 80, from: serverb, expect: true }
+
+  - id: handover
+    title: Configuration files are documented
+    description: "`/root/httpd-config-files.txt` lists, one path per line, the configuration files owned by the `httpd` package. It must come from the RPM database, not from `ls`."
+    skills: [dnf]
+    checks:
+      - { type: output_file, path: /root/httpd-config-files.txt, reference: "rpm -qc httpd" }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  **1. Read the messages one at a time.**
+  ```bash
+  dnf install httpd              # first message: names the repository that failed to download metadata
+  dnf repolist; dnf makecache    # lab-appstream: 404 on the URL
+  ```
+  The first error is the wrong `baseurl` of `lab-appstream`. Fix the line in `/etc/yum.repos.d/lab.repo` and run `dnf makecache`.
+  The next error names the GPG key of `lab-baseos`: `gpgkey=` points to a file that does not exist.
+  ```bash
+  ls /etc/pki/rpm-gpg/                      # the real file name: RPM-GPG-KEY-redhat-release
+  sed -i 's/relese/release/' /etc/yum.repos.d/lab.repo
+  dnf makecache
+  dnf install httpd                         # now: "No match for argument" or "filtered out by exclude filtering"
+  grep -n exclude /etc/dnf/dnf.conf         # excludepkgs=httpd* nginx*
+  ```
+  Remove `httpd*` from the `excludepkgs` line (the line is part of a security baseline; leaving `nginx*` there is
+  right, because the task says nothing about it).
+  ```bash
+  sed -i 's/^excludepkgs=.*/excludepkgs=nginx*/' /etc/dnf/dnf.conf
+  dnf install -y httpd
+  systemctl enable --now httpd
+  firewall-cmd --permanent --add-service=http; firewall-cmd --reload
+  rpm -qc httpd > /root/httpd-config-files.txt
+  ```
+
+  | Message | Layer | Fix |
+  |---|---|---|
+  | `Cannot download repomd.xml ... 404` | repository URL | correct `baseurl` |
+  | `Failed to retrieve GPG key` or `file ... not found` | signature key | correct `gpgkey`, keep `gpgcheck=1` |
+  | `All matches were filtered out by exclude filtering` | dnf exclusion | edit `excludepkgs` in `/etc/dnf/dnf.conf` |
+  | installed, `httpd` active, `serverb` times out | firewall | `firewall-cmd --permanent --add-service=http` and reload |
+
+  **Reset:** start the lab again. **What the grader cannot check:** whether you used `--nogpgcheck` once to install and
+  then restored the settings; the vendor check and the signature setting are the evidence.
+
+  Needs verification on a real RHEL 10 VM: that the lab mirror packages report a Red Hat vendor in `rpm -q --qf '%{VENDOR}'`,
+  the exact wording of dnf's messages for a missing key and for excludes, and that `rpm -qc httpd` lists the same paths
+  as the check's reference.
+tags: [integrated, dnf, repositories, systemd, firewalld, exam-style]

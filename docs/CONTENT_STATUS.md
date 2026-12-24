@@ -22,7 +22,7 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4, apache-vhosts (Beyond) | SEL-01…03, SEL-TRB-01 |
 | 10 | Partitions, file systems, swap | partitions-filesystems 2241/7, persistent-mounts-swap 1994/7 | STG-01, STG-05, STG-06, TRB-01 |
 | 11 | LVM | lvm ~2676/11, lvm-snapshots (Beyond) 1683/4 | LVM-01…05 |
-| 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01 |
+| 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01, AUTOFS-02 |
 | 13 | Shell scripting | scripting-basics 2271/7, scripting-automation 1928/6 | SCRIPT-01…04 |
 | 14 | Logs, boot, troubleshooting | troubleshooting-method 1807/5, logs-journal 1923/6, boot-troubleshooting 2869/8, bootloader 1697/5 | TRB-01…04 (TRB-04 ✅ verified), LOG-01, BOOT-02…04 |
 | 15 | Exam preparation | exam-strategy 1828/5 | EXAM-01, EXAM-02, INT-01…14 |

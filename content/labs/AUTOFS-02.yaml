@@ -1,0 +1,114 @@
+id: AUTOFS-02
+title: Team shares and a read-only archive with autofs (direct and indirect maps)
+version: 1
+mode: assisted
+level: intermediate
+minutes: 40
+summary: Serve two team shares from an indirect map with explicit keys and one read-only archive from a direct map, each mounted on first access, and prove the difference between the two kinds of map.
+story: |
+  The file server **serverb** exports three directories: `/exports/sales`, `/exports/ops` and `/exports/archive`. On **servera**
+  the two team shares must appear below `/team` (as `/team/sales` and `/team/ops`) and the archive must appear at exactly
+  `/data/archive`, where an old reporting script expects it. The archive is history and must never be writable from
+  servera. Nothing may be mounted until somebody uses it, nothing may go into `/etc/fstab`, and it must all work again
+  after a reboot.
+objectives: [FS-02, FS-03]
+skills: [autofs, nfs]
+commands: [systemctl, showmount, findmnt, automount, mount]
+prerequisites: [AUTOFS-01]
+learning:
+  - Choose between an indirect map (a parent directory with keys) and a direct map (full paths) from the wording of a requirement
+  - Write the master map entry that points to each map file, including the special `/-` entry for a direct map
+  - Pass mount options per entry, so one share is read-only and the others are read-write
+  - Check what autofs has loaded with `automount -m` and what is really mounted with `findmnt`
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: NFS client }
+    - { name: serverb, template: rhel10-rhcsa-base, role: NFS server (managed for you), terminal: false }
+setup:
+  - { node: serverb, component: nfs-export, with: { dir: /exports/sales, message: Sales team share on serverb } }
+  - { node: serverb, component: nfs-export, with: { dir: /exports/ops, message: Operations team share on serverb } }
+  - { node: serverb, component: nfs-export, with: { dir: /exports/archive, message: Archive 2019-2024 on serverb } }
+tasks:
+  - id: team
+    title: /team/<key> mounts on demand
+    description: |
+      Accessing **`/team/sales`** must mount `serverb:/exports/sales` and accessing **`/team/ops`** must mount
+      `serverb:/exports/ops`, both read-write, using an **indirect** map. The managed parent directory is `/team`.
+    skills: [autofs]
+    hints:
+      - "An indirect map needs a master map line: managed directory, then the map file. Put it in a drop-in file whose name ends in `.autofs` under `/etc/auto.master.d/`."
+      - "Each map line is `key  -options  server:/path`. The key becomes the subdirectory name."
+      - "Do not create /team/sales yourself. Access it (`ls /team/sales`) to trigger the mount."
+    checks:
+      - { type: autofs_mount, path: /team/sales, fstype: nfs }
+      - { type: autofs_mount, path: /team/ops, fstype: nfs }
+      - { type: file_contains, path: /team/sales/README, pattern: Sales team share on serverb, fixed: true, label: /team/sales shows the sales export }
+      - { type: file_contains, path: /team/ops/README, pattern: Operations team share on serverb, fixed: true, label: /team/ops shows the operations export }
+
+  - id: archive
+    title: /data/archive is read-only and in the exact place
+    description: |
+      Accessing **`/data/archive`** must mount `serverb:/exports/archive` **read-only**, using a **direct** map. Writing into
+      it from servera must fail.
+    skills: [autofs]
+    hints:
+      - "A direct map is announced in the master map with the special managed directory `/-`."
+      - "In a direct map the key is the full absolute path where the mount must appear."
+      - "Read-only is a mount option, `ro`, written with a leading dash in the map line."
+    checks:
+      - { type: autofs_mount, path: /data/archive, fstype: nfs }
+      - { type: file_contains, path: /data/archive/README, pattern: Archive 2019-2024 on serverb, fixed: true, label: /data/archive shows the archive export }
+      - { type: command, run: "ls /data/archive >/dev/null; findmnt -n -o OPTIONS /data/archive | tr ',' '\\n' | grep -qx ro", label: The archive is mounted read-only }
+      - { type: command, run: "! touch /data/archive/test-write 2>/dev/null", label: Writing into the archive fails }
+
+  - id: service
+    title: autofs runs now and after a reboot, fstab stays clean
+    description: autofs is installed, active and enabled. None of the three paths is configured in `/etc/fstab`.
+    skills: [autofs, systemd]
+    checks:
+      - { type: package, name: autofs, installed: true }
+      - { type: service, unit: autofs, active: true, enabled: true }
+      - { type: command, run: "! awk '$1 !~ /^#/' /etc/fstab | grep -Eq '/team|/data/archive'", label: The three paths are not in /etc/fstab }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  rpm -q autofs || dnf install -y autofs
+  showmount -e serverb                      # confirm the three export paths first
+
+  # Indirect map: /team is the managed directory, the keys are sales and ops
+  echo '/team /etc/auto.team' > /etc/auto.master.d/team.autofs
+  cat > /etc/auto.team <<'EOF2'
+  sales  -rw,sync  serverb:/exports/sales
+  ops    -rw,sync  serverb:/exports/ops
+  EOF2
+
+  # Direct map: the master line uses /-, the key is the full path
+  echo '/- /etc/auto.direct' > /etc/auto.master.d/direct.autofs
+  echo '/data/archive  -ro  serverb:/exports/archive' > /etc/auto.direct
+
+  systemctl enable --now autofs
+  systemctl reload autofs                   # if autofs was already running
+  automount -m                              # shows both maps and their keys
+  ls /team/sales /team/ops /data/archive    # first access mounts each one
+  findmnt -t nfs4
+  touch /data/archive/x                     # must fail: Read-only file system
+  ```
+  The master map line says *where autofs takes over a directory and which file describes it*. An indirect map manages a
+  parent directory (`/team`) and every key is a subdirectory of it. A direct map manages full paths, so its master
+  line uses the special name `/-` and each key in the map file is an absolute path. Options such as `ro` and `rw` go per
+  line, after a leading dash, so one map can mix read-only and read-write entries.
+
+  | When it goes wrong | Why |
+  |---|---|
+  | `/team` does not exist or is empty | the drop-in file name does not end in `.autofs`, or autofs was not reloaded after the master map changed |
+  | `/data/archive` mounts but is writable | the `-ro` option is missing, or it was written without the dash |
+  | `ls /data` shows nothing and `/data/archive` does not mount | a direct map was written under a managed directory instead of `/-` |
+  | works until the reboot | autofs was started but not enabled |
+  | `mount point does not exist` in the journal | an entry created by hand collides with the path autofs wants to manage |
+
+  **Reset:** start the lab again. **What the grader cannot check:** that the mounts stay unmounted until first use. It
+  can only confirm that the access works.
+
+  Needs verification on a real RHEL 10 VM: that `automount -m` prints the map keys in this form, that `findmnt` on a
+  direct-map path reports the NFS mount options after access, and that the idle timeout default is 300 seconds.
+tags: [autofs, nfs, direct-map, indirect-map]
