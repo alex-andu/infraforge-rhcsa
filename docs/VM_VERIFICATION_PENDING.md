@@ -14,6 +14,18 @@ the dracut shell prompt and the `rd.break` steps (as in TRB-04); that the relabe
 ## KMOD-01
 the `dummy` and `pcspkr` modules exist in the template's kernel packages (otherwise `kernel-modules-extra` is needed, which must then be installed in the template); `modprobe -c` prints `blacklist pcspkr`; the dummy interfaces are named `dummy0` and `dummy1`; a NetworkManager unmanaged state does not change that.
 
+## LVM-05 and the lvm lesson (RHEL 10.2)
+
+| Item | Command or behavior | Expected result | Evidence to collect |
+|---|---|---|---|
+| LVM-05 | solution as written, then Check with reboot | full score, both passes | grading report |
+| LVM-05 | `vgextend vgapp DISK2-partition-1` after `vgremove vgold` | accepted without `pvcreate` | command output, `pvs` |
+| LVM-05 | submit with nothing done | every task fails | grading report |
+| LVM-05 | `lvextend -L 1G` instead of `+1G` | only the size checks fail | grading report |
+| lesson, `lvextend` page | `lvextend -r` on a mounted XFS volume | `lvs` and `df -h` both show the new size; exact message lines | full output |
+| `lvreduce` page | `lvreduce -L` without `-r` on a volume with XFS | LVM refuses (newer versions) | full output, on a test volume only |
+| lesson | LVM devices file | `pvcreate` adds the new disk | `lvmdevices` before and after |
+
 ## LOG-02
 the wording of journald's startup line with the size limit (the last check greps for `200.0M`); the name of the rotated file (`app.log-YYYYMMDD` depends on `dateext`, a RHEL default in /etc/logrotate.conf); that `logrotate -f` works for a file without a SELinux label problem under /var/log/orders.
 
