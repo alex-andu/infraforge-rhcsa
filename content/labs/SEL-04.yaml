@@ -1,0 +1,162 @@
+id: SEL-04
+title: "The inventory app moves to /srv: three denials, one after another (troubleshooting)"
+version: 1
+mode: troubleshooting
+level: advanced
+minutes: 55
+summary: A small web application was moved from a test box to a new server, to a custom directory, a custom port and a back end on another port. SELinux enforcing refuses it three times, each time for a different reason, and each fix only reveals the next denial. Read each AVC, apply the matching persistent fix, and keep SELinux enforcing.
+story: |
+  The warehouse team's **inventory** application used to run on a test machine with SELinux switched off. It now moves to
+  **servera**: pages live in `/srv/inventory`, Apache listens on port **8090**, and requests for `/api/` are forwarded to a
+  small back end on `127.0.0.1:5000` (the `inventory-api` service, which is already running and healthy). The developer copied
+  the page in from root's home directory, wrote the Apache configuration and went home. The firewall already allows 8090/tcp.
+  Tomorrow morning the warehouse starts using it from **serverb**. Your manager's rule: SELinux stays **enforcing**, and
+  nothing may depend on `setenforce 0`, `chcon` or a one-off command that a reboot or a relabel would undo.
+objectives: [SEC-04, SEC-05, SEC-06, SEC-07, SEC-08, RUN-07, RUN-09]
+skills: [selinux, systemd, logs]
+commands: [systemctl, journalctl, ausearch, sealert, semanage, matchpathcon, restorecon, getsebool, setsebool, ls, curl, ss]
+prerequisites: [SEL-01, SEL-TRB-01]
+learning:
+  - Treat denials as a sequence - fix one, re-test, read the next
+  - Tell a port label problem (name_bind), a file label problem (read on a file) and a boolean problem (name_connect) apart from the AVC alone
+  - Choose between semanage port, semanage fcontext with restorecon, and setsebool -P
+  - Prove at the end that nothing was fixed by weakening SELinux
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Inventory web server }
+    - { name: serverb, template: rhel10-rhcsa-base, role: Warehouse workstation }
+setup:
+  - node: servera
+    component: httpd-site
+    with: { docroot: /srv/inventory, port: 8090, content: InfraForge inventory - warehouse view, label: false, start: false }
+  - node: servera
+    component: httpd-api-proxy
+    with: { backend_port: 5000 }
+faults:
+  - { node: servera, component: httpd-content-moved, with: { docroot: /srv/inventory, content: InfraForge inventory - warehouse view } }
+  - { node: servera, component: selinux-port-missing, with: { port: 8090 } }
+tasks:
+  - id: service-up
+    title: Apache runs on port 8090
+    description: '`httpd` on servera must be running and enabled at boot, listening on port **8090**, with SELinux enforcing now and at boot.'
+    skills: [systemd, selinux]
+    hints:
+      - "Start with the unit: `systemctl status httpd` and `journalctl -u httpd -b`. What does the last error say it could not do?"
+      - "Then ask the audit log what was denied: `ausearch -m AVC -ts recent`. Which action (between the braces) and which class?"
+      - "A denied `name_bind` on a `tcp_socket` is about the port's label. `semanage port -l | grep -w http_port_t` lists what web servers may bind."
+    checks:
+      - { type: service, node: servera, unit: httpd, active: true, enabled: true }
+      - { type: selinux_port, node: servera, port: 8090, protocol: tcp, setype: http_port_t }
+      - { type: selinux_mode, node: servera, runtime: enforcing, config: enforcing }
+
+  - id: page-served
+    title: The page is served and the fix survives a relabel
+    description: From **serverb**, `http://servera:8090/` must answer 200 with the inventory page. A full relabel of the file system must not undo the fix.
+    skills: [selinux]
+    hints:
+      - "Look at the HTTP status first. A 403 from a running server is not a firewall problem."
+      - "`ls -Z /srv/inventory` against `matchpathcon /srv/inventory/index.html`: the first is what the file *has*, the second is what the *policy* says it should have."
+      - "If the policy has no rule for this directory, `restorecon` alone would only give a generic type. The rule comes first, the relabel second."
+    checks:
+      - { type: http, url: "http://servera:8090/", from: serverb, status: 200, body_regex: warehouse view }
+      - { type: selinux_default_type, node: servera, path: /srv/inventory/index.html, setype: httpd_sys_content_t }
+      - { type: selinux_file_type, node: servera, path: /srv/inventory, setype: httpd_sys_content_t, recursive: true }
+
+  - id: api-proxy
+    title: The /api/ path reaches the back end
+    description: |
+      From **serverb**, `http://servera:8090/api/stock` must answer 200 and show the back end's text. Do not move the back end,
+      do not change the Apache configuration, do not relabel port 5000, and do not make SELinux permissive for `httpd_t` or for the whole system. The task asks for a boolean.
+    skills: [selinux]
+    hints:
+      - "The page works but `/api/` returns an error. Read the newest AVC for `httpd`: this time the action is not `name_bind`, and the target is a port."
+      - "Booleans are named switches for behaviours the policy knows about. `semanage boolean -l | grep -i connect` searches names and descriptions."
+      - "Choose the boolean that matches *what httpd is doing* (opening an outgoing network connection). Set it persistently."
+    checks:
+      - { type: http, url: "http://servera:8090/api/stock", from: serverb, status: 200, body_regex: "42 items in stock" }
+      - { type: selinux_boolean, node: servera, name: httpd_can_network_connect, value: true }
+      - { type: selinux_mode, node: servera, runtime: enforcing, config: enforcing }
+      - { type: service, node: servera, unit: inventory-api, active: true }
+diagnosis:
+  symptom: "http://servera:8090/ gives no answer. After one fix the page returns 403. After the next, the page works but /api/ returns 503. With `setenforce 0` everything works, which proves SELinux is involved but fixes nothing."
+  causes:
+    - httpd cannot bind port 8090 because the port has no web server label
+    - The content moved from root's home keeps the admin_home_t label, and the policy has no rule for /srv/inventory
+    - httpd is denied the outgoing connection to the back end port (boolean off)
+    - The firewall blocks 8090 (ruled out - the port is open)
+    - Unix permissions or ownership of the files (ruled out - 644 and 755)
+  inspect:
+    - { run: "systemctl status httpd; journalctl -u httpd -b --no-pager | tail", look_for: "`could not bind to address ...:8090` / `Permission denied`" }
+    - { run: "ausearch -m AVC -ts recent", look_for: "`denied { name_bind } ... comm=\"httpd\" src=8090 ... tcontext=...:unreserved_port_t:s0 tclass=tcp_socket`" }
+    - { run: "curl -I http://localhost:8090/; ls -Z /srv/inventory; matchpathcon /srv/inventory/index.html", look_for: "`403 Forbidden`; `admin_home_t` on the file; the policy expects `var_t`, meaning no rule exists yet" }
+    - { run: "curl -i http://localhost:8090/api/stock; ausearch -m AVC -ts recent -c httpd", look_for: "`denied { name_connect } ... dest=5000 ... tclass=tcp_socket` (the proxy's outgoing connection) and a `503 Service Unavailable` in the browser" }
+    - { run: "ss -tlnp | grep -E '8090|5000'", look_for: "the back end listens on 127.0.0.1:5000 - it is healthy, httpd is simply not allowed to call it" }
+  evidence: |
+    Three separate AVC records for `httpd_t`: `name_bind` on port 8090 (`unreserved_port_t`), `read` on a file labelled `admin_home_t`,
+    and `name_connect` to port 5000. The back end answers when called with `curl` from the shell, so it is not the problem. Each
+    denial only appears after the previous one is fixed, because httpd cannot reach the next step until then.
+  root_cause: |
+    Three independent policy gaps, one for each of the standard fixes: an unlabelled port, an unlabelled directory (plus a file that
+    kept the label of its source), and a boolean that is off by default.
+  fix: |
+    ```bash
+    semanage port -a -t http_port_t -p tcp 8090
+    systemctl restart httpd
+    semanage fcontext -a -t httpd_sys_content_t '/srv/inventory(/.*)?'
+    restorecon -Rv /srv/inventory
+    setsebool -P httpd_can_network_connect on
+    ```
+  verify: |
+    `getenforce` prints Enforcing; `curl http://servera:8090/` and `curl http://servera:8090/api/stock` from serverb both succeed;
+    `ausearch -m AVC -ts recent` shows nothing new; `semanage boolean -l | grep httpd_can_network_connect` shows `(on , on)`.
+    Run **Check with reboot**.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  getenforce                                     # Enforcing - keep it that way
+  systemctl status httpd                         # failed: could not bind to 8090
+  ausearch -m AVC -ts recent                     # denied { name_bind } ... unreserved_port_t, tclass=tcp_socket
+  semanage port -a -t http_port_t -p tcp 8090
+  systemctl restart httpd
+
+  curl -I http://localhost:8090/                 # 403 Forbidden
+  ls -Z /srv/inventory/index.html                # admin_home_t
+  matchpathcon /srv/inventory/index.html         # var_t: no rule for this directory yet
+  semanage fcontext -a -t httpd_sys_content_t '/srv/inventory(/.*)?'
+  restorecon -Rv /srv/inventory
+  curl -I http://localhost:8090/                 # 200
+
+  curl -i http://localhost:8090/api/stock        # 503
+  ausearch -m AVC -ts recent -c httpd            # denied { name_connect } ... dest=5000
+  semanage boolean -l | grep -i network_connect
+  setsebool -P httpd_can_network_connect on
+  curl http://localhost:8090/api/stock           # inventory-api: 42 items in stock
+  ```
+  - **The order of the three fixes is forced by the service, not by you.** httpd cannot serve a file before it is listening, and
+    it cannot proxy before it can serve. Each fix uncovers the next AVC; this is normal, not a sign that you missed something.
+  - **Which fix for which AVC.** `name_bind` + `tcp_socket` = label the port. `read`/`getattr`/`open` + `file` or `dir` = label the
+    file or add an fcontext rule. `name_connect` + `tcp_socket` from a service domain = a boolean. Use the *action* and the *class*
+    to choose, not the service's name.
+  - `mv` keeps the label of the source, and `restorecon` can only restore what the policy defines. Without the `semanage
+    fcontext` rule it would have set `var_t`, which httpd may not read either.
+  - `httpd_can_network_connect` is broad: it lets httpd connect to *any* port. A narrower alternative on a real server is to
+    label the back end port so that it becomes an allowed target; the lab takes the boolean because it is the fix named in the
+    RHCSA objectives. Whether a narrower label also works for port 5000 on RHEL 10 is not verified here.
+
+  **When it goes wrong**
+
+  | What you see | Cause | Fix |
+  |---|---|---|
+  | `semanage port -a` says the port is already defined | the port belongs to another type | `semanage port -m -t http_port_t -p tcp 8090` |
+  | httpd still fails after the port label | it was not restarted | `systemctl restart httpd` |
+  | `restorecon` prints nothing and the page is still 403 | no fcontext rule, so the default type is applied (`var_t`) | add the rule first, then `restorecon -Rv /srv/inventory` |
+  | `/api/` works only until reboot | `setsebool` without `-P` | `setsebool -P httpd_can_network_connect on` |
+  | everything works but the check fails on `selinux_mode` | someone ran `setenforce 0` to test | `setenforce 1` and confirm `SELINUX=enforcing` in /etc/selinux/config |
+  | `ausearch` prints `<no matches>` | the filter or time range is too narrow | widen it with `-ts boot`, or drop `-c httpd` |
+
+  **To start again**, use the lab's Reset button.
+
+  The grader cannot see *how* you found each denial: `setenforce 0` followed by a correct set of fixes and `setenforce 1`
+  passes the same checks. It also cannot tell whether you read the AVC records or guessed, so write down, for yourself, which
+  action and class pointed to each fix.
+tags: [selinux, troubleshooting, httpd, ports, booleans, proxy]

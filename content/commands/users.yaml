@@ -220,14 +220,15 @@ commands:
     group: Users & groups
     skills: [passwords]
     objectives: [USERS-02]
-    purpose: Change password aging for an existing account - maximum and minimum age, warning period, inactivity and account expiry.
+    purpose: "**ch**ange **age** - change password aging for an existing account: maximum and minimum age, warning period, inactivity and account expiry. Policy for accounts created later lives in `/etc/login.defs`; `chage` fixes one account that already exists."
     syntax: chage [options] LOGIN
     options:
-      - { flag: "-l", meaning: "List the aging information." }
+      - { flag: "LOGIN", meaning: "The account to change (last argument). A normal user may run only `chage -l` on their own account." }
+      - { flag: "-l", meaning: "**l**ist the aging information (read-only)." }
       - { flag: "-M DAYS", meaning: "Maximum password age (must change every N days)." }
       - { flag: "-m DAYS", meaning: "Minimum days between changes." }
       - { flag: "-W DAYS", meaning: "Warning days before expiry." }
-      - { flag: "-I DAYS", meaning: "Inactive days after expiry before the account is locked." }
+      - { flag: "-I DAYS", meaning: "**I**nactive days: how long after the password has expired the account still accepts a password change before it is locked. `-I -1` disables it." }
       - { flag: "-E YYYY-MM-DD", meaning: "Account expiry date; `-E -1` removes it." }
       - { flag: "-d 0", meaning: "Set the last change to day 0: forces a change at next login." }
     examples:
@@ -245,10 +246,25 @@ commands:
           Number of days of warning before password expires	: 14
       - run: chage -E 2026-12-31 contractor
         explain: The whole account stops working after this date.
-    verify: "`chage -l LOGIN`."
+      - run: chage -d 0 maria
+        explain: "Set the last-change day to 0 so the password counts as expired: maria must choose a new one at her next login. Compare with `-E`, which disables the account itself."
+        output: |
+          $ chage -l maria | head -2
+          Last password change					: password must be changed
+          Password expires					: password must be changed
+    output: |
+      `chage -l` prints seven lines. Read them in this order:
+      - **Last password change**: the day `passwd` last ran (or `password must be changed` after `-d 0`).
+      - **Password expires**: last change + maximum age (`-M`). After this day the user must change the password at login.
+      - **Password inactive**: expiry + `-I` days. After this day the account is locked even for a password change. `never` when `-I` is unset.
+      - **Account expires**: the `-E` date. After it the account cannot log in at all, whatever the password. `never` when unset.
+      - **Minimum / Maximum / Warning**: the `-m`, `-M` and `-W` values. Maximum `99999` means "effectively never" and is the RHEL default for existing accounts unless login.defs said otherwise at creation.
+    verify: "`chage -l LOGIN`; for several accounts at once, `getent shadow` columns 3-8 hold the same numbers (days since 1970-01-01)."
     mistakes:
       - "Editing `PASS_MAX_DAYS` in `/etc/login.defs` and expecting existing accounts to change: login.defs only affects accounts created afterwards."
       - "Confusing password expiry (`-M`, user can still log in and change it) with account expiry (`-E`, the account is disabled)."
+      - "Setting `-m` higher than `-M`: the user can then never change a password inside the allowed window."
+      - "Using `chage -E 0` to \"lock\" an account and thinking SSH keys are stopped too: expiry blocks logins through PAM account checks, but verify with a real login attempt rather than assuming."
     related: [passwd, useradd]
     exam: Tasks about "new users" mean /etc/login.defs; tasks about an existing user mean chage. Some tasks need both.
     drills:
@@ -414,3 +430,128 @@ commands:
         answers: ['sudo -l -U maria', 'sudo -U maria -l', 'sudo -lU maria']
         example: sudo -l -U maria
         explain: "`-l` lists, `-U` selects the user (root only)."
+
+  - id: groupmod
+    name: groupmod
+    group: Users & groups
+    skills: [groups]
+    objectives: [USERS-03]
+    purpose: "**group** **mod**ify - change the name or the numeric ID (GID) of an existing local group in `/etc/group`. Use it to correct a typo in a group name or to align a GID with a policy; it never changes who the members are."
+    syntax: groupmod [options] GROUP
+    options:
+      - { flag: "GROUP", meaning: "The group to change. It is the last argument and must already exist." }
+      - { flag: "-n NEWNAME", meaning: "**n**ew name. Members keep their membership because `/etc/group` stores the GID next to the name; files keep their group because the filesystem stores the GID, not the name." }
+      - { flag: "-g GID", meaning: "New numeric **g**roup ID. Files that carried the old number are NOT changed and become owned by a number with no name (see mistakes)." }
+      - { flag: "-o", meaning: "Allow a non-unique GID (two names with one number). Almost never what a task wants." }
+    examples:
+      - run: groupmod -n ledger finance
+        explain: Rename `finance` to `ledger`. The GID, the members and the group ownership of files stay the same.
+        output: |
+          $ getent group finance
+          finance:x:3100:fiona,hana
+          $ groupmod -n ledger finance
+          $ getent group ledger
+          ledger:x:3100:fiona,hana
+      - run: groupmod -g 3500 ledger
+        explain: Change only the number. Anything on disk still marked 3100 is now orphaned.
+        output: |
+          $ ls -ln /srv/ledger/plan.txt
+          -rw-rw----. 1 2001 3100 14 Dec 24 10:02 /srv/ledger/plan.txt
+          $ ls -l /srv/ledger/plan.txt
+          -rw-rw----. 1 fiona 3100 14 Dec 24 10:02 /srv/ledger/plan.txt
+      - run: groupmod -n ops ledger
+        explain: "If the new name already exists the command refuses and changes nothing: `groupmod: group 'ops' already exists`."
+    verify: "`getent group NEWNAME` shows the name, GID and members; `find / -xdev -nogroup` lists files left with a GID that has no group."
+    mistakes:
+      - "Changing the GID with `-g` and forgetting the files: the old number stays on disk. Fix with `find /srv -gid OLD -exec chgrp NEW {} +` (or `chgrp -R`)."
+      - "Renaming a group and expecting `/etc/sudoers` or ACL entries written by name to follow: `sudoers` rules that name the old group stop matching; update them."
+      - "Using `usermod -g` or `-G` to rename: those change a user's groups, not the group itself."
+    related: [groupadd, groupdel, gpasswd, getent]
+    exam: A task that says "rename group X" wants `groupmod -n`; one that says "change the GID" also expects the files that used it to be re-owned, so search for them afterwards.
+    drills:
+      - id: rename
+        prompt: Rename the group `staff` to `support`.
+        answers: ['groupmod -n support staff']
+        explain: "`-n` takes the new name; the old name is the last argument."
+      - id: gid
+        prompt: Change the GID of the group `ops` to **4200**.
+        answers: ['groupmod -g 4200 ops']
+        explain: "`-g` sets the number. Remember to re-own files that used the old GID."
+
+  - id: groupdel
+    name: groupdel
+    group: Users & groups
+    skills: [groups]
+    objectives: [USERS-03]
+    purpose: "**group** **del**ete - remove a local group from `/etc/group` and `/etc/gshadow`. It does not touch files: anything the group owned keeps the old number and shows it as a bare GID."
+    syntax: groupdel GROUP
+    options:
+      - { flag: "GROUP", meaning: "The group to remove. There are no useful options; `-f` exists on newer shadow-utils but is not needed for the exam." }
+    examples:
+      - run: groupdel temp
+        explain: Silent on success. Members lose that supplementary membership at their next login.
+      - run: groupdel maria
+        explain: "Refused when the group is still some user's **primary** group. Change the user's primary group first (`usermod -g`) or delete the user."
+        output: "groupdel: cannot remove the primary group of user 'maria'"
+      - run: find / -xdev -nogroup 2>/dev/null
+        explain: Run it after deleting to see which files lost their group name.
+        output: |
+          /srv/ledger/plan.txt
+          /srv/ledger/old
+    verify: "`getent group GROUP` prints nothing (exit status 2) once it is gone."
+    mistakes:
+      - "Deleting a group and assuming the files were cleaned up: they keep the numeric GID, and a future group created with that GID inherits them."
+      - "Trying to delete a user's private group while the user exists: remove the user with `userdel -r` instead, which removes the private group too."
+    related: [groupadd, groupmod, userdel, usermod]
+    exam: "Before `groupdel`, check `getent passwd | awk -F: '$4==GID'` or just try it; the error tells you which user still has it as primary group."
+    drills:
+      - id: delete
+        prompt: Delete the group `interns`.
+        answers: ['groupdel interns']
+        explain: Plain removal; it fails only if the group is a user's primary group.
+      - id: confirm
+        prompt: Show whether the group `interns` still exists (print its entry).
+        answers: ['getent group interns']
+        explain: "`getent` reads the same databases the system uses; no output means the group is gone."
+
+  - id: last
+    name: last
+    group: Users & groups
+    skills: [users]
+    objectives: [USERS-01]
+    purpose: "Show the history of logins, logouts and reboots from `/var/log/wtmp`, newest first. Use it to answer \"who was on this machine, from where, and for how long\"; `lastb` does the same for failed attempts (`/var/log/btmp`, root only)."
+    syntax: last [options] [USER|TTY]
+    options:
+      - { flag: "USER", meaning: "Only the sessions of this account." }
+      - { flag: "-n N", meaning: "Show only the newest N lines. `-5` is the old spelling." }
+      - { flag: "-a", meaning: "**a**ddress last: put the remote host in the last column." }
+      - { flag: "-F", meaning: "**F**ull times: date, time and year for login and logout." }
+      - { flag: "-x", meaning: "Also show shutdown and run-level changes." }
+    examples:
+      - run: last -n 4
+        explain: "Columns: user, terminal (`pts/N` = SSH or terminal window, `tty1` = console), remote address, login time, then the logout time and duration, or `still logged in`. The `reboot` pseudo-user marks boots, with the kernel version in the address column."
+        output: |
+          maria    pts/0        10.10.20.5       Thu Dec 24 09:12   still logged in
+          vic      pts/1        10.10.20.8       Wed Dec 23 16:40 - 17:02  (00:22)
+          reboot   system boot  6.12.0-55.el10.x Wed Dec 23 08:59   still running
+          root     tty1                          Tue Dec 22 21:03 - 21:30  (00:27)
+      - run: last vic
+        explain: Only one account. After retiring a user this shows whether the account was used shortly before.
+      - run: lastb -n 3
+        explain: Failed logins; needs root and shows nothing when `/var/log/btmp` is empty.
+    output: "The final line, `wtmp begins ...`, tells how far back the file goes; the file is rotated, so older history may be missing."
+    verify: "Compare with `who` (people on right now) and `w` (what they are doing)."
+    mistakes:
+      - "Reading a `gone - no logout` entry as a still-active session: it means the session ended without a logout record (crash or reboot)."
+      - "Expecting `last` to show `su` or `sudo` use: those are in the journal (`journalctl _COMM=sudo`)."
+    related: [id, journalctl]
+    exam: Rarely a task of its own; useful to prove that an account that should be retired was or was not used.
+    drills:
+      - id: user
+        prompt: Show the login history of the user `vic` only.
+        answers: ['last vic']
+        explain: A user name as the argument filters the list.
+      - id: recent
+        prompt: Show only the 5 newest login records.
+        answers: ['last -n 5', 'last -5']
+        explain: "`-n 5` limits the number of lines."
