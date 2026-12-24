@@ -98,6 +98,44 @@ Per set (what the solution's note lists):
 - **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
 - **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
 
+## Depth batch 6: processes, services, scheduling, time
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| PROC-02 | the whole guided lab as written | `renice` output wording; `nohup nice -n 15 ... &` leaves `NI 15`; all four tasks pass | grader report |
+| `top` card | `top -b -n 1 \| head -12` | header lines and column names as shown on the card | the output |
+| `jobs` card | `Ctrl+Z`, `bg %1`, `jobs -l` | messages as on the card | terminal output |
+| TIME-02 | `chrony-misconfigured` fault: `timedatectl set-ntp false` stops and disables chronyd; `set-local-rtc 1` accepted | `NTP service: inactive`, `RTC in local TZ: yes`; fixed by the solution, also after reboot | `timedatectl` before and after |
+| TIME-02 | `timedatectl show -p NTP --value`, `-p LocalRTC --value` | `yes` / `no` when fixed | the output |
+| `timedatectl` card | `timedatectl set-time` with NTP on | "Automatic time synchronization is enabled" | the output |
+| scheduling lesson | `crontab` for a user not in `cron.allow`; behaviour with neither allow nor deny file; default files shipped by RHEL 10 | refusal message; who is allowed | `su - USER -c 'crontab -l'` and `ls /etc/cron.*` |
+## SEL-04 and the SELinux command pages (batch 4)
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| Port 5000 type | `semanage port -l \| grep -w 5000` | not `http_port_t` (expected `commplex_main_port_t`), so the proxy is denied | output |
+| Denial at the start | `ausearch -m AVC -ts recent -c httpd` after the faults | `name_bind` on 8090, later `name_connect` with `dest=5000` | audit lines |
+| Proxy modules | `httpd -M \| grep proxy` | `proxy_module` and `proxy_http_module` loaded by `conf.modules.d/00-proxy.conf` | output |
+| Boolean fix | `setsebool -P httpd_can_network_connect on`, then `curl /api/stock` | HTTP 200, body `42 items in stock` | curl output |
+| Back end unit | `systemctl status inventory-api` | active, runs under an unconfined domain and reads `/opt/inventory-api` | status |
+| AVC / `matchpathcon` wording | examples in `content/commands/security.yaml` | field order and `matchpathcon` output match the pages | output |
+## INT-15 (and the users/permissions depth batch)
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| Start state | `id dana`, `ls -ld /srv/teams/ops`, `getfacl /srv/teams/ops/oncall.txt`, `ls /etc/sudoers.d` | dana only in `docs`; directory `drwxr-s---`; entry `user:dana:rw-` with `#effective:r--`; file `ops.conf` | output of the four commands after Start |
+| sudo drop-in with a dot | `sudo -l -U dana` before and after `mv ops.conf ops` | empty before, the `chronyd` rule after (wording of the header to be noted) | both outputs |
+| Task failures | submit without changes | every task fails | grading report |
+| Full solution | the commands in the lab solution, then reboot | pass score 100, also after reboot | report |
+| Examples in `groupmod`, `groupdel`, `last`, `chage`, `setfacl`, `chattr` | run each example | output as in the command page; the wording of `groupdel` and `last` columns may differ | pasted output |
+## Batch 2: partitions and mounts (STG-08 and the new command sheets)
+
+| Element | Command | Expected result | Evidence |
+|---|---|---|---|
+| `fdisk`, `partprobe`, `xfs_repair` sheets | the three example sessions | outputs match the sheets (captured on Ubuntu with loop devices, wording may differ on RHEL 10.2) | the output of each |
+| `gdisk` | `dnf provides */gdisk`; `rpm -q gdisk` | package available in the RHEL 10 repos; the sheet says it is not confirmed on a default install | both outputs |
+| XFS minimum size | `mkfs.xfs` on a 250 MiB partition | refuses with `Filesystem must be larger than 300MB` (Ubuntu xfsprogs 6.x) | the message on RHEL 10.2 |
+| STG-08 `fstab-label-mismatch` | the lab's setup and fault | `mount -a` prints `can't find LABEL=media`; `findmnt --verify` reports the source unreachable | both outputs |
+| STG-08 | fix both lines, `mount -o remount /srv/media`, Check with reboot | pass, `noexec` listed by `findmnt /srv/media` | grading report |
+| `tune2fs -L` on a mounted ext4 | `tune2fs -L archive DEV` then `blkid` | label changes, UUID the same | the output |
 ## Batch 5: networking, SSH, firewall
 
 | Item | Command | Expected result | Evidence |

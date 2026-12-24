@@ -46,7 +46,7 @@ modules:
       - time-sync
       - kernel-modules
       - cockpit
-    track: [PROC-01, SYS-01, TUNE-01, SCHED-01, TIME-01, SYS-02, SYS-03]
+    track: [PROC-01, PROC-02, SYS-01, TUNE-01, SCHED-01, TIME-01, TIME-02, SYS-02, SYS-03]
 
   - id: software
     number: 6
@@ -81,14 +81,14 @@ modules:
       - selinux-troubleshooting
       - selinux-policy-modules
       - apache-vhosts
-    track: [SEL-01, SEL-03, SEL-TRB-01, SEL-02]
+    track: [SEL-01, SEL-03, SEL-TRB-01, SEL-04, SEL-02]
 
   - id: storage
     number: 10
     title: Partitions, file systems and swap
     summary: GPT partitioning, XFS, ext4 and VFAT, persistent mounts by UUID or label, and swap.
     lessons: [partitions-filesystems, persistent-mounts-swap]
-    track: [STG-01, STG-05, STG-06, TRB-01]
+    track: [STG-01, STG-05, STG-06, STG-08, TRB-01]
 
   - id: lvm
     number: 11

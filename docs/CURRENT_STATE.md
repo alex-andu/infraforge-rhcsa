@@ -5,6 +5,8 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Completed
 
+- **Content depth batch 4 (SELinux and web, PR pending):** `matchpathcon` page; `setenforce`, `chcon`, `setsebool` with output; AVC field-by-field and message-to-fix tables in `selinux-troubleshooting`; quiz st-08..st-10; lab SEL-04 and component `httpd-api-proxy`. SEL-04 has not run on a real VM (see `docs/VM_VERIFICATION_PENDING.md`).
+- **Depth batch 3 (users, sudo, permissions):** new pages for `groupmod`, `groupdel`, `last`; examples with output for `chage`, `chmod`, `setfacl`, `chattr`, `umask`; sudoers-line and permission-denied sections in the lessons; 6 quiz questions; troubleshooting lab INT-15 (not run on a VM, see `docs/VM_VERIFICATION_PENDING.md`).
 - **Depth batch 1: LVM** (pending review). All LVM command pages rewritten (what the name stands for, arguments, options,
   output explained column by column, two or more drills each), new `lvreduce` page, `lvm` lesson with command-name logic, a
   worked example and a message-to-layer table, quiz lv-09..11, exam-style lab LVM-05. LVM-05 has never run on a real VM.
@@ -208,6 +210,15 @@ STG-07 (grow a mounted ext4 partition with parted resizepart + resize2fs, relabe
 `resize2fs` (with tune2fs/xfs_admin); lesson sections on growing partitions, mount options, /etc/skel and who/last;
 quiz pf-08/09, ug-09. Needs real-VM verification: see the STG-07 solution.
 
+### Depth plan, batch 2 (partitions and mounts)
+
+Command sheets `fdisk`, `gdisk`, `partprobe`, `xfs_repair`, `tune2fs` (real output from loop devices on Ubuntu, not RHEL);
+lesson sections in partitions-filesystems (tool table, partprobe, worked example) and persistent-mounts-swap (fstab line
+field by field, mount options table, worked example, message-to-layer table); glossary `mount-option`; quiz pf-10/11,
+pms-08..10; lab STG-08 (two independent fstab faults, new fault `fstab-label-mismatch`). The plan's "partition not seen by
+the kernel" fault was not built: it cannot be faked reliably. Needs real-VM verification: see
+`docs/VM_VERIFICATION_PENDING.md`.
+
 ### Content expansion, batch 9 (Beyond RHCSA)
 
 Four lessons flagged `beyond: true` (outside the COMPLETE rule): `apache-vhosts` (lab WEB-01), `kernel-modules` (KMOD-01),
@@ -216,6 +227,15 @@ quiz of five questions, glossary terms in `beyond-extra.yaml`, and a skill in th
 `apachectl`, `modprobe` (with lsmod/modinfo) and `podman` carry `beyond: true`. None of it is in a mock exam or exam-task
 catalog. Never run on a real VM; each lab solution lists what to verify.
 
+### Depth batch 6 (processes, services, scheduling, time)
+
+Commands `top`, `pgrep`, `jobs` (jobs, bg, fg, nohup) and `timedatectl` rewritten to the LVM standard (the thinner
+copies in `commands/admin.yaml` were removed); `chronyc` gained `-n`, `makestep`, an unreachable-source example and the
+column table. Lessons: `processes` (column and state tables, worked example, message table, jobs example),
+`time-sync` (`chronyc sources` columns, symptom table), `scheduling` (one access-control rule, cron/timer
+translation table). New labs PROC-02 (guided) and TIME-02 (troubleshooting, fault `chrony-misconfigured`); glossary
+`services-extra.yaml`; 6 new quiz questions. Item 12 (systemctl subcommand families, unit states) is not done in this batch; `systemd-services` is
+left as it is. Nothing here has run on a real RHEL 10 VM; see `VM_VERIFICATION_PENDING.md`.
 ### Depth batch 5 (networking, SSH, firewall)
 
 `nmcli` card extended (routes, `never-default`, object structure), new `dig` card, `ssh` card with `~/.ssh/config`. Lessons

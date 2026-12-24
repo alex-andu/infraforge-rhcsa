@@ -1,0 +1,177 @@
+id: STG-08
+title: Two mounts that fail for different reasons (troubleshooting)
+version: 1
+mode: troubleshooting
+level: intermediate
+minutes: 40
+summary: After a storage clean-up two file systems no longer mount. One fstab entry points to a wrong UUID, wrong type and a missing directory; the other asks for a label nobody carries. Find each cause from evidence, repair both without losing data, and meet the security constraints.
+story: |
+  **servera** has two data file systems: the reports archive (`/srv/reports`, XFS) and a media disk (`/srv/media`, ext4). A
+  colleague "cleaned up" storage on Friday. Since then both directories are empty, `mount -a` prints errors, and nobody
+  dares to reboot.
+
+  **Constraints**
+
+  - The data on both file systems must stay: do not run `mkfs` or `wipefs` on anything.
+  - Both entries must use **UUID**, not a device name and not a label.
+  - `/srv/media` holds files from an external team: it must be mounted **`noexec`**, and because the disk is sometimes removed, the entry must not stop the boot if it is missing (**`nofail`**).
+objectives: [STOR-05, FS-01, RUN-07]
+skills: [fstab, filesystems, block-devices, partitions]
+commands: [findmnt, mount, blkid, lsblk, tune2fs, journalctl, systemctl]
+prerequisites: [STG-05]
+learning:
+  - Separate two unrelated faults by reading what each error message names (UUID, type, directory, label)
+  - Compare fstab with the real identifiers from blkid and lsblk -f
+  - Choose between fixing the label and writing the UUID, and know which one the task asks for
+  - Add mount options that change behaviour (noexec, nofail) and prove them with findmnt
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-storage, role: Reports and media server }
+setup:
+  - component: data-partition
+    with: { disk: "{{servera.disk1}}", size_mib: 512, fstype: xfs, fs_label: reports, mountpoint: /srv/reports, seed: "Quarterly reports 2024-2026" }
+  - component: data-partition
+    with: { disk: "{{servera.disk2}}", size_mib: 512, fstype: ext4, fs_label: media, mountpoint: /srv/media, seed: "Partner media library: do not modify" }
+faults:
+  - component: fstab-broken-entry
+    with: { mountpoint: /srv/reports, wrong_type: ext4 }
+  - component: fstab-label-mismatch
+    with: { mountpoint: /srv/media, label: media, wrong_label: old-media }
+tasks:
+  - id: reports
+    title: /srv/reports mounts again, by UUID
+    description: |
+      Mount `/srv/reports` from its original file system with its data, configured in /etc/fstab **by UUID**, so that
+      servera boots cleanly.
+    skills: [fstab, filesystems]
+    hints:
+      - "`findmnt --verify --verbose` lists every problem it finds; read each message, there is more than one in this entry."
+      - "`blkid` shows the real UUID and TYPE of the partition. Compare them with the line, character by character."
+      - "A mount point must exist before it is used: `ls -ld /srv/reports`."
+    checks:
+      - { type: fstab, mountpoint: /srv/reports, by: uuid, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: mount, mountpoint: /srv/reports, fstype: xfs, source: "{{servera.disk1}}1" }
+      - { type: file_contains, path: /srv/reports/IMPORTANT.txt, pattern: Quarterly reports, fixed: true, label: The reports are back }
+
+  - id: media
+    title: /srv/media mounts again, by UUID
+    description: |
+      Mount `/srv/media` from its original file system with its data, configured in /etc/fstab **by UUID** (not by label).
+    skills: [fstab, filesystems, block-devices]
+    hints:
+      - "The error names a LABEL. Does any file system carry it? `blkid` and `lsblk -f` answer."
+      - "You can fix this two ways (give the file system the label, or write the UUID). The task asks for the UUID."
+      - "`blkid -s UUID -o value DEVICE` prints only the UUID, ready to paste into fstab."
+    checks:
+      - { type: fstab, mountpoint: /srv/media, by: uuid, fstype: ext4, source: "{{servera.disk2}}1" }
+      - { type: mount, mountpoint: /srv/media, fstype: ext4, source: "{{servera.disk2}}1" }
+      - { type: file_contains, path: /srv/media/IMPORTANT.txt, pattern: Partner media library, fixed: true, label: The media library is intact }
+
+  - id: options
+    title: No programs from the media disk, and it may be missing
+    description: |
+      `/srv/media` must be mounted with **`noexec`** and its fstab line must carry **`nofail`**, now and after a reboot.
+      Apply it without unmounting if you can.
+    skills: [fstab, filesystems]
+    hints:
+      - "Options are the fourth field of the fstab line, separated by commas: `defaults,noexec,nofail`."
+      - "`mount -o remount /srv/media` applies the new options to a mounted file system."
+    checks:
+      - { type: fstab, mountpoint: /srv/media, by: uuid, fstype: ext4, options: [noexec, nofail] }
+      - { type: mount, mountpoint: /srv/media, fstype: ext4, options: [noexec] }
+
+  - id: clean
+    title: The configuration is valid and nothing was destroyed
+    description: "`findmnt --verify` must report no errors, and the file systems must still carry their original data."
+    skills: [fstab]
+    checks:
+      - { type: fstab_valid }
+      - { type: command, run: "[ \"$(blkid -s TYPE -o value {{servera.disk1}}1)\" = xfs ] && [ \"$(blkid -s TYPE -o value {{servera.disk2}}1)\" = ext4 ]", label: Both file systems still have their original types }
+diagnosis:
+  symptom: "`/srv/reports` and `/srv/media` are empty, `mount -a` prints errors, and a reboot is considered risky."
+  causes:
+    - An fstab UUID that does not exist (typo or re-created file system)
+    - The type in fstab differs from the real file system
+    - A mount point directory was deleted
+    - The fstab entry asks for a label that no file system carries
+    - An option that is not valid for this file system type
+  inspect:
+    - { run: findmnt --verify --verbose, look_for: "One [E] line per problem: unreachable source, missing target, unsupported type" }
+    - { run: "blkid; lsblk -f", look_for: "Real UUID, TYPE and LABEL of each partition; is there a file system labelled media?" }
+    - { run: "grep -E 'reports|media' /etc/fstab", look_for: "Field 1 (source), field 3 (type): compare with blkid" }
+    - { run: "ls -ld /srv/reports /srv/media", look_for: "Which directory is missing" }
+  evidence: |
+    `findmnt --verify` reports an unreachable `UUID=...` and a missing target for `/srv/reports`, and an unreachable
+    `LABEL=media` for `/srv/media`. `blkid` shows the reports partition is **xfs** (fstab says ext4) with a UUID that
+    differs in one character, and the media partition labelled **old-media**, not `media`.
+  root_cause: |
+    Two independent faults. `/srv/reports`: wrong UUID, wrong type and a deleted mount point, so the mount would fail
+    for three reasons in turn. `/srv/media`: fstab refers to `LABEL=media`, but the file system was relabelled
+    `old-media`; no file system has the requested label, so the source cannot be found. Neither entry has `nofail`, so a
+    reboot would stop in emergency mode.
+  fix: |
+    ```bash
+    blkid
+    # reports: real UUID, type xfs, create the directory
+    vim /etc/fstab        # UUID=<real uuid> /srv/reports xfs defaults 0 0
+    mkdir -p /srv/reports
+    # media: write the UUID instead of the label, with the required options
+    #   UUID=<real uuid> /srv/media ext4 defaults,noexec,nofail 0 0
+    findmnt --verify
+    systemctl daemon-reload
+    mount -a
+    ```
+  verify: "`findmnt --verify` reports no errors, `findmnt /srv/reports /srv/media` shows the right sources, `noexec` is listed for `/srv/media`, both IMPORTANT.txt files are readable, and **Check with reboot** confirms the server comes back."
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  **1. Evidence first, no changes.**
+
+  ```bash
+  findmnt --verify --verbose
+  blkid
+  lsblk -f
+  grep -E 'reports|media' /etc/fstab
+  ```
+
+  The two entries fail for different reasons, so treat them as two problems. Fixing one does not help the other.
+
+  **2. `/srv/reports`.** Copy the real UUID from `blkid` (the partition labelled `reports`, type `xfs`), correct field 1 and field 3, and create the directory.
+
+  ```bash
+  UUID=$(blkid -s UUID -o value {{servera.disk1}}1)
+  sed -i "\|/srv/reports|c UUID=$UUID /srv/reports xfs defaults 0 0" /etc/fstab
+  mkdir -p /srv/reports
+  ```
+
+  **3. `/srv/media`.** The line says `LABEL=media`, the file system is called `old-media`. Giving it the label (`tune2fs -L media DEVICE`) would work, but the task asks for the UUID, so replace the source and add the options.
+
+  ```bash
+  UUID=$(blkid -s UUID -o value {{servera.disk2}}1)
+  sed -i "\|/srv/media|c UUID=$UUID /srv/media ext4 defaults,noexec,nofail 0 0" /etc/fstab
+  ```
+
+  **4. Validate, apply, prove.**
+
+  ```bash
+  findmnt --verify
+  systemctl daemon-reload
+  mount -a
+  findmnt /srv/reports /srv/media
+  ```
+
+  **When it goes wrong**
+
+  | What you see | Cause | Fix |
+  |---|---|---|
+  | `mount: /srv/reports: mount point does not exist` | the directory is missing | `mkdir -p /srv/reports` |
+  | `wrong fs type, bad option, bad superblock` | field 3 does not match the real type | take the type from `blkid` |
+  | `can't find UUID=...` | one character differs | insert it with `blkid -s UUID -o value`, do not type it |
+  | `can't find LABEL=media` | no file system has this label | write the UUID, or relabel with `tune2fs -L` |
+  | `unknown mount option` | a misspelled option | the field is `defaults,noexec,nofail`, comma-separated, no spaces |
+  | `sed` replaced the wrong line | pattern matched more than one line | check with `grep` first and use the full mount point as the pattern |
+
+  **To start again**, use the lab's Reset button. It recreates both file systems with their data and both faults.
+
+  The grader cannot tell whether you changed the label or only the UUID line; the task asks for the UUID, and the check
+  verifies that. It also cannot tell whether you rebooted before it ran: use **Check with reboot**.
+tags: [fstab, troubleshooting, label, uuid, nofail, noexec]

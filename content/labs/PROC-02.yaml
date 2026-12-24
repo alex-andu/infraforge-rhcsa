@@ -1,0 +1,143 @@
+id: PROC-02
+title: Guided - find, prioritise and end processes
+version: 1
+mode: guided
+level: foundation
+minutes: 35
+summary: Read ps and top output column by column, find a CPU hog, lower the priority of a batch job without stopping it, start a job that survives logout, and end the hog with the right signal.
+story: |
+  The reporting server **servera** answers slowly every morning. Your lead asks you to learn the process tools on a
+  small case before the real incident: one program (`reportgen`, owned by `maria`) is using a whole CPU, a second one
+  (`indexer`) is useful but should not compete with interactive users, and a new log-compression job must be started so
+  that it keeps running when you close your terminal. Each step explains what you type and what you should see.
+objectives: [RUN-04, RUN-05]
+skills: [processes]
+commands: [ps, top, pgrep, kill, nice, jobs]
+prerequisites: []
+learning:
+  - Read the PID, USER, NI, %CPU and STAT columns and say what each one tells you
+  - Choose between SIGTERM and SIGKILL and prove the result with pgrep
+  - Tell a change of a running process (renice) from a setting at start (nice)
+  - Keep a job alive after logout with nohup
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Reporting server }
+setup:
+  - component: background-process
+    with: { name: reportgen, source: /usr/bin/sha1sum, arg: /dev/zero, user: maria }
+  - component: background-process
+    with: { name: indexer, user: root }
+  - component: background-process
+    with: { name: logsquash, count: 0 }
+tasks:
+  - id: find
+    title: Identify the hog
+    description: Find the process that uses the most CPU and write the **name of its program** into `/root/hog-name.txt` (only the name).
+    skills: [processes]
+    steps:
+      - title: Take a snapshot sorted by CPU
+        explain: |
+          `ps` prints a snapshot. `-e` selects every process, `-o` chooses the columns, and `--sort=-%cpu` sorts
+          descending (the minus sign) by CPU use. `COMM` is the program name; `NI` is the niceness.
+        command: ps -eo pid,user,ni,%cpu,stat,comm --sort=-%cpu | head -4
+        expected: |2
+              PID USER      NI %CPU STAT COMMAND
+             2210 maria      0 99.8 R    reportgen
+             2230 root       0  0.0 S    indexer
+      - title: Confirm in the live view
+        explain: |
+          `top` refreshes every three seconds. Press `P` to sort by CPU and `q` to quit. The first line shows the load
+          average; the `%Cpu(s)` line shows how much of the machine is busy and whether it is user programs (`us`) or
+          waiting for disk (`wa`).
+        command: top
+        expected: "`reportgen` at the top with about 100 %CPU, state R."
+      - title: Record the name
+        explain: The grader reads the file. Use `>` to write the single word.
+        command: echo reportgen > /root/hog-name.txt
+        expected: "No output. `cat /root/hog-name.txt` prints reportgen."
+    checks:
+      - { type: file_contains, path: /root/hog-name.txt, pattern: "^reportgen$" }
+
+  - id: renice
+    title: Make the indexer polite
+    description: The `indexer` must keep running (do not restart it) but with a **niceness of 10**.
+    skills: [processes]
+    steps:
+      - title: Find the PID
+        explain: "`pgrep -x` matches the exact name. Always look before you change a process."
+        command: pgrep -a indexer
+        expected: "2230 /usr/local/bin/indexer infinity"
+      - title: Change its niceness
+        explain: |
+          `renice` changes a **running** process. `-n 10` sets niceness 10 (higher = nicer = less CPU) and `-p` says
+          the number that follows is a PID. `nice` would only help when starting a program.
+        command: renice -n 10 -p "$(pgrep -x indexer)"
+        expected: "2230 (process ID) old priority 0, new priority 10"
+      - title: Prove it
+        command: ps -o pid,ni,comm -C indexer
+        expected: |2
+            PID  NI COMMAND
+           2230  10 indexer
+    checks:
+      - { type: command, run: "ps -o ni= -C indexer", stdout_regex: "^\\s*10\\s*$", label: "indexer runs with niceness 10" }
+
+  - id: nohup
+    title: A job that survives logout
+    description: |
+      As root, start `/usr/local/bin/logsquash 7200` in the background with a **niceness of 15**. It must keep running
+      if you close the terminal.
+    skills: [processes]
+    steps:
+      - title: Combine nice, nohup and the background
+        explain: |
+          `nice -n 15` sets the niceness at start. `nohup` makes the command ignore SIGHUP, the signal a closing
+          terminal sends. `&` puts it in the background. The two redirections send its output to `/dev/null`, otherwise
+          `nohup` creates `nohup.out`.
+        command: nohup nice -n 15 /usr/local/bin/logsquash 7200 >/dev/null 2>&1 &
+        expected: "[1] 2301"
+      - title: Check the job and its niceness
+        command: jobs -l; ps -o pid,ni,args -C logsquash
+        expected: |
+          [1]+ 2301 Running   nohup nice -n 15 /usr/local/bin/logsquash 7200 > /dev/null 2>&1 &
+            PID  NI COMMAND
+           2302  15 /usr/local/bin/logsquash 7200
+    checks:
+      - { type: command, run: "ps -o ni= -C logsquash", stdout_regex: "^\\s*15\\s*$", persistent: false, label: "logsquash runs with niceness 15" }
+
+  - id: end
+    title: End the hog the polite way
+    description: Terminate `reportgen`. Leave the program file in `/usr/local/bin` and do not touch the other processes.
+    skills: [processes]
+    steps:
+      - title: Ask nicely first (SIGTERM, 15)
+        explain: |
+          `pkill -x NAME` sends SIGTERM to every process named exactly NAME. SIGTERM lets a program clean up. Use
+          `kill -9` (SIGKILL) only when SIGTERM is ignored, because it gives the program no chance to save anything.
+        command: pkill -x reportgen
+        expected: No output.
+      - title: Prove that it is gone
+        explain: "`pgrep` prints nothing and returns exit status 1 when no process matches."
+        command: pgrep -x reportgen; echo "exit=$?"
+        expected: "exit=1"
+    checks:
+      - { type: command, run: "pgrep -x reportgen", expect_exit: 1, persistent: false, label: "No reportgen process is running" }
+      - { type: path_exists, path: /usr/local/bin/reportgen, kind: file, label: "The program file was left in place" }
+      - { type: command, run: "pgrep -x indexer", expect_exit: 0, persistent: false, label: "indexer is still running" }
+grading: { reboot: false, pass_score: 100 }
+solution: |
+  ```bash
+  ps -eo pid,user,ni,%cpu,stat,comm --sort=-%cpu | head -4
+  echo reportgen > /root/hog-name.txt
+  renice -n 10 -p "$(pgrep -x indexer)"
+  nohup nice -n 15 /usr/local/bin/logsquash 7200 >/dev/null 2>&1 &
+  pkill -x reportgen ; pgrep -x reportgen || echo gone
+  ```
+  When it goes wrong:
+
+  | Symptom | Cause | Fix |
+  |---|---|---|
+  | `renice` prints nothing useful and `NI` is unchanged | `pgrep` matched nothing, so `-p` had no PID | list with `pgrep -a indexer` first |
+  | logsquash shows `NI 0` | `nice` was left out, or `renice` was used on the wrong PID | start again with `nice -n 15` |
+  | `reportgen` comes back after `pkill` | something restarts it (not the case here) | find the supervisor, then `systemctl stop UNIT` |
+  | `pgrep -x reportgen` still prints a PID | the program ignores SIGTERM | `pkill -9 -x reportgen`, only then |
+tags: [processes, ps, top, kill, nice, renice, nohup]

@@ -8,7 +8,7 @@ summary: How Linux decides whether a process may read, write or execute a file, 
 objectives: [TOOLS-10, FS-05, SEC-02]
 skills: [permissions, umask]
 commands: [ls, stat, chmod, chown, chgrp, umask, su, find, setfacl, getfacl, chattr, lsattr]
-labs: [PERM-01, PERM-02, PERM-03, PERM-04, PERM-05]
+labs: [PERM-01, PERM-02, PERM-03, PERM-04, PERM-05, INT-15]
 terms: [permission-bits, octal-mode, special-bits, setuid, setgid, sticky-bit, umask, acl, inode, login-shell, primary-group, file-attribute, default-acl, acl-mask]
 related: [users-groups, selinux-fundamentals]
 sources:
@@ -214,6 +214,29 @@ path, so a copy or a restore does not carry it.
 4. Check the file itself for the needed bit, in the class that applies.
 5. If the classic bits allow the access, look further: an ACL and its mask (`getfacl`, read `#effective`), SELinux (`ls -Z`, AVC messages), a read-only mount (`findmnt`), or file attributes (`lsattr`, especially when even root is refused).
 
+### Worked example: from "Permission denied" to a fix
+
+**Requirement.** Members of `design` (lena, omar) must edit files in `/srv/projects/design`. `kurt` joined the team
+today but gets `Permission denied` when he opens `brand-guide.txt`.
+
+1. **Reproduce as the affected user**, so you read the real error instead of guessing: `su - kurt -c 'cat /srv/projects/design/brand-guide.txt'`.
+2. **Walk the path, top down.** `namei -l /srv/projects/design/brand-guide.txt` prints owner, group and mode of
+   `/`, `srv`, `projects`, `design` and the file on one screen. Reading needs `x` on every directory and `r` on the file.
+3. **Check the identity.** `id kurt` shows which groups he has *now*; a group added while he was logged in appears only after a new login.
+4. **Check what the classes give him.** If kurt is neither the owner nor in the file's group, he is in *others*. If he is
+   the owner, only the owner bits count, even when group and others have more.
+5. **Look below the bits** only when 2-4 are fine: `getfacl` (read `#effective`), `lsattr`, `findmnt -T PATH` for `ro`, then SELinux (`ls -Z`).
+
+| `namei -l` shows | Cause | Fix |
+|---|---|---|
+| `drwxr-xr-- root root /srv/projects` | kurt is in *others* and others lack `x` on a parent | `chmod o+x /srv/projects` (or an ACL for the group) |
+| `drwxr-x--- root root .../design` | directory group is `root`, not `design` | `chgrp design /srv/projects/design` |
+| `-rw------- kurt kurt brand-guide.txt` | the file belongs to one person, mode 600 | `chown :design FILE; chmod 660 FILE` |
+| every line looks right | membership is stale, an ACL mask narrows the entry, or an attribute is set | `id`, `getfacl`, `lsattr` in that order |
+
+Fix one cause at a time and re-test as kurt after each change; several overlapping causes look like a single problem
+until the second one appears.
+
 ## Visualize
 
 ```flow
@@ -378,6 +401,10 @@ More practice for this chapter, from step-by-step to troubleshooting:
 ACLs, default ACLs, the mask and file attributes in one realistic scenario:
 
 ::lab[PERM-05]
+
+Exam-style, several causes at once - a teammate cannot write in the team directory:
+
+::lab[INT-15]
 
 ## Quiz
 

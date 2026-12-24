@@ -28,3 +28,22 @@ components:
       zone: { type: string, default: UTC }
     script: |
       timedatectl set-timezone {{zone}}
+
+  - id: chrony-misconfigured
+    kind: fault
+    title: Time client with a dead source, the NTP client switched off and the RTC in local time
+    description: >
+      Comments out every pool line and replaces the server lines of /etc/chrony.conf with one that names a host that
+      does not resolve (timesrv.lab.invalid). It then switches the NTP client off with timedatectl set-ntp false (which
+      stops and disables chronyd) and puts the hardware clock into local time with set-local-rtc 1. Used by the time
+      troubleshooting lab; needs real-VM verification of the exact timedatectl messages.
+    script: |
+      rpm -q chrony >/dev/null || { echo "chrony is not installed in the template (docs/RHEL_TEMPLATE.md)" >&2; exit 1; }
+      sed -i -E 's/^(pool|server)[[:space:]]/#\1 /' /etc/chrony.conf
+      echo 'server timesrv.lab.invalid iburst' >> /etc/chrony.conf
+      timedatectl set-local-rtc 1 2>/dev/null || true
+      timedatectl set-ntp false
+      systemctl stop chronyd 2>/dev/null || true
+      systemctl disable chronyd 2>/dev/null || true
+    verify: |
+      grep -q '^server timesrv.lab.invalid' /etc/chrony.conf && ! systemctl is-active --quiet chronyd
