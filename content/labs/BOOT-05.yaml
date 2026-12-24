@@ -1,0 +1,88 @@
+id: BOOT-05
+title: "Locked out of a production server (exam style)"
+version: 1
+mode: independent
+level: advanced
+minutes: 35
+summary: Exam-style root password recovery on the serial console under constraints - other accounts untouched, SELinux enforcing, the correct label on /etc/shadow, and no temporary boot argument left behind.
+story: |
+  **servera** is a production server, and the only person who knew the root password has left. An operator account
+  `ops` exists and its password must keep working. You have no SSH shell: only the **serial console**, as if you stood
+  at the machine. Use the **forced restart** button next to the console tabs to reach the boot menu.
+
+  Management's rules: SELinux stays enforcing, nobody may be locked out by your change, and the server must not keep
+  any debugging setting afterwards.
+objectives: [RUN-03, RUN-01, SEC-04, USERS-04]
+skills: [boot, passwords, selinux]
+commands: [passwd, touch, restorecon, getenforce, ls, mount, grubby]
+prerequisites: [BOOT-02, TRB-04]
+requires: [console]
+learning:
+  - Interrupt the boot for a root shell and reset only the account you were asked to
+  - Keep the SELinux label of /etc/shadow correct
+  - Distinguish a one-time kernel argument from a permanent one
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Production server, ssh: false }
+setup:
+  - { component: local-users, with: { users: ops } }
+  - { component: root-password-unknown }
+tasks:
+  - id: root
+    title: Root has a known password
+    description: Set root's password to `Recovered-Root-2026` and log in as root on the console with it.
+    skills: [boot, passwords]
+    checks:
+      - { type: password_matches, user: root, password: Recovered-Root-2026 }
+
+  - id: others
+    title: Nobody else is affected
+    description: The password of `ops` must still be `Lab-Password-2026`, and the account must not be locked.
+    skills: [passwords]
+    checks:
+      - { type: password_matches, user: ops, password: Lab-Password-2026 }
+
+  - id: selinux
+    title: SELinux untouched and labels correct
+    description: SELinux must be enforcing now and in its configuration, and `/etc/shadow` must carry its correct type.
+    skills: [selinux]
+    checks:
+      - { type: selinux_mode, runtime: enforcing, config: enforcing }
+      - { type: command, run: "[ \"$(stat -c %C /etc/shadow | cut -d: -f3)\" = shadow_t ]", label: "/etc/shadow has the SELinux type shadow_t" }
+
+  - id: clean
+    title: No leftover from the recovery
+    description: No installed boot entry may carry a recovery argument (`rd.break` or `init=`), and no relabel marker may remain in the root directory.
+    skills: [boot]
+    checks:
+      - { type: kernel_arg, arg: rd.break, present: false }
+      - { type: command, run: "! grubby --info=ALL | grep '^args=' | grep -q 'init=/bin/bash'", label: "No boot entry has init=/bin/bash" }
+      - { type: path_absent, path: /.autorelabel }
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  1. **Forced restart**, then any key at the GRUB countdown. Select the entry, press `e`, go to the line starting with
+     `linux`, append ` rd.break` and press **Ctrl+X**. This edit is **one-time**: it is not saved, which is why the
+     "no leftover" task passes on its own as long as you did not run `grubby`.
+  2. In the dracut shell:
+     ```bash
+     mount -o remount,rw /sysroot
+     chroot /sysroot
+     passwd root                # Recovered-Root-2026
+     touch /.autorelabel        # policy is not loaded here, so the new /etc/shadow gets a wrong label
+     exit
+     exit
+     ```
+     The system relabels, reboots once on its own and removes `/.autorelabel`.
+  3. Log in as root on the console and check: `getenforce`, `ls -Z /etc/shadow`, `grubby --info=ALL | grep '^args='`,
+     `ls -a /`.
+
+  | When it goes wrong | Why |
+  |---|---|
+  | Password changed but login fails after the boot | `/etc/shadow` got a wrong label and `/.autorelabel` was forgotten |
+  | `passwd` says "Authentication token manipulation error" | `/sysroot` is still read-only: remount it read-write first |
+  | `ops` cannot log in | its password was reset too, or `SELINUX=` was changed |
+  | "No leftover" fails | `rd.break` was added with `grubby`, which saves it for every boot |
+
+  Needs verification on a real RHEL 10 VM: the exact text of the dracut shell prompt, how long the relabel takes
+  and that `/.autorelabel` is removed after it.
+tags: [boot, rd.break, root-password, selinux, recovery, console, exam-style]

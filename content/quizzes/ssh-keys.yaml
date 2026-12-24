@@ -152,3 +152,33 @@ questions:
     answers: ['sshd -T', 'sshd -T .*']
     example: sshd -T
     explanation: "`sshd -T` prints the configuration sshd would use, after drop-ins and defaults. `sshd -t` only checks the syntax."
+
+  - id: sk-12
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [SEC-03]
+    skills: [ssh-keys]
+    stem: |
+      `ssh -v deploy@serverb true` ends with `Authentications that can continue: password`, although a key was just installed with ssh-copy-id. What does this line tell you?
+    options:
+      - { id: a, text: "The server no longer offers public-key authentication, so the cause is in sshd's configuration, not in the key.", correct: true, why: "Only `password` remains in the list; look at `sshd -T | grep -i pubkeyauthentication` on the server." }
+      - { id: b, text: "The private key on the client has the wrong permissions.", why: "A bad client key would show up as the key not being offered, while publickey would still be listed." }
+      - { id: c, text: "authorized_keys on the server is empty.", why: "With publickey available but no matching key, publickey would still be in the list." }
+      - { id: d, text: "The client must use `-i` for every login.", why: "That changes which key is offered, not which methods the server accepts." }
+    explanation: The list names the methods the server is still willing to try. Missing `publickey` points to the server configuration (often a drop-in).
+
+  - id: sk-13
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [SEC-03, SEC-06]
+    skills: [ssh-keys, selinux]
+    stem: |
+      sshd's journal says `Authentication refused: bad ownership or modes for directory /home/deploy`. `.ssh` is 700 and `authorized_keys` is 600. Which change fixes it with the least loss of security?
+    options:
+      - { id: a, text: "`chmod g-w /home/deploy`", correct: true, why: "StrictModes refuses a key file under a home directory that group or others can write; removing the write bit is enough." }
+      - { id: b, text: "`chmod 777 /home/deploy/.ssh`", why: "More permissive, and it would be refused again." }
+      - { id: c, text: "Set `StrictModes no` in sshd_config.", why: "Removes a protection to hide a file-mode mistake." }
+      - { id: d, text: "`setenforce 0`", why: "The message is about modes, not an SELinux denial." }
+    explanation: StrictModes checks the home directory, `.ssh` and `authorized_keys`. Fix the mode; never weaken sshd.

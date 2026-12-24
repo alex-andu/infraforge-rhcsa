@@ -112,6 +112,49 @@ label (so the process may bind the port) and the firewall (so clients may reach 
 timeout or "No route to host" from the client; the SELinux error appears on the server as a service that fails to
 start. Diagnose them separately.
 
+### Worked example: one network gets more than everyone else
+
+Requirement: *"Everyone may reach the web site. Only the management network 10.20.0.0/24 may also reach port 9090."*
+
+Words first: a **zone** is a set of rules for a level of trust; a **source** is a client address range; the **default
+zone** judges traffic that no more specific zone claims. A packet is matched to a zone by its **source address first**,
+then by the **interface** it arrived on, and only then falls into the default zone.
+
+```bash
+firewall-cmd --permanent --add-service=http                       # default zone: everybody, web only
+firewall-cmd --permanent --new-zone=mgmt                           # a zone of our own
+firewall-cmd --permanent --zone=mgmt --add-source=10.20.0.0/24     # who belongs to it
+firewall-cmd --permanent --zone=mgmt --add-port=9090/tcp           # what it may use
+firewall-cmd --reload
+firewall-cmd --get-active-zones
+```
+
+Check: `--get-active-zones` now lists `mgmt` with `sources: 10.20.0.0/24` next to `public` with the interface.
+**Trap:** a source-bound zone sees its clients' traffic *instead of* the default zone, so `mgmt` must also allow `http` and
+`ssh`, or management hosts lose services everyone else keeps. A rule in a zone with no source and no interface (as in the
+FW-03 lab) never matches.
+
+### Rich rules, word by word
+
+A **rich rule** is one sentence with a condition and an action, for what services and ports cannot say.
+
+```bash
+firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.20.0.0/24" service name="http" accept'
+```
+
+| Word | Meaning |
+|---|---|
+| `rule` | starts a rule |
+| `family="ipv4"` | the address family; required when a source or destination address is used |
+| `source address="..."` | the client condition; `destination address` constrains the target instead |
+| `service name="http"` or `port port="8443" protocol="tcp"` | what the rule is about |
+| `accept` / `reject` / `drop` | the action; `reject` answers with an error, `drop` stays silent |
+| optional `log prefix="..." level="info"` | writes matches to the log |
+
+Verify with `firewall-cmd --list-rich-rules`; remove with the same text and `--remove-rich-rule`. How rich rules rank
+against ordinary services when both match (reject and drop rules are normally evaluated before accept rules) is listed
+for real-VM verification; do not rely on mixing opposite actions for one source without testing it.
+
 ## Visualize
 
 ```flow

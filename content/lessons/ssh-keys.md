@@ -8,7 +8,7 @@ summary: Log in to remote systems with key pairs instead of passwords, configure
 objectives: [SEC-03, TOOLS-04, RUN-10]
 skills: [ssh-keys, remote-access]
 commands: [ssh, ssh-keygen, ssh-copy-id, scp, sshd, systemctl]
-labs: [SSH-01, INT-13]
+labs: [SSH-01, SSH-02, INT-13]
 terms: [key-pair, authorized-keys, known-hosts, sshd-dropin, drop-in]
 related: [users-groups, firewalld, selinux-troubleshooting]
 sources:
@@ -127,6 +127,40 @@ slash: `SRC/` copies the contents, `SRC` copies the directory itself).
 
 Ownership of copied files follows the account that **writes** them. If root copies a file into `/home/deploy`, the
 copy belongs to root; run the transfer as the target user or fix it with `chown`.
+
+### When the key is installed but the login still fails
+
+A refused key is diagnosed from the **server**; the client only reports `Permission denied`. Check in this order:
+
+| Message or symptom | Layer | First command | Typical fix |
+|---|---|---|---|
+| `Authentications that can continue: password` | sshd configuration | `sshd -T \| grep -i pubkeyauthentication` | a drop-in sets `no`; the first value wins |
+| `Authentication refused: bad ownership or modes for directory ...` (in `journalctl -u sshd`) | file modes (**StrictModes**) | `ls -ld ~ ~/.ssh ~/.ssh/authorized_keys` | `chmod g-w ~`, `chmod 700 ~/.ssh`, `chmod 600 ~/.ssh/authorized_keys` |
+| Key offered, ignored, modes fine | SELinux label | `ls -Z ~/.ssh/authorized_keys`, `ausearch -m avc -ts recent` | `restorecon -Rv ~/.ssh` (type `ssh_home_t`) |
+| `Offering public key` never appears in `ssh -v` | client | `ls ~/.ssh`, `ssh -i KEY -v ...` | generate the key as the right user; point `-i` at it |
+| `Permission denied` even with a good key | account | `grep -i -E 'allowusers|allowgroups' /etc/ssh/sshd_config*`, `passwd -S USER` | user missing from AllowUsers; locked account |
+
+**StrictModes** is an sshd option (on by default) that makes sshd ignore a key file if the home directory, `.ssh` or
+`authorized_keys` can be written by someone other than the owner, because a writable file would let others add keys.
+SELinux labels matter because sshd runs confined: a file it does not expect (for example one moved in from `/tmp`, which
+keeps its label) can be unreadable to it. Whether the wrong label produces a denial for every type on RHEL 10 needs a
+real-VM check; `restorecon` is the right repair either way. Practise this chain in the troubleshooting lab below.
+
+### `~/.ssh/config`: shorten the command you type
+
+The client reads `~/.ssh/config` (mode `600`). A `Host` block gives a name to a long command line:
+
+```
+Host serverb
+    HostName 10.20.0.22
+    User deploy
+    IdentityFile ~/.ssh/id_ed25519
+    Port 22
+```
+
+After this, `ssh serverb` means `ssh -i ~/.ssh/id_ed25519 -p 22 deploy@10.20.0.22`, and `scp file serverb:/tmp/` works too.
+The file affects only your client; it never changes what the server accepts. `ssh -G serverb` prints the options ssh
+would actually use for that host, which is the client counterpart of `sshd -T`.
 
 ## Visualize
 
@@ -249,6 +283,10 @@ Set up key-based login between two servers, switch the server to keys only despi
 a report with scp.
 
 ::lab[SSH-01]
+
+Troubleshooting practice: the key is installed but ssh still asks for a password.
+
+::lab[SSH-02]
 
 ## Quiz
 

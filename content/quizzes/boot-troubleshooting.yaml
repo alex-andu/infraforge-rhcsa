@@ -147,3 +147,17 @@ questions:
       - { id: c, text: "`systemctl mask reboot.target`", why: "That would break normal reboots and does not remove the pending job." }
       - { id: d, text: "`kill -9 1`", why: "Never. Killing PID 1 can crash the machine." }
     explanation: The scheduled job is cancelled with `shutdown -c`; `/run/systemd/shutdown/scheduled` disappears.
+
+  - id: bt-q-rdbreak
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-03]
+    skills: [boot]
+    stem: You added `rd.break` by pressing `e` in the GRUB menu and recovered root access. Why is no cleanup of the boot loader needed afterwards?
+    options:
+      - { id: a, text: "The edit in the menu applies to that one boot only and is not saved", correct: true, why: "Only `grubby` or editing /etc/default/grub makes an argument permanent." }
+      - { id: b, text: "systemd removes rd.break at shutdown", why: "systemd does not edit boot entries." }
+      - { id: c, text: "dracut deletes it from grub.cfg", why: "dracut builds the initramfs and does not touch the menu." }
+      - { id: d, text: "rd.break only works with SELinux disabled", why: "It works with SELinux enforcing; you must relabel afterwards." }
+    explanation: "A leftover argument is the typical result of using `grubby --update-kernel=ALL --args=...` for a recovery."

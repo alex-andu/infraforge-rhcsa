@@ -5,42 +5,73 @@ commands:
     group: Services & boot
     skills: [systemd, boot]
     objectives: [DEPLOY-02, RUN-09, NET-03, DEPLOY-03, RUN-01, RUN-02]
-    purpose: Control systemd - start, stop and enable units, read their state, change targets, reboot and power off.
-    syntax: systemctl COMMAND [UNIT...]
+    purpose: "**system** **c**on**t**ro**l** - the client of systemd (the init system, PID 1). It starts and stops units, makes them start at boot, reads their state, switches boot targets and reboots the machine. Almost every service task on the exam uses it."
+    syntax: systemctl [--now] [--failed] [--type=TYPE] SUBCOMMAND [UNIT...]
     options:
-      - { flag: "start / stop / restart / reload UNIT", meaning: "Change the running state now (not at boot)." }
-      - { flag: "enable / disable UNIT [--now]", meaning: "Start / do not start at boot (creates or removes `.wants` symlinks). `--now` also starts or stops it." }
-      - { flag: "status UNIT", meaning: "Loaded/enabled state, active state, main PID, recent log lines." }
-      - { flag: "is-active / is-enabled / is-failed", meaning: "One-word answers, ideal for checks and scripts." }
-      - { flag: "mask / unmask", meaning: "Link the unit to /dev/null so it cannot be started at all, even manually or as a dependency." }
-      - { flag: "daemon-reload", meaning: "Re-read unit files and generators (needed after editing units or /etc/fstab)." }
-      - { flag: "get-default / set-default TARGET", meaning: "Read / change the boot target." }
-      - { flag: "isolate TARGET", meaning: "Switch the running system to a target now." }
-      - { flag: "--failed, list-units, list-unit-files", meaning: "Overviews of units." }
-      - { flag: "reboot / poweroff", meaning: "Clean reboot or shutdown." }
+      - { flag: "UNIT", meaning: "A unit name such as `httpd.service`, `sshd.socket` or `multi-user.target`. For services the `.service` suffix may be left out." }
+      - { flag: "start / stop UNIT", meaning: "RUNTIME family. Change the running state now. Nothing is written to disk, so a reboot undoes it." }
+      - { flag: "restart / reload / reload-or-restart UNIT", meaning: "RUNTIME family. `restart` = stop + start (new process, connections dropped). `reload` = ask the running process to re-read its configuration (only if the service supports it). `reload-or-restart` picks whichever works." }
+      - { flag: "enable / disable UNIT", meaning: "BOOT family. Create or remove the `.wants` symlink named in the unit's `[Install]` section. They do not start or stop anything by themselves." }
+      - { flag: "--now", meaning: "Add to `enable` or `disable` to also start or stop the unit in the same command (`enable --now` = enable + start)." }
+      - { flag: "mask / unmask UNIT", meaning: "BOOT family, the strong form. Link the unit to /dev/null so that nothing can start it - not you, not a dependency. Choose it only when the task says to prevent the service from running at all." }
+      - { flag: "status UNIT", meaning: "STATE family. Loaded/enabled state, active state, main PID, control group and the last journal lines. Run it before touching anything." }
+      - { flag: "is-active / is-enabled / is-failed UNIT", meaning: "STATE family. One word on stdout plus an exit code (0 = yes), ideal for scripts and for checking your own work." }
+      - { flag: "show UNIT [-p PROPERTY]", meaning: "STATE family. Every property of the unit as KEY=VALUE, for example `show -p ExecMainStatus,ActiveState sshd`." }
+      - { flag: "cat UNIT", meaning: "UNIT-FILE family. Print the unit file plus any drop-ins, with the path of each part. Shows what systemd really reads." }
+      - { flag: "edit UNIT [--full]", meaning: "UNIT-FILE family. Open a drop-in override in `/etc/systemd/system/UNIT.d/override.conf` (or the whole file with `--full`) and run `daemon-reload` for you." }
+      - { flag: "daemon-reload", meaning: "UNIT-FILE family. Re-read unit files and regenerate units from /etc/fstab. Needed after you edit a unit by hand; it does not restart anything." }
+      - { flag: "list-units / list-unit-files / --failed", meaning: "OVERVIEW family. `list-units` = what is loaded now; `list-unit-files` = what exists on disk with its enablement state; `--failed` = only units in the failed state. `--type=service` and `--state=` narrow the list." }
+      - { flag: "list-dependencies UNIT", meaning: "OVERVIEW family. The tree of units that UNIT pulls in or that order before it." }
+      - { flag: "reset-failed [UNIT]", meaning: "Clear the failed state and the start-rate counter after you fixed the cause." }
+      - { flag: "get-default / set-default TARGET", meaning: "TARGET family. Read / change the boot target (the link `/etc/systemd/system/default.target`). Takes effect at the next boot." }
+      - { flag: "isolate TARGET", meaning: "TARGET family. Switch the running system to a target now; the default for the next boot is untouched." }
+      - { flag: "reboot / poweroff / rescue / emergency", meaning: "POWER family. Clean reboot, shutdown, or switch to the rescue / emergency targets." }
     examples:
       - run: systemctl enable --now httpd
-        explain: Running now and at every boot - the usual exam requirement.
+        explain: Running now and at every boot - the usual exam requirement. The output line is the `.wants` symlink that makes the boot half work.
         output: Created symlink '/etc/systemd/system/multi-user.target.wants/httpd.service' → '/usr/lib/systemd/system/httpd.service'.
       - run: systemctl status sshd
-        explain: "The `Loaded:` line shows enablement (`enabled; preset: enabled`), `Active:` the runtime state."
+        explain: "The `Loaded:` line shows enablement (`enabled; preset: enabled`), `Active:` the runtime state. Two independent facts on two lines."
         output: |
           ● sshd.service - OpenSSH server daemon
                Loaded: loaded (/usr/lib/systemd/system/sshd.service; enabled; preset: enabled)
                Active: active (running) since Sun 2026-10-04 10:00:12 UTC; 2h ago
              Main PID: 912 (sshd)
-      - run: systemctl set-default multi-user.target
-        explain: Text-mode boot from now on.
-      - run: systemctl --failed
-        explain: The first command to run on a machine that "is not working".
+      - run: systemctl status inventory-agent
+        explain: "A failed unit. `status=203/EXEC` is systemd's own code (200 and above): the program never ran, so the cause is the file, its permissions or its label - look at `journalctl -u`, not at the program."
+        output: |
+          × inventory-agent.service - Inventory agent (InfraForge lab)
+               Loaded: loaded (/etc/systemd/system/inventory-agent.service; disabled; preset: disabled)
+               Active: failed (Result: exit-code) since Sun 2026-10-04 10:05:01 UTC; 3s ago
+              Process: 2210 ExecStart=/usr/local/bin/inventory-agent (code=exited, status=203/EXEC)
+             Main PID: 2210 (code=exited, status=203/EXEC)
+      - run: systemctl is-enabled chronyd; systemctl is-active chronyd
+        explain: The two halves checked separately. A unit can answer `enabled` and `inactive` (will start at boot, is not running now) or `disabled` and `active` (running now, gone after reboot).
+        output: |
+          enabled
+          inactive
+      - run: systemctl list-unit-files --state=masked
+        explain: The trap behind "it will not start and `enable` fails". Masked units point to /dev/null.
+        output: |
+          UNIT FILE                 STATE  PRESET
+          firewalld.service         masked disabled
+          1 unit files listed.
+    output: |
+      **Unit states.** `LOAD` = was the unit file read (`loaded`, `not-found`, `masked`). `ACTIVE` = `active`, `inactive`, `failed`,
+      `activating`, `deactivating`. `SUB` = the unit-type detail (`running`, `exited`, `dead`, `waiting`, `listening`, `mounted`).
+      Enablement (`list-unit-files`, `is-enabled`): `enabled`, `disabled`, `static` (no `[Install]` section, started only as a
+      dependency), `masked`, `alias`, `indirect`, `enabled-runtime`. **What changed on the system:** `start/stop` change
+      memory only; `enable/disable/mask` change symlinks under /etc/systemd/system; `set-default` rewrites `default.target`.
     verify: "`systemctl is-active UNIT; systemctl is-enabled UNIT`, and for targets `systemctl get-default`. The real proof is a reboot."
     mistakes:
-      - "`systemctl start` without `enable`: the service is gone after the next reboot."
-      - "Editing a unit or /etc/fstab and forgetting `systemctl daemon-reload`."
-      - "`systemctl isolate` changes the running system only; it does not change the default target."
-      - "Masking when the task says disable: a masked unit cannot be started even by hand."
-    related: [journalctl, ss, ps]
-    exam: Every service task has two halves - running now and enabled at boot. `enable --now` covers both.
+      - "`systemctl start` without `enable`: the service works until the next reboot, then the grader finds it dead."
+      - "`systemctl enable` without `--now`: the service starts only at the next boot, so a check made right away fails."
+      - "Editing a unit or /etc/fstab and forgetting `systemctl daemon-reload`: systemd keeps running the old definition and warns that the unit changed on disk."
+      - "`systemctl isolate` changes the running system only; the next boot still uses the old default target."
+      - "Masking when the task says disable: a masked unit cannot be started even by hand, and `enable` fails with a symlink error."
+      - "Reading only the last line of `status`: the first error in the journal is the cause, the last one is often a consequence."
+    related: [journalctl, ss, ps, dracut]
+    exam: Every service task has two halves - running now and enabled at boot. `enable --now` covers both; `is-active` and `is-enabled` prove both.
     drills:
       - id: enable-now
         prompt: Start `chronyd` now and make it start at every boot, in one command.
@@ -57,13 +88,69 @@ commands:
         answers: ['systemctl --failed', 'systemctl list-units --failed', 'systemctl list-units --state=failed', 'systemctl --state=failed']
         example: systemctl --failed
         explain: The quickest overview of what went wrong at boot.
+      - id: is-enabled
+        prompt: Print only whether `sshd` will start at boot (one word, no other output).
+        answers: ['systemctl is-enabled sshd(\.service)?']
+        example: systemctl is-enabled sshd
+        explain: "`is-enabled` answers the boot half; `is-active` answers the running half."
+      - id: show-unit-file
+        prompt: Print the unit file of `chronyd` together with any drop-in overrides.
+        answers: ['systemctl cat chronyd(\.service)?']
+        example: systemctl cat chronyd
+        explain: "`cat` shows what systemd really reads, including `/etc/systemd/system/chronyd.service.d/*.conf`."
+
+  - id: dracut
+    name: dracut
+    group: Services & boot
+    skills: [boot]
+    objectives: [RUN-03, RUN-01]
+    purpose: "Builds the **initramfs** (initial RAM file system): the small image the kernel unpacks into memory to find and mount the real root file system. `dracut` is also the name of the stage that shows the `rd.break` shell, so you meet it on the exam without typing it."
+    syntax: dracut [-f] [--add-drivers MODULES] [IMAGE [KERNEL-VERSION]]
+    options:
+      - { flag: "IMAGE", meaning: "Output file, normally `/boot/initramfs-KERNEL.img`. Without it dracut writes the image of the running kernel." }
+      - { flag: "KERNEL-VERSION", meaning: "The kernel the image is for, as printed by `uname -r`. Default: the running kernel." }
+      - { flag: "-f / --force", meaning: "Overwrite an existing image. Without it dracut refuses and keeps the old file." }
+      - { flag: "--add-drivers 'mod1 mod2'", meaning: "Put extra kernel modules in the image, for example a storage driver the root disk needs." }
+      - { flag: "--regenerate-all", meaning: "Rebuild the image of every installed kernel; useful after changing a dracut configuration file." }
+      - { flag: "-v", meaning: "Verbose: list every module added. Use it when the system does not boot after a rebuild." }
+    examples:
+      - run: dracut -f
+        explain: Rebuild the initramfs of the running kernel, for example after a storage or driver change. Silent on success.
+      - run: dracut -f /boot/initramfs-$(uname -r).img $(uname -r)
+        explain: The same with the arguments written out, so you see what the default means.
+      - run: lsinitrd /boot/initramfs-$(uname -r).img | head -5
+        explain: "Look inside an image (`lsinitrd` is the companion tool). Header lines show the size and the kernel."
+        output: |
+          Image: /boot/initramfs-6.12.0-55.el10.x86_64.img: 28M
+          ========================================================================
+          Early CPIO image
+          ========================================================================
+    output: "**What changed on the system:** one file in /boot is replaced. Nothing else. The new image is used at the **next boot**. Kernel and version strings above are illustrative; check the real name with `ls /boot`."
+    verify: "`ls -l /boot/initramfs-$(uname -r).img` shows a new time stamp; `lsinitrd` lists the module you added. The proof is a reboot."
+    mistakes:
+      - "Running `dracut` without `-f` and believing the image was rebuilt: it refuses to overwrite and prints an error."
+      - "Passing a kernel version that is not installed: dracut cannot find /lib/modules/VERSION and fails."
+      - "Rebuilding the image remotely without a console to fall back to: a bad image means the machine does not come back."
+    related: [systemctl, journalctl]
+    exam: "The exam rarely asks you to run `dracut`. You must know that `rd.break` stops the boot inside it, before the real root is mounted at /sysroot."
+    drills:
+      - id: rebuild
+        prompt: Rebuild the initramfs of the running kernel, overwriting the existing image.
+        answers: ['dracut -f', 'dracut --force', 'dracut -f /boot/initramfs-\$\(uname -r\)\.img \$\(uname -r\)']
+        example: dracut -f
+        explain: "`-f` is required to overwrite; without arguments dracut targets the running kernel."
+      - id: inspect
+        prompt: List the content of the initramfs of the running kernel (use the companion tool of dracut).
+        answers: ['lsinitrd', 'lsinitrd /boot/initramfs-\$\(uname -r\)\.img']
+        example: lsinitrd /boot/initramfs-$(uname -r).img
+        explain: "`lsinitrd` reads an image without unpacking it."
 
   - id: journalctl
     name: journalctl
     group: Services & boot
     skills: [logs, systemd]
     objectives: [RUN-07, RUN-08]
-    purpose: Read the systemd journal - every message from the kernel, services and syslog, indexed and filterable.
+    purpose: "**journal** **c**on**t**ro**l** - reads the systemd journal, the indexed log of the kernel, every service and syslog. The command you run right after `systemctl status` shows a problem, because the journal holds the full message that `status` only truncates."
     syntax: journalctl [-u UNIT] [-b [N]] [-p PRIORITY] [--since TIME] [-f] [-x] [-e]
     options:
       - { flag: "-u UNIT", meaning: "Only messages from one unit." }
@@ -74,6 +161,11 @@ commands:
       - { flag: "-x / -e", meaning: "Add explanations / jump to the end." }
       - { flag: "--list-boots", meaning: "Boots stored in the journal." }
       - { flag: "_COMM= / _PID= / _UID=", meaning: "Field matches, for example `_COMM=sshd`." }
+      - { flag: "-t TAG", meaning: "Messages with this syslog identifier (the tag written by `logger -t`, or the program name such as `sudo`)." }
+      - { flag: "-k", meaning: "Kernel messages only, the journal's version of `dmesg`; combine with `-b -1` for the previous boot." }
+      - { flag: "-o cat / -o verbose", meaning: "Output format: `cat` prints only the message text; `verbose` prints every field of each entry (PRIORITY, _SYSTEMD_UNIT, ...)." }
+      - { flag: "--no-pager", meaning: "Print to the terminal without `less`; needed when you pipe or copy the output." }
+      - { flag: "--disk-usage / --vacuum-time=T / --vacuum-size=S", meaning: "Show how much disk the journal uses / delete entries older than T or beyond size S once." }
     examples:
       - run: journalctl -u inventory-agent -b --no-pager | tail -5
         explain: The unit's messages from this boot - the first place to look when a service fails.
@@ -86,6 +178,11 @@ commands:
           IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY
            -1 5c0d3e6f0a2b4c1d9e8f7a6b5c4d3e2f Sat 2026-10-03 08:00:01 UTC Sat 2026-10-03 22:10:44 UTC
             0 1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6 Sun 2026-10-04 09:58:12 UTC Sun 2026-10-04 12:01:03 UTC
+      - run: journalctl -u orders-gateway -b -o cat --no-pager
+        explain: "Only the message text, no host and time prefix. Read from the top: the first FATAL line is the cause; later lines are consequences."
+        output: |
+          FATAL: data_dir /srv/orders-data does not exist
+    output: "A normal line is `TIME HOST IDENTIFIER[PID]: MESSAGE`, for example `Oct 04 10:05:01 servera systemd[1]: ...`. The identifier tells you who wrote it (`systemd`, `sshd`, `sudo`, your own `logger -t` tag); the number in brackets is the PID. A line prefixed with `-- Boot ...` or a gap in times marks a reboot."
     verify: "Persistent journal: `/var/log/journal/` exists and `journalctl --list-boots` shows previous boots after a reboot."
     mistakes:
       - "Expecting `-b -1` to work on a machine whose journal is only in /run (volatile)."
@@ -103,6 +200,11 @@ commands:
         answers: ['journalctl -p err -b', 'journalctl -b -p err', 'journalctl -p 3 -b', 'journalctl -b -p 3', 'journalctl -p err -b 0', 'journalctl --priority=err -b']
         example: journalctl -p err -b
         explain: Priorities are emerg(0) alert(1) crit(2) err(3) warning(4) notice(5) info(6) debug(7).
+      - id: previous-boot-kernel
+        prompt: Show only the kernel messages of the previous boot.
+        answers: ['journalctl -k -b -1', 'journalctl -b -1 -k', 'journalctl -kb -1', 'journalctl --dmesg -b -1', 'journalctl -b -1 --dmesg']
+        example: journalctl -k -b -1
+        explain: "`-k` limits to the kernel, `-b -1` selects the boot before this one (needs a persistent journal)."
 
   - id: ps
     name: ps

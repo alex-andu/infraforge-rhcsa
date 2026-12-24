@@ -7,8 +7,8 @@ level: intermediate
 summary: Reboot and shut down cleanly, choose the target a server boots into, interrupt the boot to reach rescue or emergency mode, recover from a broken /etc/fstab and reset a lost root password without disabling SELinux.
 objectives: [RUN-01, RUN-02, RUN-03, DEPLOY-03, STOR-05, RUN-07]
 skills: [boot, fstab, logs]
-commands: [systemctl, journalctl, findmnt, mount, blkid, grubby]
-labs: [TRB-01, TRB-04, BOOT-03, BOOT-04]
+commands: [systemctl, journalctl, findmnt, mount, blkid, grubby, dracut]
+labs: [TRB-01, TRB-04, BOOT-03, BOOT-04, BOOT-05]
 terms: [target, default-target, rescue-target, emergency-target, grub, kernel-command-line, initramfs, fstab, persistent-journal]
 related: [systemd-services, persistent-mounts-swap, selinux-fundamentals]
 sources:
@@ -316,6 +316,10 @@ Fix an /etc/fstab entry that would send the server into emergency mode, and prov
 More practice for this chapter, from step-by-step to troubleshooting:
 
 ::lab[TRB-04]
+
+The same recovery as an exam task, with constraints (other accounts untouched, no debugging setting left behind):
+
+::lab[BOOT-05]
 
 ## Quiz
 

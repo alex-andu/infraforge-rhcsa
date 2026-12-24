@@ -8,7 +8,7 @@ summary: Find and filter messages in the systemd journal and in the rsyslog file
 objectives: [RUN-07, RUN-08]
 skills: [logs]
 commands: [journalctl, logger, systemctl, tail, logrotate]
-labs: [LOG-01, LOG-02, TRB-03]
+labs: [LOG-01, LOG-02, INT-16, TRB-03]
 terms: [journal, persistent-journal, systemd, unit]
 related: [troubleshooting-method, boot-troubleshooting, scheduling]
 sources:
@@ -57,6 +57,23 @@ indexed journal that you read with `journalctl`.
 | `/var/log/httpd/`, `/var/log/tuned/` … | logs written by applications themselves |
 
 `logrotate` (run daily by a timer) renames and compresses old files, so `messages-20261004` is an older week.
+
+### Where the message is: a map
+
+| Question | Command | Why there |
+|---|---|---|
+| Why did this service fail? | `journalctl -u UNIT -b -o cat --no-pager` | systemd stores everything the service printed |
+| What happened just before the reboot? | `journalctl -b -1 -e` | needs a persistent journal |
+| Who logged in or used sudo? | `journalctl -t sudo`, `/var/log/secure` | authentication messages |
+| What did the kernel say (disks, drivers)? | `journalctl -k` | same as `dmesg`, but searchable by boot |
+| What was denied by SELinux? | `ausearch -m AVC -ts recent` | AVC messages also appear in the journal |
+| Is there noise hiding the cause? | `journalctl -p err -b` | filters by priority |
+
+**Worked example.** `systemctl status orders-gateway` says `status=1/FAILURE`. A status below 200 means the program
+ran and stopped by itself, so its own output is the answer: `journalctl -u orders-gateway -b -o cat` prints
+`FATAL: data_dir /srv/orders-data does not exist`. You create the directory and start again; a new message appears
+(`cannot read token file ... Permission denied`) because the program checks its prerequisites one at a time. Layered
+failures are normal: after every fix, restart and read the journal again before concluding.
 
 ### Reading the journal
 
@@ -268,6 +285,10 @@ reboots.
 More practice for this chapter, from step-by-step to troubleshooting:
 
 ::lab[TRB-03]
+
+An exam-style incident where the cause is only in the journal and one fix reveals the next failure:
+
+::lab[INT-16]
 
 ## Quiz
 
