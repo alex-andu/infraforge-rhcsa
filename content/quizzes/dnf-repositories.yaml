@@ -113,3 +113,45 @@ questions:
       - { id: d, text: "The signature is invalid.", why: "-V does not check signatures." }
     explanation: Worry about changed binaries, not edited configuration files.
 
+
+  - id: dn-90
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [SW-02]
+    skills: [dnf]
+    stem: "`rpm -q chrony` prints `chrony-4.6-2.el10.x86_64`. Which part is the release?"
+    options:
+      - { id: a, text: "2.el10", correct: true, why: "Name-Version-Release.Architecture: chrony / 4.6 / 2.el10 / x86_64." }
+      - { id: b, text: "4.6", why: "That is the upstream version." }
+      - { id: c, text: "x86_64", why: "That is the architecture." }
+      - { id: d, text: "el10 only", why: "el10 is the distribution tag inside the release field, not all of it." }
+    explanation: The release is the distributor's rebuild counter plus the distribution tag.
+
+  - id: dn-91
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SW-02]
+    skills: [dnf]
+    stem: "`dnf history` shows transaction 7 as `install -y nmap tree`, Altered 4. You only want `tree` gone. What is the precise fix?"
+    options:
+      - { id: a, text: "dnf remove -y tree", correct: true, why: "It touches only tree; undo 7 would also remove nmap and its dependencies." }
+      - { id: b, text: "dnf history undo 7", why: "Reverses the whole transaction, nmap included." }
+      - { id: c, text: "rpm -e --nodeps nmap", why: "Wrong package, and --nodeps skips dependency checks." }
+      - { id: d, text: "dnf clean all", why: "Clears cached metadata only." }
+    explanation: Run `dnf history info 7` first to see everything a transaction touched.
+
+  - id: dn-92
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SW-01]
+    skills: [dnf]
+    stem: "`dnf install -y nmap` fails with `Status code: 404 for http://repo.lab.example/rhel10/Appstream/repodata/repomd.xml`. What is wrong?"
+    options:
+      - { id: a, text: "The baseurl of the repository is wrong (here the capital letter: AppStream).", correct: true, why: "404 on repomd.xml means the URL does not hold repodata; URLs are case-sensitive." }
+      - { id: b, text: "nmap does not exist.", why: "The error names a repository, not a package." }
+      - { id: c, text: "The GPG key is missing.", why: "A key problem reads 'Public key ... is not installed'." }
+      - { id: d, text: "The package is already installed.", why: "That would say 'Nothing to do'." }
+    explanation: Fix baseurl, then `dnf clean all; dnf repolist`.

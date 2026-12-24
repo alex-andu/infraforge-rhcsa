@@ -7,8 +7,8 @@ level: advanced
 summary: A repeatable method to prove that SELinux causes a failure, read AVC denials, and choose the right persistent fix - a file-context rule, a port label or a boolean - while SELinux stays enforcing.
 objectives: [SEC-05, SEC-06, SEC-07, SEC-08, SEC-04, RUN-07]
 skills: [selinux, logs, systemd]
-commands: [ausearch, sealert, semanage, restorecon, journalctl, systemctl, curl, ss]
-labs: [SEL-TRB-01, SEL-01, SEL-03]
+commands: [ausearch, sealert, semanage, matchpathcon, restorecon, setsebool, journalctl, systemctl, curl, ss]
+labs: [SEL-TRB-01, SEL-04, SEL-01, SEL-03]
 terms: [avc, audit-log, port-label, selinux-boolean, permissive-mode, dac, fcontext-rule, domain]
 related: [selinux-fundamentals, systemd-services, firewalld]
 sources:
@@ -108,6 +108,54 @@ never the expected answer for a mislabeled file or port.
 After each fix: `getenforce` is `Enforcing`, the service starts (`systemctl restart`, `systemctl is-active`), the
 client gets the expected answer, and `ausearch -m AVC -ts recent` shows no new denials. Because problems often come
 in pairs - the first denial stops the service before it reaches the second - re-test after every fix.
+
+### Reading the AVC field by field
+
+Take a second record, this time for a file:
+
+```text
+type=AVC msg=audit(1759572310.554:431): avc:  denied  { read } for  pid=2388 comm="httpd" name="index.html" dev="vda3" ino=419431
+  scontext=system_u:system_r:httpd_t:s0 tcontext=unconfined_u:object_r:admin_home_t:s0 tclass=file permissive=0
+```
+
+| Field | Value here | What it tells you | Fix hint |
+|---|---|---|---|
+| `type=AVC` | AVC | an **a**ccess **v**ector **c**ache message: SELinux's record of a decision | search with `ausearch -m AVC` |
+| `msg=audit(1759572310.554:431)` | Unix time and an event number | when it happened; `ausearch -i` prints a readable date | use `-ts recent` or `-ts boot` to narrow |
+| `{ read }` | the operation | what the process tried to do | read, getattr, open, write: file label. `name_bind`: port label. `name_connect`: boolean or port label |
+| `comm` and `name` | `httpd`, `index.html` | which program, and which object | tells you which path to inspect |
+| `scontext` | `httpd_t` | the **s**ource: the type (domain) the process runs in | normally correct; do not change it |
+| `tcontext` | `admin_home_t` | the **t**arget: the label the object has now | this is the wrong part |
+| `tclass` | `file` | the kind of object | `file`/`dir` = label, `tcp_socket` = port or boolean |
+| `permissive=0` | blocked | 1 means it was only logged | if 1, you may be in permissive mode |
+
+Two commands finish the diagnosis: `ls -Z PATH` (the label the file has) and `matchpathcon PATH` (the label the
+policy says it should have). If they differ and `matchpathcon` prints `var_t` or `default_t`, no rule exists and you
+need `semanage fcontext` before `restorecon`.
+
+### From message to first command
+
+| What you see | Layer | First command |
+|---|---|---|
+| service does not start, `Permission denied` while binding | port label | `ausearch -m AVC -ts recent`, then `semanage port -l \| grep -w http_port_t` |
+| `403 Forbidden`, Unix permissions look fine | file label | `ls -Z PATH; matchpathcon PATH` |
+| page works but a proxied or database call fails with `503`/timeout, the target is healthy | boolean | `ausearch -m AVC -c httpd`, then `semanage boolean -l \| grep -i connect` |
+| works with `setenforce 0`, nothing in the journal | any of the three | the audit log, not the journal: `ausearch -m AVC -ts recent` |
+| works, but fails again after a reboot | a non-persistent fix | `semanage ... -l -C`, `semanage boolean -l` (current and boot values) |
+
+### Worked example: three denials in a row
+
+A site moved to `/srv/inventory` on port 8090 with a back end on port 5000. The first test fails, you fix what the
+evidence shows, and the next test fails differently. That is the normal shape of this work:
+
+| Step | Test | Evidence | Fix |
+|---|---|---|---|
+| 1 | `systemctl status httpd` shows `could not bind` | `denied { name_bind } ... unreserved_port_t ... tcp_socket` | `semanage port -a -t http_port_t -p tcp 8090`, restart |
+| 2 | `curl -I localhost:8090` gives 403 | `denied { read } ... admin_home_t ... file`, and `matchpathcon` says `var_t` | `semanage fcontext -a -t httpd_sys_content_t '/srv/inventory(/.*)?'`, `restorecon -Rv` |
+| 3 | `curl localhost:8090/api/stock` gives 503 | `denied { name_connect } ... dest=5000 ... tcp_socket` | `setsebool -P httpd_can_network_connect on` |
+
+Each fix only exposes the next denial, because httpd cannot reach step 2 before step 1 works. Practice this sequence in
+SEL-04 below.
 
 ### Denials you cannot see
 
@@ -255,6 +303,10 @@ A portal on a custom port and directory only works with SELinux off. Find both d
 More practice for this chapter, from step-by-step to troubleshooting:
 
 ::lab[SEL-03]
+
+The same method with three denials in a row (port, file label, boolean), in the order a real migration produces them:
+
+::lab[SEL-04]
 
 ## Quiz
 

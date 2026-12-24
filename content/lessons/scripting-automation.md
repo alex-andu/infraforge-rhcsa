@@ -137,12 +137,67 @@ needed, and redirect output to a log because there is no terminal. `crontab -e` 
 `30 2 * * * /usr/local/bin/backup-etc >> /var/log/backup-etc.log 2>&1`. The scheduling lesson covers cron, at and
 timers in depth.
 
+### Building a script step by step: options and exit codes
+
+Start with the job in one line, then add safety around it. The goal below is a log summary tool, `logsum [-n COUNT]
+FILE`, that prints the top source addresses of failed logins. Each version adds one idea.
+
+1. **The core pipeline**, hard-coded: `grep 'Failed password' "$1" | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' | sort | uniq -c | sort -rn | head -n 3`
+2. **An option with `getopts`** (**get** **opt**ion**s**, a shell builtin that parses `-n 5` style options). The option
+   string `':n:u:h'` means: options `n` and `u` take a value (the `:` after the letter), `h` does not, and the leading
+   `:` turns on quiet mode, where you print your own error messages. In the loop, `$opt` is the letter found,
+   `$OPTARG` its value, and after the loop `shift $((OPTIND - 1))` removes the parsed options so `$1` is the first
+   real argument.
+3. **Input checks with distinct exit codes**: `2` for wrong usage, `1` for a runtime problem such as an unreadable file.
+   Error messages go to standard error with `>&2`.
+
+```bash
+#!/bin/bash
+# logsum [-n COUNT] FILE - top source IPs of failed logins
+set -u
+usage() { echo "Usage: ${0##*/} [-n COUNT] FILE" >&2; }
+count=3
+while getopts ':n:h' opt; do
+  case $opt in
+    n) count=$OPTARG ;;
+    h) usage; exit 0 ;;
+    :) echo "option -$OPTARG needs a value" >&2; usage; exit 2 ;;
+    \?) echo "unknown option -$OPTARG" >&2; usage; exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+file=${1:-}
+[[ -n $file ]] || { usage; exit 2; }
+[[ -r $file ]] || { echo "cannot read $file" >&2; exit 1; }
+[[ $count =~ ^[0-9]+$ ]] || { echo "COUNT must be a number" >&2; exit 2; }
+grep 'Failed password' "$file" | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+' | sort | uniq -c | sort -rn | head -n "$count"
+```
+
+Running it against a six-line sample log produced these results (the script was run on a real shell):
+
+| Command | Output or message | Exit code |
+|---|---|---|
+| `logsum app.log` | `3 10.0.0.5` and `1 10.0.0.7` | 0 |
+| `logsum -n` | `option -n needs a value` and the usage line | 2 |
+| `logsum -x app.log` | `unknown option -x` | 2 |
+| `logsum -n abc app.log` | `COUNT must be a number` | 2 |
+| `logsum /nope` | `cannot read /nope` | 1 |
+| `logsum` | usage line | 2 |
+
+Check the code with `echo $?` right after the command. In an exam, a grader that runs your script usually looks at
+its output and its exit status, so keep both predictable.
+
 ### Exit-on-error options
 
 `set -e` stops the script at the first failing command, `set -u` treats unset variables as errors, and
 `set -o pipefail` makes a pipeline fail if any part fails. They are useful safety nets in long scripts, but they also
 interact with `if`, `&&` and `while` in surprising ways; for short exam scripts, explicit checks with `|| exit N` are
 clearer and easier to reason about.
+
+A concrete case: with `set -e`, a script that runs `grep -q needle /etc/hostname` and then `echo done` stops at the
+`grep` when nothing matches, and the shell exits with status 1 without printing `done`. But `grep -q needle FILE || echo "not found"`
+does not stop, because the failure is part of an `||` list and counts as handled. If you want a script to continue after
+a command that may legitimately fail, add `|| true` or test it with `if`.
 
 ## Visualize
 

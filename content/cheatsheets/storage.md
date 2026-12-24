@@ -128,7 +128,7 @@ findmnt --verify && mount -a && swapon -a
 - Man pages: `parted(8)`, `fdisk(8)`, `mkfs.xfs(8)`, `mkfs.ext4(8)`, `mkfs.fat(8)`, `mount(8)` (options), `fstab(5)`, `findmnt(8)`, `mkswap(8)`, `swapon(8)`, `systemd.mount(5)`.
 - Files: `/etc/fstab`, `/proc/partitions`, `/proc/swaps`, `/dev/disk/by-uuid/`, `/dev/disk/by-label/`.
 - Glossary: [[block-device]], [[gpt]], [[partition]], [[filesystem-uuid]], [[filesystem-label]], [[xfs]], [[ext4]], [[vfat]], [[mount-point]], [[fstab]], [[swap]].
-- Commands: [[cmd:lsblk]], [[cmd:blkid]], [[cmd:parted]], [[cmd:mkfs]], [[cmd:mount]], [[cmd:umount]], [[cmd:findmnt]], [[cmd:df]], [[cmd:mkswap]], [[cmd:swapon]].
+- Commands: [[cmd:lsblk]], [[cmd:blkid]], [[cmd:parted]], [[cmd:mkfs]], [[cmd:mount]], [[cmd:umount]], [[cmd:findmnt]], [[cmd:df]], [[cmd:mkswap]], [[cmd:swapon]], [[cmd:fdisk]], [[cmd:gdisk]], [[cmd:partprobe]], [[cmd:xfs-repair]].
 - Lessons: [GPT partitions and file systems](/learn/partitions-filesystems), [Persistent mounts and swap](/learn/persistent-mounts-swap), [Boot recovery](/learn/boot-troubleshooting) (a broken fstab).
 
 ::lab[STG-01]
@@ -136,5 +136,7 @@ findmnt --verify && mount -a && swapon -a
 ::lab[STG-05]
 
 ::lab[STG-06]
+
+::lab[STG-08]
 
 ::lab[TRB-01]

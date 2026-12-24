@@ -87,3 +87,33 @@ questions:
       - { id: c, text: "`$((pct))`", why: "87% is not a valid arithmetic expression." }
       - { id: d, text: "`${pct:-%}`", why: "That supplies a default for an empty variable." }
     explanation: "`${v%pat}` trims the end, `${v#pat}` the start, `${v:-def}` supplies a default."
+
+  - id: sa-07
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SCRIPT-04]
+    skills: [shell-scripting]
+    stem: |
+      A script parses options with `getopts ':n:h' opt`. It is run as `./s -n`. What happens in quiet mode (leading colon)?
+    options:
+      - { id: a, text: "The loop sets opt to `:` and OPTARG to `n`, so the script can print its own message.", correct: true, why: "A missing value is reported through the : case." }
+      - { id: b, text: "getopts prints its own error and sets opt to `?`.", why: "That is the behaviour without the leading colon." }
+      - { id: c, text: "The script stops with exit status 2 automatically.", why: "getopts never exits the script." }
+      - { id: d, text: "-n is treated as a normal argument.", why: "It is a declared option." }
+    explanation: "The leading `:` gives you control of error messages; exit with `2` for usage errors yourself."
+
+  - id: sa-08
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [SCRIPT-04]
+    skills: [shell-scripting]
+    stem: |
+      A script has `set -e` and runs `grep -q needle /etc/hostname` followed by `echo done`. needle is not in the file. What is the result?
+    options:
+      - { id: a, text: "The script ends after the grep with exit status 1; `done` is not printed.", correct: true, why: "grep returns 1 when nothing matches and set -e stops on it." }
+      - { id: b, text: "done is printed, because grep -q is quiet.", why: "-q only suppresses output, not the status." }
+      - { id: c, text: "The script prints done and exits with 1.", why: "It never reaches the echo." }
+      - { id: d, text: "set -e ignores grep.", why: "No command is exempt; only tested commands (if, ||, &&) are." }
+    explanation: "Use `grep -q ... || true` or an `if` when no match is acceptable."

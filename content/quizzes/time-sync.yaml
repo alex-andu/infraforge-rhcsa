@@ -70,3 +70,33 @@ questions:
       - { id: c, text: "firewall-cmd --add-service=ntp on the client", why: "Outgoing NTP needs no client firewall rule." }
       - { id: d, text: "date -s to set the time first", why: "chronyd steps or slews the clock itself." }
     explanation: Configuration, restart, enable, verify with chronyc.
+
+  - id: ts-06
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [DEPLOY-04]
+    skills: [time]
+    stem: |
+      `chronyc sources` prints `Cannot talk to daemon`, and `timedatectl` shows `NTP service: inactive`. What is the most likely cause?
+    options:
+      - { id: a, text: "The configured server is unreachable.", why: "That would show `^?` and `Reach 0`, not a missing daemon." }
+      - { id: b, text: "chronyd is stopped, for example because the NTP client was switched off with `timedatectl set-ntp false`.", correct: true, why: "`chronyc` needs the running daemon; `set-ntp true` or `systemctl enable --now chronyd` brings it back." }
+      - { id: c, text: "The time zone is wrong.", why: "The zone changes only the display." }
+      - { id: d, text: "The hardware clock is in UTC.", why: "That is the recommended setting." }
+    explanation: Daemon first, then source, then clock mode.
+
+  - id: ts-07
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [DEPLOY-04]
+    skills: [time]
+    stem: |
+      A line of `chronyc sources` reads `^? 172.25.10.99 0 6 0 - +0ns[ +0ns] +/- 0ns`. What do `Reach 0` and `LastRx -` say?
+    options:
+      - { id: a, text: "None of the last eight polls were answered, and no answer has ever been received.", correct: true, why: "Check the address, the route and that the server allows this client." }
+      - { id: b, text: "All eight polls were answered.", why: "That is Reach 377." }
+      - { id: c, text: "The source is a false ticker.", why: "That is `^x`." }
+      - { id: d, text: "The source is the selected one.", why: "That is `^*`." }
+    explanation: "`Reach` is an octal history; 0 means silence. Waiting does not help if it stays 0 after a minute."
