@@ -171,4 +171,8 @@ ls /var/log/journal/               # a directory named after /etc/machine-id
 
 ::lab[TRB-04]
 
+::lab[BOOT-05]
+
+::lab[INT-16]
+
 ::lab[BOOT-02]

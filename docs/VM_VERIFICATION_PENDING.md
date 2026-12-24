@@ -2,11 +2,29 @@
 
 Everything below was written without access to a RHEL 10 VM. Each item must be confirmed by running the commands on a lab VM; correct the lab or lesson if the result differs.
 
+## BOOT-05
+the dracut shell prompt and the `rd.break` steps (as in TRB-04); that the relabel after `touch /.autorelabel` finishes and removes `/.autorelabel`; that `grubby --info=ALL` shows no `rd.break` afterwards.
+
 ## COCKPIT-01
 `cockpit` is available from the lab mirror (AppStream) or installed in the template; the SELinux type for port 9090 is `websm_port_t` (`semanage port -l | grep 9090`); the cockpit.socket unit name and the clearing behavior of `ListenStream=`; that `curl -k` output contains the word Cockpit.
 
+## INT-16
+`systemctl status orders-gateway` shows `status=1/FAILURE` for the three layered failures; the exact `journalctl -o cat` text of each FATAL line; `runuser -u ordersgw -- cat` works for a `nologin` user; the `gateway-service-broken` component leaves the unit stopped and disabled.
+
 ## KMOD-01
 the `dummy` and `pcspkr` modules exist in the template's kernel packages (otherwise `kernel-modules-extra` is needed, which must then be installed in the template); `modprobe -c` prints `blacklist pcspkr`; the dummy interfaces are named `dummy0` and `dummy1`; a NetworkManager unmanaged state does not change that.
+
+## LVM-05 and the lvm lesson (RHEL 10.2)
+
+| Item | Command or behavior | Expected result | Evidence to collect |
+|---|---|---|---|
+| LVM-05 | solution as written, then Check with reboot | full score, both passes | grading report |
+| LVM-05 | `vgextend vgapp DISK2-partition-1` after `vgremove vgold` | accepted without `pvcreate` | command output, `pvs` |
+| LVM-05 | submit with nothing done | every task fails | grading report |
+| LVM-05 | `lvextend -L 1G` instead of `+1G` | only the size checks fail | grading report |
+| lesson, `lvextend` page | `lvextend -r` on a mounted XFS volume | `lvs` and `df -h` both show the new size; exact message lines | full output |
+| `lvreduce` page | `lvreduce -L` without `-r` on a volume with XFS | LVM refuses (newer versions) | full output, on a test volume only |
+| lesson | LVM devices file | `pvcreate` adds the new disk | `lvmdevices` before and after |
 
 ## LOG-02
 the wording of journald's startup line with the size limit (the last check greps for `200.0M`); the name of the rotated file (`app.log-YYYYMMDD` depends on `dateext`, a RHEL default in /etc/logrotate.conf); that `logrotate -f` works for a file without a SELinux label problem under /var/log/orders.
@@ -90,4 +108,17 @@ Per set (what the solution's note lists):
 | STG-08 `fstab-label-mismatch` | the lab's setup and fault | `mount -a` prints `can't find LABEL=media`; `findmnt --verify` reports the source unreachable | both outputs |
 | STG-08 | fix both lines, `mount -o remount /srv/media`, Check with reboot | pass, `noexec` listed by `findmnt /srv/media` | grading report |
 | `tune2fs -L` on a mounted ext4 | `tune2fs -L archive DEV` then `blkid` | label changes, UUID the same | the output |
+## Batch 5: networking, SSH, firewall
+
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| SSH-02 / `ssh-key-refused` | `ssh -v`, `journalctl -u sshd -b` after the fault | `bad ownership or modes for directory /home/deploy` for mode 775 | the journal line |
+| SSH-02 label | key login with `authorized_keys` as `user_tmp_t` | whether sshd is denied (AVC) or not; the graded label `ssh_home_t` is independent | `ausearch -m avc -ts recent` |
+| SSH-02 | `cat` of `10-legacy.conf` with `PubkeyAuthentication no` | `sshd -T` shows `no`; the first value wins | `sshd -T` output |
+| FW-03 | two `firewall-port-wrong-zone` faults (`work`, `dmz`) in one lab | both zones inactive; `firewall_port ... allowed: false` passes after cleanup | grading report |
+| firewalld lesson | rich rule reject/drop versus accept ordering for one source | which rule wins | `firewall-cmd --list-rich-rules` plus a test |
+| firewalld lesson | source-bound zone replaces the default zone for its clients | web site unreachable until `mgmt` allows http | `curl` before and after |
+| networkmanager lesson | `+ipv4.routes` output shape and the unreachable-gateway error text | route with `proto static`; error on a gateway outside the host's networks | `ip route`, `nmcli connection up` |
+| `dig` | `bind-utils` present in the template | `dig +short` works | `rpm -q bind-utils` |
+| `resolvectl` | not added: availability and role on RHEL 10 are unconfirmed | decide whether a card is warranted | `rpm -q systemd-resolved` |
 

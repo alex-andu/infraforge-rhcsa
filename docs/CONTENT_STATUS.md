@@ -17,11 +17,11 @@ The words/questions column gives each lesson's word count and its number of quiz
 | 4 | Permissions | permissions ~3837/15 | PERM-01…05 |
 | 5 | Running systems | processes 2100/7, systemd-services 2301/8, tuning 1707/5, scheduling 1925/7, time-sync 1776/5 | PROC-01, SYS-01…04, TUNE-01, SCHED-01, TIME-01 |
 | 6 | Software management | dnf-repositories 1796/6, flatpak 1763/5 | SW-01…05 (SW-03 ✅ verified) |
-| 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01 |
+| 7 | Networking and SSH | networkmanager 2092/8, ssh-keys 2019/8 | NET-01…03, SSH-01, SSH-02 |
 | 8 | firewalld | firewalld 1759/7 | FW-01…03 |
 | 9 | SELinux | selinux-fundamentals 2249/8, selinux-troubleshooting 2171/7, selinux-policy-modules (Beyond) 1844/4, apache-vhosts (Beyond) | SEL-01…03, SEL-TRB-01 |
 | 10 | Partitions, file systems, swap | partitions-filesystems 2241/7, persistent-mounts-swap 1994/7 | STG-01, STG-05, STG-06, STG-08, TRB-01 |
-| 11 | LVM | lvm 2048/8, lvm-snapshots (Beyond) 1683/4 | LVM-01…04 |
+| 11 | LVM | lvm ~2676/11, lvm-snapshots (Beyond) 1683/4 | LVM-01…05 |
 | 12 | NFS and autofs | nfs-autofs 1938/7 | NFS-01…03, AUTOFS-01 |
 | 13 | Shell scripting | scripting-basics 2271/7, scripting-automation 1928/6 | SCRIPT-01…04 |
 | 14 | Logs, boot, troubleshooting | troubleshooting-method 1807/5, logs-journal 1923/6, boot-troubleshooting 2869/8, bootloader 1697/5 | TRB-01…04 (TRB-04 ✅ verified), LOG-01, BOOT-02…04 |
@@ -50,7 +50,7 @@ chapter pair, each gap with a priority and the target file. They found:
 |---|---|---|
 | Guided | 21 | step-by-step |
 | Assisted | 28 | hints, no steps (SET-31 is one of them) |
-| Independent | 62 | no steps; 39 of them are task sets (SET-01..40 except SET-31) with 20 or more independent tasks each |
+| Independent | 63 | no steps; 39 of them are task sets (SET-01..40 except SET-31) with 20 or more independent tasks each |
 | Troubleshooting | 17 | fault injectors plus a diagnosis block |
 | Exam tasks | 78 | 6 for each of the 13 categories in `ExamTaskCategory` (`shared/schema.ts`); each one can also run alone as a lab |
 | Mock exams | 5 | MOCK-01 beginner, MOCK-02 intermediate, MOCK-03 realistic, MOCK-04 difficult, MOCK-05 random |
@@ -71,7 +71,7 @@ The labs are built from 82 scenario components (setup and fault scripts) and gra
 
 ## Quizzes
 
-- 276 questions over 39 quiz files, one per lesson.
+- 279 questions over 39 quiz files, one per lesson.
 - Types: single, multi, command (regex answers with a literal `example`) and order. Kinds: concept, command,
   output, scenario, order.
 - Thinnest quizzes, with 4-5 questions each: tuning, time-sync, flatpak, troubleshooting-method, bootloader,
@@ -89,13 +89,13 @@ The labs are built from 82 scenario components (setup and fault scripts) and gra
 
 ## Commands
 
-- 141 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
+- 142 commands in 10 files under `content/commands/`, each with purpose, syntax, options, examples with output,
   verification, mistakes, related commands, an exam note and drills.
 - **Missing entries** (from the gap reports):
   - shutdown, fdisk, gdisk
   - chattr, lsattr, alias, diff
   - nmtui, subscription-manager, createrepo_c
-  - pvremove, vgremove, vgreduce, resize2fs, xfs_admin, wipefs, partprobe
+  - partprobe
   - matchpathcon, last
 
 ## Interactive components

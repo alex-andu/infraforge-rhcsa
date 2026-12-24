@@ -2,13 +2,13 @@
 id: lvm
 title: Logical Volume Manager - create, extend and add swap
 module: lvm
-minutes: 55
+minutes: 70
 level: intermediate
 summary: Build physical volumes, volume groups and logical volumes, size them in extents or units, grow logical volumes and their file systems online, add capacity with new disks, and create swap on LVM.
 objectives: [STOR-02, STOR-03, STOR-04, STOR-06, FS-04]
 skills: [lvm, filesystems, swap]
-commands: [pvcreate, pvs, vgcreate, vgs, vgdisplay, vgextend, lvcreate, lvs, lvextend, lvremove, xfs-growfs, df, mkfs, mkswap, swapon]
-labs: [LVM-01, LVM-02, LVM-04]
+commands: [pvcreate, pvs, vgcreate, vgs, vgdisplay, vgextend, lvcreate, lvs, lvextend, lvreduce, lvremove, xfs-growfs, df, mkfs, mkswap, swapon]
+labs: [LVM-01, LVM-02, LVM-04, LVM-05]
 terms: [lvm, physical-volume, volume-group, logical-volume, physical-extent, xfs, ext4, swap]
 related: [partitions-filesystems, persistent-mounts-swap]
 sources:
@@ -51,6 +51,23 @@ After this lesson you can:
 Short reporting commands show each layer: `pvs`, `vgs`, `lvs`. Their long forms (`pvdisplay`, `vgdisplay`,
 `lvdisplay`) show details such as extent counts.
 
+### How the command names work
+
+You do not need to memorise a list of LVM commands. Every name is a **layer** followed by an **action**:
+
+| | create | extend | list (short / long) | release space | remove |
+|---|---|---|---|---|---|
+| **pv** physical volume | `pvcreate` | - | `pvs` / `pvdisplay` | `pvmove` (empty a PV) | `pvremove` |
+| **vg** volume group | `vgcreate` | `vgextend` | `vgs` / `vgdisplay` | `vgreduce` | `vgremove` |
+| **lv** logical volume | `lvcreate` | `lvextend` | `lvs` / `lvdisplay` | `lvreduce` | `lvremove` |
+
+The arguments follow a pattern too. The object you act on comes first, and what you add to it comes after:
+`vgextend vgweb /dev/sdc` reads "extend *vgweb* with */dev/sdc*". A logical volume is always named together with its
+group, as `vgweb/lvcontent`, because two groups may each contain a volume called `lvcontent`. The exception is
+`lvcreate -n lvcontent ... vgweb`: the volume does not exist yet, so its name is given with `-n`.
+
+If you forget an option during the exam, `lvcreate --help` lists them and `man lvcreate` has an EXAMPLES section.
+
 ### Extents and sizing
 
 A VG allocates space in **[[physical-extent|physical extents]]** (PE), 4 MiB by default. `vgcreate -s 8M` chooses
@@ -76,6 +93,14 @@ metadata is not visible until it is added with `lvmdevices --adddev` or `vgimpor
 seems to be missing.
 
 ### Extending a logical volume
+
+There are three separate sizes, and each has its own command. Most LVM confusion comes from looking at the wrong one:
+
+| Layer | Question it answers | Look with | Grow with |
+|---|---|---|---|
+| Volume group | How much space is left to hand out? | `vgs` (`VFree`) | `vgextend` |
+| Logical volume | How large is the block device? | `lvs` (`LSize`) | `lvextend` |
+| File system | How much can users store? | `df -h` (`Size`) | `xfs_growfs`, `resize2fs`, or `lvextend -r` |
 
 Growing is two operations: the LV (more extents) and the file system on it (use the new space). `lvextend -r` does
 both: it extends the LV and then calls the right tool - `xfs_growfs` for XFS, `resize2fs` for ext4 - while the file
@@ -105,6 +130,37 @@ fine in fstab; UUIDs work too.
 Remove from the top down: stop using it (umount, swapoff), delete the fstab line, `lvremove VG/LV`, then if
 required `vgremove VG` and `pvremove PV`. Leaving an fstab line for a removed LV breaks the next boot. Removing one PV
 from a VG that still has LVs on it requires moving their extents away first (`pvmove`), which is beyond the objectives.
+
+If the PV is unused (`pvs` shows `PFree` equal to `PSize`), `vgreduce VG PV` takes it out of the group. This is how a disk
+from a retired project gets a second life: remove the old LV and VG, then `vgextend` another group with the same PV. There is
+no need to run `pvremove` and `pvcreate` in between, because the label is still valid.
+
+### Worked example: from requirement to proof
+
+Requirement: *"Users report that `/srv/content` is almost full. Add 1200 MiB. The site must stay online."*
+
+**1. Translate the words.** "Add" means *by*, so the size needs a `+`. "Stay online" means no `umount`. The mount point has to
+be matched to a volume: `findmnt -no SOURCE /srv/content` prints `/dev/mapper/vgweb-lvcontent`, so the group is `vgweb` and the
+volume `lvcontent`.
+
+**2. Ask whether there is room.** `vgs vgweb` shows `VFree 420.00m`. That is less than 1200 MiB, so the group must grow first.
+
+**3. Find new space.** `lsblk -f` shows `/dev/sdc` with no partitions, no file system and no mount point: a safe candidate.
+
+**4. Work from the bottom layer up.**
+
+```console
+# pvcreate /dev/sdc
+  Physical volume "/dev/sdc" successfully created.
+# vgextend vgweb /dev/sdc
+  Volume group "vgweb" successfully extended
+# lvextend -r -L +1200M vgweb/lvcontent
+  Size of logical volume vgweb/lvcontent changed from 600.00 MiB (150 extents) to <1.76 GiB (450 extents).
+  Logical volume vgweb/lvcontent successfully resized.
+```
+
+**5. Prove it at every layer.** `lvs vgweb` shows the new volume size, `df -h /srv/content` the new file system size, and a file
+that existed before still opens. Nothing changes in `/etc/fstab`: neither the device path nor the UUID depends on the size.
 
 ## Visualize
 
@@ -186,6 +242,18 @@ notes:
   - { line: 10, text: "What is left for lvcreate/lvextend. `-l 100%FREE` would take all 1084 extents." }
 ```
 
+```annotated
+command: lvs -o +devices vgweb
+output: |
+  LV        VG    Attr       LSize   Pool Origin Data%  Meta%  Move Log Cpy%Sync Convert Devices
+  lvcontent vgweb -wi-ao----  <1.76g                                                     /dev/sdb1(0)
+  lvcontent vgweb -wi-ao----  <1.76g                                                     /dev/sdc(0)
+notes:
+  - { line: 1, text: "The empty columns from Pool to Convert belong to snapshots, thin pools and mirrors. For a plain volume they stay blank." }
+  - { line: 2, text: "`w` writeable, `a` active, `o` open (mounted). The first part of the volume is on /dev/sdb1, starting at extent 0." }
+  - { line: 3, text: "The same volume again: it continues on /dev/sdc. One LV on two disks is normal after vgextend; it also means both disks are now needed." }
+```
+
 ## Verify
 
 - `pvs`, `vgs`, `lvs` - every object exists with the expected size and VG membership.
@@ -227,6 +295,25 @@ cause: "The volume group does not have enough free extents."
 fix: "pvcreate the new disk (or a new partition), vgextend vgweb DEVICE, then lvextend -r again."
 ```
 
+```diagnose
+symptom: "vgreduce refuses to release a disk: Physical volume \"/dev/sdb1\" still in use."
+steps:
+  - { check: "Is part of the PV allocated?", run: "pvs /dev/sdb1", look_for: "PFree smaller than PSize" }
+  - { check: "Which volume is on it?", run: "lvs -o +devices", look_for: "/dev/sdb1 in the Devices column" }
+cause: "A logical volume still has extents on that disk."
+fix: "If the volume is obsolete: umount, delete its fstab line, lvremove. If it is needed: leave the disk in place (or pvmove, beyond the objectives)."
+```
+
+When you see an error, first decide which layer is speaking:
+
+| Message or symptom | Layer | First command |
+|---|---|---|
+| `Insufficient free space` | volume group is full | `vgs` |
+| `New size given ... not larger than existing size` | a `+` is probably missing | `lvs` |
+| `lvs` is right, `df` is old | file system was not grown | `df -hT` |
+| *No space left on device* | file system is full | `df -h`, then `vgs` |
+| Volume missing after a reboot | mount or fstab, rarely LVM | `lvs`, then `findmnt --verify` |
+
 ## Exam Focus
 
 > [!EXAM]
@@ -245,9 +332,13 @@ Build LVM storage from two disks with custom extents, then grow a full volume gr
 
 ::lab[LVM-02]
 
-More practice for this chapter, from step-by-step to troubleshooting:
+Then diagnose two volumes that somebody else changed:
 
 ::lab[LVM-04]
+
+Finally, work from requirements only, as in the exam: retire an old volume and give its disk to a busy one.
+
+::lab[LVM-05]
 
 ## Quiz
 

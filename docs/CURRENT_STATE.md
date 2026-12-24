@@ -1,11 +1,16 @@
 # Current state
 
-Snapshot for a fresh working session. Last updated 2026-10-08 (40 task-set labs added on branch `claude/project-thread-wflm69`, pending review; main otherwise as of PR #12).
+Snapshot for a fresh working session. Last updated 2026-12-24 (main as of PR #14, plus depth batch 1, LVM, pending review).
 Content numbers come from `npm run content:check`; test numbers from `npx vitest run`.
 
 ## Completed
 
-- **40 task-set labs SET-01..SET-40** (draft PR on branch `claude/project-thread-wflm69`): each has 20 or more
+- **Depth batch 1: LVM** (pending review). All LVM command pages rewritten (what the name stands for, arguments, options,
+  output explained column by column, two or more drills each), new `lvreduce` page, `lvm` lesson with command-name logic, a
+  worked example and a message-to-layer table, quiz lv-09..11, exam-style lab LVM-05. LVM-05 has never run on a real VM.
+  The plan for the next batches is `/mnt/project-files/infraforge-rhcsa-content/plan-aprofundare-v2.md`; the level of
+  detail to follow is `standard-detaliu.md` in the same folder.
+- **40 task-set labs SET-01..SET-40** (PR #13): each has 20 or more
   independent tasks (SET-40 has 24), mostly mode `independent` (SET-31 is `assisted` with three hints per task), all
   graded with the existing check types and again after a reboot. Topics:
   - accounts, passwords, sudo, permissions, ACLs, files and links, text tools, grep, archives, shell environment,
@@ -30,9 +35,9 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   lab orchestrator (clone → cloud-init → prepare → snapshot → grade → reset → destroy), grader with live and
   post-reboot passes, browser SSH terminal, mastery/readiness/recommendations, Romanian UI.
 - **Content stages 1-4** (PRs #2-#5). Every one of the 15 chapters meets the COMPLETE rule. Totals:
-  - 39 lessons, 6 of them Beyond RHCSA (about 58k words)
-  - 276 quiz questions, 141 commands with drills and 150 glossary terms
-  - 128 labs (88 before, plus the 40 task sets) and 78 exam tasks
+  - 39 lessons, 6 of them Beyond RHCSA (about 59k words)
+  - 279 quiz questions, 142 commands with drills and 150 glossary terms
+  - 129 labs (89 plus the 40 task sets) and 78 exam tasks
   - 5 mock exams (MOCK-05 is generated for each attempt)
   - 14 cheat sheets, 63 error entries, 27 case studies and 10 reference pages
 
@@ -62,6 +67,7 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
   stop point for which failure" table in `boot-troubleshooting`. Components `exam-boot-arg-added`,
   `exam-scheduled-reboot` and `root-password-lab`. Never run on a real VM.
 
+- **Depth batch 7 (systemctl, boot, logs)**: `systemctl` card by subcommand families, unit-state tables in the systemd lesson, `dracut` card, richer `journalctl` card and a log-location map in the logs lesson; new labs BOOT-05 (exam-style root recovery with constraints) and INT-16 (exam-style service failure with layered causes, new component `gateway-service-broken`). Neither lab has run on a real VM (see docs/VM_VERIFICATION_PENDING.md).
 - **Content expansion, batch 3**: troubleshooting labs BOOT-04 (pre-flight check before a scheduled reboot: default
   target, leftover kernel argument, mandatory mount of an optional disk) and SYS-04 (masked dependency, double
   `ExecStart=` in a drop-in, ordering vs requirement), with the component `shop-stack`. Never run on a real VM.
@@ -218,3 +224,11 @@ Four lessons flagged `beyond: true` (outside the COMPLETE rule): `apache-vhosts`
 quiz of five questions, glossary terms in `beyond-extra.yaml`, and a skill in the new BEYOND skill group. Commands
 `apachectl`, `modprobe` (with lsmod/modinfo) and `podman` carry `beyond: true`. None of it is in a mock exam or exam-task
 catalog. Never run on a real VM; each lab solution lists what to verify.
+
+### Depth batch 5 (networking, SSH, firewall)
+
+`nmcli` card extended (routes, `never-default`, object structure), new `dig` card, `ssh` card with `~/.ssh/config`. Lessons
+`networkmanager` (static route word by word, diagnosis by layers), `ssh-keys` (refused-key table, StrictModes, client
+config) and `firewalld` (source-bound zone example, rich rules word by word). New lab SSH-02 (fault component
+`ssh-key-refused`: three independent causes); FW-03 gains a third task (a second wrong-zone port, no stray rules). Six new
+quiz questions. Not run on a real VM; items are in `docs/VM_VERIFICATION_PENDING.md` (Batch 5).

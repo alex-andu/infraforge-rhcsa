@@ -63,7 +63,7 @@ modules:
     title: Networking and SSH
     summary: NetworkManager profiles, static IPv4 and IPv6, host names and name resolution, key-based SSH and secure file transfer.
     lessons: [networkmanager, ssh-keys]
-    track: [NET-02, NET-01, SSH-01, NET-03]
+    track: [NET-02, NET-01, SSH-01, NET-03, SSH-02]
 
   - id: firewall
     number: 8
@@ -97,7 +97,7 @@ modules:
     lessons:
       - lvm
       - lvm-snapshots
-    track: [LVM-01, LVM-02, LVM-04, LVM-03]
+    track: [LVM-01, LVM-02, LVM-04, LVM-05, LVM-03]
 
   - id: network-storage
     number: 12
@@ -122,7 +122,7 @@ modules:
       - logs-journal
       - boot-troubleshooting
       - bootloader
-    track: [TRB-03, LOG-01, TRB-02, TRB-01, BOOT-02, TRB-04]
+    track: [TRB-03, LOG-01, TRB-02, TRB-01, BOOT-02, TRB-04, INT-16, BOOT-05]
 
   - id: exam-prep
     number: 15

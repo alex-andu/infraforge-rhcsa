@@ -88,6 +88,7 @@ Guidelines:
 | `network.yaml` | `nm-profile-modify` | fault | NetworkManager profile property changed | name, property, value, down |
 | `network.yaml` | `firewall-runtime-only` | fault (volatile) | Firewall service allowed at runtime only | service, zone |
 | `network.yaml` | `firewall-port-wrong-zone` | fault | Port opened in the wrong firewall zone | port, protocol, zone |
+| `network.yaml` | `ssh-key-refused` | fault | Key login refused: drop-in disables pubkeys, group-writable home, wrong SELinux type on authorized_keys | user, dropin |
 | `network.yaml` | `fstab-line` | fault (volatile) | Verbatim /etc/fstab line for a mount point | mountpoint, line |
 | `network.yaml` | `autofs-map` | setup | autofs master entry and map | root, map, entries, master, options, enable |
 | `network.yaml` | `net-autofs-missing-map` | fault | autofs master entry points to a missing map | master, wrong_map |
