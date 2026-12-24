@@ -5,6 +5,7 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Completed
 
+- **Content depth batch 4 (SELinux and web, PR pending):** `matchpathcon` page; `setenforce`, `chcon`, `setsebool` with output; AVC field-by-field and message-to-fix tables in `selinux-troubleshooting`; quiz st-08..st-10; lab SEL-04 and component `httpd-api-proxy`. SEL-04 has not run on a real VM (see `docs/VM_VERIFICATION_PENDING.md`).
 - **40 task-set labs SET-01..SET-40** (draft PR on branch `claude/project-thread-wflm69`): each has 20 or more
   independent tasks (SET-40 has 24), mostly mode `independent` (SET-31 is `assisted` with three hints per task), all
   graded with the existing check types and again after a reboot. Topics:

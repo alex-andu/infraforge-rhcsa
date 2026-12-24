@@ -81,7 +81,7 @@ modules:
       - selinux-troubleshooting
       - selinux-policy-modules
       - apache-vhosts
-    track: [SEL-01, SEL-03, SEL-TRB-01, SEL-02]
+    track: [SEL-01, SEL-03, SEL-TRB-01, SEL-04, SEL-02]
 
   - id: storage
     number: 10

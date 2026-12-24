@@ -79,3 +79,13 @@ Per set (what the solution's note lists):
 - **SET-38** the named booleans and port types exist in the RHEL 10 policy; `semanage port -l -C` format for ranges; `selinux-port-missing` really makes httpd fail on 8090.
 - **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
 - **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
+
+## SEL-04 and the SELinux command pages (batch 4)
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| Port 5000 type | `semanage port -l \| grep -w 5000` | not `http_port_t` (expected `commplex_main_port_t`), so the proxy is denied | output |
+| Denial at the start | `ausearch -m AVC -ts recent -c httpd` after the faults | `name_bind` on 8090, later `name_connect` with `dest=5000` | audit lines |
+| Proxy modules | `httpd -M \| grep proxy` | `proxy_module` and `proxy_http_module` loaded by `conf.modules.d/00-proxy.conf` | output |
+| Boolean fix | `setsebool -P httpd_can_network_connect on`, then `curl /api/stock` | HTTP 200, body `42 items in stock` | curl output |
+| Back end unit | `systemctl status inventory-api` | active, runs under an unconfined domain and reads `/opt/inventory-api` | status |
+| AVC / `matchpathcon` wording | examples in `content/commands/security.yaml` | field order and `matchpathcon` output match the pages | output |

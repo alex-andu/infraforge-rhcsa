@@ -98,3 +98,61 @@ questions:
     answers: ['semanage port -a -t ssh_port_t -p tcp 2222', 'semanage port -a -p tcp -t ssh_port_t 2222', 'semanage port --add --type ssh_port_t --proto tcp 2222']
     example: semanage port -a -t ssh_port_t -p tcp 2222
     explanation: sshd_t may bind ports of type ssh_port_t.
+
+  - id: st-08
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SEC-06, SEC-05]
+    skills: [selinux]
+    context: |
+      ```text
+      # ls -Z /srv/inventory/index.html
+      unconfined_u:object_r:admin_home_t:s0 /srv/inventory/index.html
+      # matchpathcon /srv/inventory/index.html
+      /srv/inventory/index.html       system_u:object_r:var_t:s0
+      # restorecon -Rv /srv/inventory
+      Relabeled /srv/inventory/index.html from unconfined_u:object_r:admin_home_t:s0 to unconfined_u:object_r:var_t:s0
+      ```
+    stem: The page still returns 403 after restorecon. What is the reason and the next step?
+    options:
+      - { id: a, text: "No file-context rule exists for the directory, so restorecon applied the generic `var_t`; add `semanage fcontext -a -t httpd_sys_content_t '/srv/inventory(/.*)?'` and run restorecon again.", correct: true, why: "matchpathcon already showed the policy's answer was var_t; restorecon cannot invent a better one." }
+      - { id: b, text: "restorecon needs the -F flag to change the type.", why: "-F resets user and role parts, it does not choose a new type." }
+      - { id: c, text: "Run `chcon -t httpd_sys_content_t` and stop, it is faster.", why: "It works until the next relabel and is not persistent." }
+      - { id: d, text: "Run `setenforce 0`.", why: "That hides the problem and fixes nothing." }
+    explanation: The rule comes first, then restorecon. matchpathcon tells you before you run restorecon whether a rule exists.
+
+  - id: st-09
+    type: single
+    kind: scenario
+    level: advanced
+    objectives: [SEC-08, SEC-05]
+    skills: [selinux]
+    stem: "A reverse proxy page returns 503. Running `curl` from the shell to the back end on 127.0.0.1:5000 works. The AVC says `denied { name_connect } ... comm=\"httpd\" ... dest=5000 ... tclass=tcp_socket`. What is the most appropriate persistent fix?"
+    options:
+      - { id: a, text: "`setsebool -P httpd_can_network_connect on`", correct: true, why: "httpd is making an outgoing connection, which this boolean permits." }
+      - { id: b, text: "`semanage fcontext -a -t httpd_sys_content_t '/srv(/.*)?'`", why: "The class is tcp_socket, not a file." }
+      - { id: c, text: "`systemctl restart httpd` and nothing else", why: "A restart changes nothing about the policy decision." }
+      - { id: d, text: "`firewall-cmd --add-port=5000/tcp`", why: "The connection is local and the denial is SELinux's, not the firewall's." }
+    explanation: "name_connect from a service domain to a port that is not one of its normal targets: a boolean (or a port label that httpd may connect to). Read the class and action, not the service name."
+
+  - id: st-10
+    type: single
+    kind: output
+    level: intermediate
+    objectives: [SEC-08]
+    skills: [selinux]
+    context: |
+      ```text
+      # setsebool httpd_can_network_connect on
+      # semanage boolean -l | grep httpd_can_network_connect
+      httpd_can_network_connect     (on   ,  off)  Allow HTTPD scripts and modules to connect to the network using TCP.
+      ```
+    stem: What happens at the next reboot?
+    options:
+      - { id: a, text: "The boolean returns to off, because the second value (boot default) is off.", correct: true, why: "The first value is the running state, the second the saved one; -P writes both." }
+      - { id: b, text: "It stays on, because the first value is on.", why: "That is the current runtime value only." }
+      - { id: c, text: "It stays on, because getsebool reports on.", why: "getsebool shows the same running value." }
+      - { id: d, text: "The system is relabeled.", why: "Booleans have nothing to do with labels." }
+    explanation: Always use -P unless the task asks for a temporary change, and confirm with `semanage boolean -l`, which shows both values.
+
