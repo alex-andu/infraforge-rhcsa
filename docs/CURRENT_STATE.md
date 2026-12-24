@@ -5,6 +5,7 @@ Content numbers come from `npm run content:check`; test numbers from `npx vitest
 
 ## Completed
 
+- **Depth batch 3 (users, sudo, permissions):** new pages for `groupmod`, `groupdel`, `last`; examples with output for `chage`, `chmod`, `setfacl`, `chattr`, `umask`; sudoers-line and permission-denied sections in the lessons; 6 quiz questions; troubleshooting lab INT-15 (not run on a VM, see `docs/VM_VERIFICATION_PENDING.md`).
 - **40 task-set labs SET-01..SET-40** (draft PR on branch `claude/project-thread-wflm69`): each has 20 or more
   independent tasks (SET-40 has 24), mostly mode `independent` (SET-31 is `assisted` with three hints per task), all
   graded with the existing check types and again after a reboot. Topics:

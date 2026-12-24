@@ -79,3 +79,12 @@ Per set (what the solution's note lists):
 - **SET-38** the named booleans and port types exist in the RHEL 10 policy; `semanage port -l -C` format for ranges; `selinux-port-missing` really makes httpd fail on 8090.
 - **SET-39** the listed ports are `http_port_t` by default; `ServerTokens Prod` yields `Server: Apache`; TRACE returns 405 with `TraceEnable off`; an uncommented `DocumentRoot` in `httpd.conf`.
 - **SET-40** the cron check pattern against how `crontab -e` stores `30 3 * * 1`; `throughput-performance` exists; the `archive` check accepts `etc/hosts`.
+
+## INT-15 (and the users/permissions depth batch)
+| Item | Command | Expected result | Evidence |
+|---|---|---|---|
+| Start state | `id dana`, `ls -ld /srv/teams/ops`, `getfacl /srv/teams/ops/oncall.txt`, `ls /etc/sudoers.d` | dana only in `docs`; directory `drwxr-s---`; entry `user:dana:rw-` with `#effective:r--`; file `ops.conf` | output of the four commands after Start |
+| sudo drop-in with a dot | `sudo -l -U dana` before and after `mv ops.conf ops` | empty before, the `chronyd` rule after (wording of the header to be noted) | both outputs |
+| Task failures | submit without changes | every task fails | grading report |
+| Full solution | the commands in the lab solution, then reboot | pass score 100, also after reboot | report |
+| Examples in `groupmod`, `groupdel`, `last`, `chage`, `setfacl`, `chattr` | run each example | output as in the command page; the wording of `groupdel` and `last` columns may differ | pasted output |
