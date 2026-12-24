@@ -121,3 +121,32 @@ questions:
       - { id: c, text: "defaults,nofail", why: "nofail only lets boot continue if the device is missing." }
       - { id: d, text: "noauto,user", why: "These change who may mount and when." }
     explanation: Apply it live with `mount -o remount /srv/archive`.
+
+  - id: pf-10
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [STOR-01]
+    skills: [partitions]
+    stem: |
+      You create `/dev/sdb2` in fdisk and write with `w`. fdisk prints `Re-reading the partition table failed` and `The kernel still uses the old table`. `mkfs.xfs /dev/sdb2` says the device does not exist. What now?
+    options:
+      - { id: a, text: "Run `partprobe /dev/sdb`, check with `lsblk /dev/sdb`, then format.", correct: true, why: "The table on the disk is right; the kernel must read it again." }
+      - { id: b, text: "Run `fdisk /dev/sdb` again and create the partition a second time.", why: "The partition already exists on the disk." }
+      - { id: c, text: "Run `xfs_repair /dev/sdb`.", why: "That repairs a file system, and there is none yet." }
+      - { id: d, text: "Run `wipefs -a /dev/sdb`.", why: "That erases signatures, including the new table." }
+    explanation: "The message tells you the cause: the kernel holds the old table. `partprobe` asks it to re-read."
+
+  - id: pf-11
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [FS-01]
+    skills: [filesystems]
+    stem: A mount of an XFS partition fails with `wrong fs type, bad option, bad superblock`. What is the right first command?
+    options:
+      - { id: a, text: "`blkid /dev/sdb1`", correct: true, why: "It shows whether the partition really carries XFS (or any file system). Most such failures are a wrong type in the command or fstab." }
+      - { id: b, text: "`xfs_repair -L /dev/sdb1`", why: "`-L` discards the log; it is a last resort, not a first step." }
+      - { id: c, text: "`fsck /dev/sdb1`", why: "`fsck.xfs` does nothing; XFS is repaired with `xfs_repair`." }
+      - { id: d, text: "`mkfs.xfs -f /dev/sdb1`", why: "That erases the data." }
+    explanation: "Diagnose before repairing: check the type with `blkid`, then use `xfs_repair -n` on the unmounted device if the type is right."
