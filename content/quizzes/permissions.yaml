@@ -236,3 +236,33 @@ questions:
       - { id: c, text: "`mv app.log old.log`", why: "Renaming is refused." }
       - { id: d, text: "`rm app.log`", why: "Deleting is refused." }
     explanation: "Append-only keeps a log from being rewritten or removed, even by its owner, until someone with the right privilege runs `chattr -a`."
+
+  - id: pm-16
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [FS-05]
+    skills: [permissions]
+    stem: |
+      `getfacl report.txt` shows `user:gareth:rw-  #effective:r--` and `mask::r--`. What happened and how do you restore his write access without removing his entry?
+    options:
+      - { id: a, text: "gareth is not in the file's group; add him with `usermod -aG`.", why: "A named ACL entry does not depend on group membership." }
+      - { id: b, text: "A `chmod` on the file lowered the mask; raise it with `setfacl -m m::rw report.txt`.", correct: true, why: "With an ACL, the group digit of chmod is the mask, and it caps every named entry." }
+      - { id: c, text: "The entry is invalid and must be recreated with `setfacl -b`.", why: "`-b` removes all extended entries, including the one he needs." }
+      - { id: d, text: "SELinux caused it; run `restorecon`.", why: "SELinux messages are AVC denials, not an `#effective` comment." }
+    explanation: "Read the `#effective` comment: it is what the user really gets."
+
+  - id: pm-17
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [FS-05, TOOLS-10]
+    skills: [permissions]
+    stem: |
+      A directory shows `drwxr-s---. 2 eli ops`. Members of `ops` can list it and read files but cannot create files. Which command fixes it while keeping new files in group `ops`?
+    options:
+      - { id: a, text: "`chmod 750 /srv/teams/ops`", why: "That drops setgid and still has no group write." }
+      - { id: b, text: "`chmod 2770 /srv/teams/ops`", correct: true, why: "The group gets `w`, the leading 2 keeps setgid." }
+      - { id: c, text: "`chmod 777 /srv/teams/ops`", why: "It gives write access to everybody." }
+      - { id: d, text: "`chmod o+w /srv/teams/ops`", why: "That opens the directory to others, not to the group." }
+    explanation: "Read the mode letter by letter: `rwx` for owner, `r-s` for group (read, execute, setgid), nothing for others."
