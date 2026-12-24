@@ -4,14 +4,16 @@ version: 1
 mode: troubleshooting
 level: intermediate
 minutes: 35
-summary: A website that only survives until the next reload and an API port opened in a zone that never sees traffic. Find both from the firewall's runtime and permanent configurations and fix them for good.
+summary: A website that only survives until the next reload, plus two ports opened in zones that never see traffic. Find them from the firewall's runtime and permanent configurations and fix them for good.
 story: |
   servera and its twin were set up by the same contractor: a website on port 80 and an order API on
   **8443/tcp**. The twin was rebooted for patching last night and its website vanished from the network; the API has
   never been reachable on either machine, "although the port is open, I checked".
 
   servera has not been rebooted yet. Make sure the website survives the next reboot and the API becomes reachable
-  from the lab network - with firewalld running and the default zone unchanged. Clients test from **serverb**.
+  from the lab network - with firewalld running and the default zone unchanged. A metrics exporter on **9100/tcp**
+  has the same complaint from the monitoring team, and the contractor's notes say the port was "opened already". The
+  security team also wants **no stray rules** left in zones that serve no traffic. Clients test from **serverb**.
 objectives: [SEC-01, NET-04]
 skills: [firewalld]
 commands: [firewall-cmd, ss, curl, systemctl]
@@ -28,9 +30,11 @@ topology:
 setup:
   - { node: servera, component: httpd-site, with: { content: InfraForge shop front page } }
   - { node: servera, component: tcp-service, with: { name: order-api, port: 8443, directory: /srv/order-api, message: order API ready } }
+  - { node: servera, component: tcp-service, with: { name: metrics-exporter, port: 9100, directory: /srv/metrics, message: metrics ready } }
 faults:
   - { node: servera, component: firewall-runtime-only, with: { service: http } }
   - { node: servera, component: firewall-port-wrong-zone, with: { port: 8443, protocol: tcp, zone: work } }
+  - { node: servera, component: firewall-port-wrong-zone, with: { port: 9100, protocol: tcp, zone: dmz } }
 tasks:
   - id: website-persistent
     title: The website survives a reboot
@@ -59,6 +63,21 @@ tasks:
       - { type: tcp_reachable, host: servera, port: 8443, from: serverb }
       - { type: firewall_default_zone, zone: public }
       - { type: firewall_running }
+  - id: metrics-clean
+    title: Metrics port reachable, no stray rules
+    description: |
+      TCP port **9100** must be open in servera's default zone (runtime and permanent) and reachable from serverb. The
+      `dmz` and `work` zones must hold no port rules in the permanent configuration afterwards.
+    skills: [firewalld]
+    hints:
+      - "Same symptom as the API, and possibly the same kind of cause. List the ports of **every** zone, not only the active one: `firewall-cmd --list-all-zones`."
+      - "`firewall-cmd --permanent --zone=NAME --list-ports` reads one zone's stored configuration."
+      - "Removing a stray rule is a separate step from adding the right one. Do both, then `firewall-cmd --reload`."
+    checks:
+      - { type: firewall_port, port: 9100, protocol: tcp, runtime: true, permanent: true }
+      - { type: tcp_reachable, host: servera, port: 9100, from: serverb }
+      - { type: firewall_port, port: 9100, protocol: tcp, zone: dmz, permanent: true, allowed: false }
+      - { type: firewall_port, port: 8443, protocol: tcp, zone: work, permanent: true, allowed: false }
 diagnosis:
   symptom: From serverb the website answers but the API on 8443 does not. On the twin, which was rebooted, the website is gone as well.
   causes:
@@ -85,6 +104,8 @@ diagnosis:
     firewall-cmd --permanent --add-service=http
     firewall-cmd --permanent --add-port=8443/tcp
     firewall-cmd --permanent --zone=work --remove-port=8443/tcp
+    firewall-cmd --permanent --add-port=9100/tcp
+    firewall-cmd --permanent --zone=dmz --remove-port=9100/tcp
     firewall-cmd --reload
     ```
   verify: |
@@ -99,6 +120,9 @@ solution: |
   firewall-cmd --permanent --zone=work --list-ports                        # 8443/tcp - wrong zone
   firewall-cmd --permanent --zone=work --remove-port=8443/tcp
   firewall-cmd --permanent --add-port=8443/tcp
+  firewall-cmd --permanent --zone=dmz --list-ports                         # 9100/tcp - the same mistake again
+  firewall-cmd --permanent --zone=dmz --remove-port=9100/tcp
+  firewall-cmd --permanent --add-port=9100/tcp
   firewall-cmd --reload
   firewall-cmd --list-all
   ```

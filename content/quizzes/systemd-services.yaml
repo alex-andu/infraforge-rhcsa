@@ -111,3 +111,31 @@ questions:
     answers: ['ss -(?=[tlnp]*t)(?=[tlnp]*l)(?=[tlnp]*n)(?=[tlnp]*p)[tlnp]{4}', 'ss -t -l -n -p']
     example: ss -tlnp
     explanation: t = TCP, l = listening, n = numeric, p = process.
+
+  - id: sd-q-states
+    type: single
+    kind: concept
+    level: intermediate
+    objectives: [RUN-09]
+    skills: [systemd]
+    stem: "`systemctl is-enabled chronyd` prints `enabled` and `systemctl is-active chronyd` prints `inactive`. What is true?"
+    options:
+      - { id: a, text: "It will start at the next boot but is not running now", correct: true, why: "Enablement and active state are independent." }
+      - { id: b, text: "It is running and will not survive a reboot", why: "That is `active` with `disabled`." }
+      - { id: c, text: "The unit is masked", why: "A masked unit reports `masked` from `is-enabled`." }
+      - { id: d, text: "The unit file is missing", why: "A missing unit gives `not-found` and an error." }
+    explanation: "`systemctl enable --now` sets both halves; `start` only the running half."
+
+  - id: sd-q-family
+    type: single
+    kind: concept
+    level: foundation
+    objectives: [RUN-09]
+    skills: [systemd]
+    stem: After you edit a unit file by hand, which command makes systemd read it again, without restarting the service?
+    options:
+      - { id: a, text: "systemctl daemon-reload", correct: true, why: "It re-reads unit files; restart the service afterwards to use the change." }
+      - { id: b, text: "systemctl reload UNIT", why: "That asks the service to re-read its own configuration, not systemd's unit file." }
+      - { id: c, text: "systemctl enable UNIT", why: "It only manages the boot symlink." }
+      - { id: d, text: "systemctl reset-failed", why: "It clears a failed state; it does not read files." }
+    explanation: "`daemon-reload` is in the unit-file family, `reload` in the runtime family."
