@@ -1,0 +1,175 @@
+id: INT-15
+title: "Dana's first week: one report, four causes (troubleshooting)"
+version: 1
+mode: troubleshooting
+level: advanced
+minutes: 50
+summary: A new operations engineer cannot write in the team directory, cannot edit the on-call file and cannot restart a service. The causes sit in three different areas - group membership, an ACL mask and a sudoers drop-in - and fixing one hides the next. Find each cause by testing as the affected user, and fix it without opening anything to everyone.
+story: |
+  `dana` joined the operations team on Monday. HR asked for her to be added to the group `ops`, and she is also in `docs`, because she
+  writes the team's documentation. Today she reports three things on **servera**: she "cannot do anything" in `/srv/teams/ops`, she
+  cannot save `oncall.txt` even though the lead (`eli`) gave her write access to it last week, and the sudo rule that lets her
+  restart `chronyd` does not work. A colleague tried to help by running a few commands from memory, and nobody wrote down which.
+  `eli` owns the directory and is the team lead. The outsider `zed` has an account on the server and must keep seeing nothing of
+  the team's work.
+objectives: [USERS-03, USERS-04, FS-05, TOOLS-10]
+skills: [users, groups, permissions, sudo]
+commands: [id, getent, usermod, gpasswd, ls, chmod, getfacl, setfacl, sudo, visudo, su]
+prerequisites: [USR-02, PERM-04, INT-11]
+learning:
+  - Test as the affected user and read the exact error before changing anything
+  - Tell a replaced group list from a missing one, and restore it without losing the other groups
+  - Recognise an ACL entry that exists but is capped by the mask
+  - Find why a sudoers file that parses cleanly grants nothing
+  - Keep a fix narrow so that an outsider still sees nothing
+topology:
+  nodes:
+    - { name: servera, template: rhel10-rhcsa-base, role: Operations server }
+setup:
+  - component: local-users
+    with: { users: dana eli, group: ops }
+  - component: local-users
+    with: { users: dana, group: docs }
+  - component: local-users
+    with: { users: zed }
+  - component: directory
+    with: { path: /srv/teams, mode: "0755" }
+  - component: directory
+    with: { path: /srv/teams/ops, owner: eli, group: ops, mode: "2770" }
+  - component: file-content
+    with: { path: /srv/teams/ops/oncall.txt, content: "On-call this week: eli", owner: eli, group: ops, mode: "0660" }
+  - component: sudoers-dropin
+    with: { name: ops.conf, content: "dana ALL=(root) NOPASSWD: /usr/bin/systemctl restart chronyd" }
+faults:
+  - { component: user-groups-replaced, with: { user: dana, groups: docs } }
+  - { component: file-mode, with: { path: /srv/teams/ops, mode: "2750", owner: eli } }
+  - { component: acl-mask-narrowed, with: { path: /srv/teams/ops/oncall.txt, user: dana, perms: rw, mode: "0640" } }
+tasks:
+  - id: membership
+    title: dana is in ops again and still in docs
+    description: |
+      `dana` must be a member of both `ops` and `docs`. Her primary group stays `dana`. Nobody else's groups change.
+    skills: [groups]
+    hints:
+      - "Run `id dana` and compare it with the story. Which of the two groups is missing, and what does that tell you about the command somebody ran?"
+      - "A command that *sets* the supplementary list instead of adding to it leaves exactly the groups that were named in it."
+      - "You want to add one group and keep the other: the append option of `usermod`, or `gpasswd -a`."
+    checks:
+      - { type: group_member, user: dana, group: ops }
+      - { type: group_member, user: dana, group: docs }
+      - { type: command, run: "[ \"$(id -gn dana)\" = dana ]", label: "dana's primary group is still dana" }
+      - { type: command, run: "[ \"$(getent group ops | cut -d: -f4)\" = eli,dana ] || [ \"$(getent group ops | cut -d: -f4)\" = dana,eli ]", label: "ops has exactly eli and dana" }
+
+  - id: team-directory
+    title: The team directory works as a team directory
+    description: |
+      Members of `ops` can create and change files in `/srv/teams/ops`, and every new file belongs to the group `ops`. `eli` stays the
+      owner. Users outside the team, `zed` included, get no access at all.
+    skills: [permissions]
+    hints:
+      - "As dana (`su - dana -c ...`), try to create a file in the directory. Read the message, then `ls -ld` the directory."
+      - "Compare the three digits and the special bit with what a team directory needs. Two things differ from a working team directory."
+      - "Do not use a recursive `chmod 777`. Compare the directory with `/srv/teams` and with what zed should be allowed."
+    checks:
+      - { type: owner, path: /srv/teams/ops, user: eli, group: ops }
+      - { type: mode, path: /srv/teams/ops, mode: "2770" }
+      - { type: command, as_user: dana, run: "f=$(mktemp -p /srv/teams/ops .chk.XXXXXX) && g=$(stat -c %G \"$f\"); rm -f \"$f\"; [ \"$g\" = ops ]", label: "dana creates a file in the directory and it belongs to ops" }
+      - { type: command, as_user: zed, run: "! ls /srv/teams/ops >/dev/null 2>&1", label: "zed cannot list the directory" }
+
+  - id: oncall
+    title: The on-call file can be edited by dana
+    description: |
+      `dana` must be able to edit `/srv/teams/ops/oncall.txt` through the access that `eli` gave her on that file (do not delete her
+      entry and do not give the file to her). `eli` must still be able to edit it too, `zed` must not read it, and its content must not change.
+    skills: [permissions]
+    hints:
+      - "`getfacl` on the file. Does dana have an entry? Read the comment at the end of her line."
+      - "The word after `#effective:` is what she really gets. Which line of the `getfacl` output limits it?"
+      - "Anything that edits the group bits of a file with an ACL changes that limiting line. Restoring it is one `setfacl` or one `chmod`."
+    checks:
+      - { type: command, as_user: dana, run: "test -w /srv/teams/ops/oncall.txt", label: "dana can write to oncall.txt" }
+      - { type: command, run: "getfacl -p /srv/teams/ops/oncall.txt | grep -q '^user:dana:rw-'", label: "dana's own ACL entry is still there" }
+      - { type: command, as_user: eli, run: "test -w /srv/teams/ops/oncall.txt", label: "eli can still edit the file" }
+      - { type: command, as_user: zed, run: "! cat /srv/teams/ops/oncall.txt >/dev/null 2>&1", label: "zed cannot read it" }
+      - { type: file_contains, path: /srv/teams/ops/oncall.txt, pattern: "On-call this week: eli", fixed: true, label: "The content is unchanged" }
+
+  - id: sudo
+    title: dana can restart chronyd, nothing else
+    description: |
+      `dana` can run `systemctl restart chronyd` as root without a password. She cannot run any other command as root. `/etc/sudoers`
+      itself is not edited, and the sudoers configuration stays valid.
+    skills: [sudo]
+    hints:
+      - "`sudo -l -U dana` as root lists what sudo thinks dana may do. Is the rule there?"
+      - "`ls -l /etc/sudoers.d/`. The rule is written correctly, so look at the file itself, not its content."
+      - "sudo skips files whose names contain a `.`. Keep the content and the mode 0440, change the name."
+    checks:
+      - { type: sudo_privilege, user: dana, command: "/usr/bin/systemctl restart chronyd", allowed: true, nopasswd: true }
+      - { type: sudo_privilege, user: dana, command: "/usr/bin/cat /etc/shadow", allowed: false }
+      - { type: sudoers_valid }
+      - { type: command, run: "! grep -q dana /etc/sudoers", label: "/etc/sudoers itself was not edited" }
+diagnosis:
+  symptom: "Dana reports that she cannot work in /srv/teams/ops, cannot edit oncall.txt and that her sudo rule does nothing, although HR confirmed her access."
+  causes:
+    - A supplementary group list was replaced (`usermod -G` without `-a`), so one group was lost
+    - The team directory lost group write while keeping setgid
+    - A chmod after the ACL was set lowered the mask and capped her entry
+    - The sudoers drop-in has a dot in its name and is ignored
+    - A session that is older than the group change does not see the new group
+  inspect:
+    - { run: "id dana; getent group ops", look_for: "`ops` is missing from dana's groups and from the member list - it was replaced, not removed from the lab design" }
+    - { run: "su - dana -c 'touch /srv/teams/ops/x'; ls -ld /srv/teams/ops", look_for: "`drwxr-s---`: group has r-x but no w. After the group is fixed, the file is still refused for that reason" }
+    - { run: "getfacl /srv/teams/ops/oncall.txt", look_for: "`user:dana:rw-  #effective:r--` and `mask::r--`: the entry exists, the mask caps it" }
+    - { run: "sudo -l -U dana; ls -l /etc/sudoers.d", look_for: "no entry for dana in the first command; a file named `ops.conf` in the second" }
+  evidence: |
+    Nothing is "broken" in any single place: every command someone ran was valid. The group list was set instead of extended,
+    a `chmod 640` on a file with an ACL lowered its mask, the directory was narrowed from `2770` to `2750` (the `s` is still there,
+    so it *looks* right), and the sudo file parses but is skipped because of the dot in its name.
+  root_cause: |
+    Four independent causes in three areas: `usermod -G docs dana` (replaced the list), `chmod 750` style cleanup on the
+    directory, `chmod 640` on a file that carried an ACL, and a drop-in named `ops.conf`.
+  fix: |
+    ```bash
+    usermod -aG ops dana
+    chmod 2770 /srv/teams/ops
+    setfacl -m m::rw /srv/teams/ops/oncall.txt     # or chmod 660 on the file
+    mv /etc/sudoers.d/ops.conf /etc/sudoers.d/ops
+    ```
+  verify: |
+    `id dana`; `su - dana -c 'touch /srv/teams/ops/t && ls -l /srv/teams/ops/t && rm /srv/teams/ops/t'`;
+    `getfacl /srv/teams/ops/oncall.txt` (effective `rw-`); `sudo -l -U dana`; `visudo -c`.
+grading: { reboot: true, pass_score: 100 }
+solution: |
+  ```bash
+  su - dana -c 'id; touch /srv/teams/ops/x'      # groups=docs only; Permission denied
+  usermod -aG ops dana                           # -a keeps docs
+  id dana
+  ls -ld /srv/teams/ops                          # drwxr-s---: group cannot write
+  chmod 2770 /srv/teams/ops                      # the 2 keeps setgid
+  getfacl /srv/teams/ops/oncall.txt              # user:dana:rw-  #effective:r--
+  setfacl -m m::rw /srv/teams/ops/oncall.txt
+  sudo -l -U dana                                # nothing for dana
+  mv /etc/sudoers.d/ops.conf /etc/sudoers.d/ops
+  visudo -c
+  ```
+  - `usermod -G` replaces the supplementary list; `-aG` appends. Re-adding `ops` with `-aG` keeps `docs`.
+  - A directory needs `w` for the group to create files; setgid (the `2`) is what makes new files belong to `ops`.
+  - On a file with an ACL the group digit of `chmod` is the *mask*. `chmod 640` set it to `r--`, so dana's `rw-` entry became
+    `#effective:r--`. `setfacl -m m::rw` raises the mask without touching her entry.
+  - sudo ignores drop-ins whose name contains a `.` or ends in `~`, so a rule that parses cleanly can still grant nothing.
+
+  **When it goes wrong**
+
+  | What you see | Cause | Fix |
+  |---|---|---|
+  | `id dana` shows `ops` but her old shell still gets denied | the session is older than the change | log in again, or test with `su - dana -c` |
+  | `chmod 770` and new files get group `dana` | setgid was dropped from the directory | `chmod 2770` |
+  | `setfacl -b` makes dana's write work and the check fails | her entry was removed | `setfacl -m u:dana:rw` and set the mask |
+  | `sudo -l -U dana` is still empty | the new name still has a dot, or the mode is wrong | `ls -l /etc/sudoers.d` and `visudo -c` |
+  | `zed` can list the directory | someone used `chmod o+rx` or 777 | `chmod 2770` again |
+
+  **To start again**, use the lab's Reset button.
+
+  The grader cannot see *how* you fixed it: `chmod 660` on the file and `setfacl -m m::rw` both pass. It also cannot tell whether you
+  tested as dana before and after.
+tags: [troubleshooting, users, groups, permissions, acl, sudo, integration]

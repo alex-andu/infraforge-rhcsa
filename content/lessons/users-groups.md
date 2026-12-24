@@ -7,7 +7,7 @@ level: foundation
 summary: How Linux identifies users and groups, where accounts are stored, and how to create, modify and delete users and group memberships precisely.
 objectives: [USERS-01, USERS-03]
 skills: [users, groups]
-commands: [useradd, usermod, userdel, groupadd, gpasswd, id, getent, su]
+commands: [useradd, usermod, userdel, groupadd, groupmod, groupdel, gpasswd, id, getent, last, su]
 labs: [USR-01, USR-02, INT-09]
 terms: [uid, gid, primary-group, supplementary-group, user-private-group, gecos, system-account, nologin-shell, login-defs, shadow-file]
 related: [passwords-sudo, permissions]
@@ -139,6 +139,20 @@ home directory stays behind, owned by a UID that no longer has a name. Files the
 
 Groups are managed with [[cmd:groupadd]] (create, `-g` for a fixed GID), `groupmod` (rename with `-n`, change the GID
 with `-g`) and `groupdel`. A group cannot be deleted while it is some user's primary group.
+
+### Keeping groups tidy: the commands behind the names
+
+- `groupadd` **add**s a group, [[cmd:groupmod]] **mod**ifies one (`-n` new name, `-g` new GID) and [[cmd:groupdel]]
+  **del**etes it. They edit `/etc/group` and `/etc/gshadow`; none of them touches files.
+- A **GID** is what the filesystem stores. Renaming a group is therefore harmless, but changing its number or deleting it
+  leaves files owned by a bare number. `find / -xdev -nogroup` finds them; re-own them with `chgrp -R NEWGROUP PATH`.
+- `groupdel` refuses to remove a group that is still some user's **primary** group (`groupdel: cannot remove the primary group of user 'maria'`).
+- [[cmd:last]] reads the login history from `/var/log/wtmp` (who logged in, from where, for how long). `who` shows only
+  who is on *now*. Use `last USER` to check whether an account that should be retired was used recently.
+
+One `/etc/group` line, field by field: `ledger:x:3100:fiona,hana` is `NAME:PASSWORD-PLACEHOLDER:GID:SUPPLEMENTARY-MEMBERS`.
+The `x` means a group password, if any, would be in `/etc/gshadow`. Users whose *primary* group this is are not listed in the
+last field; their primary group comes from the fourth field of `/etc/passwd`.
 
 ## Visualize
 
