@@ -9,7 +9,7 @@ objectives: [SW-01, SW-02, DEPLOY-05]
 skills: [dnf]
 commands: [dnf, rpm, createrepo-c]
 labs: [SW-01, SW-03, SW-04, SW-05, SW-06]
-terms: [baseos-repo, appstream-repo, subscription, rhel, package-group, repodata]
+terms: [baseos-repo, appstream-repo, subscription, rhel, package-group, repodata, package, repository, dependency, gpg-key, nvra]
 related: [rhel-overview, flatpak, documentation]
 sources:
   - { title: "EX200 exam objectives (RHEL 10)", url: "https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam" }
@@ -140,6 +140,67 @@ run `createrepo_c` again and `dnf clean metadata`.
 starts with nine flag characters (`S` size, `5` checksum, `T` time, `U`/`G` owner/group, `M` mode) followed by `c`
 for a configuration file. Changed configuration files are normal; a changed binary under `/usr/bin` is not.
 `rpm -Va` verifies everything.
+
+### Reading a package name
+
+A full package name has four parts, **NVRA**: **N**ame, **V**ersion, **R**elease and **A**rchitecture.
+
+| Part | In `zsh-5.9-15.el10.x86_64` | Meaning |
+|---|---|---|
+| Name | `zsh` | What you type in `dnf install` |
+| Version | `5.9` | The version published by the software's authors (upstream) |
+| Release | `15.el10` | Distributor's rebuild counter; `el10` marks Enterprise Linux 10 |
+| Architecture | `x86_64` | CPU type; `noarch` means the files work on any CPU |
+
+`rpm -q zsh` prints the whole NVRA, which is how you tell two builds apart. A **dependency** is something a package
+needs: `dnf install` finds it in the enabled repositories and installs it in the same transaction, while `rpm -i`
+stops with a "Failed dependencies" error. The **GPG key** (GNU Privacy Guard) is the public key that proves a package
+came from its publisher; the `gpgkey` line tells dnf which key to check signatures against.
+
+### Worked example: undoing a mistake with dnf history
+
+Requirement: *an administrator installed `nmap` and `tree` in one command and now only `nmap` may stay.* Read the
+words first: "undo" is about a **transaction** (everything one dnf command did), not about a package.
+
+```console
+# dnf history
+ID | Command line            | Date and time    | Action(s) | Altered
+ 7 | install -y nmap tree    | 2026-12-24 10:12 | Install   |    4
+ 6 | install -y zsh          | 2026-12-23 16:40 | Install   |    1
+# dnf history info 7
+...
+Packages Altered:
+    Install  nmap-3:7.95-3.el10.x86_64      @lab-appstream
+    Install  nmap-ncat-3:7.95-3.el10.x86_64 @lab-appstream
+    Install  tree-2.1.0-7.el10.x86_64       @lab-baseos
+```
+
+(Illustrative output; the numbers will differ.) `Altered 4` is more than the two names typed because a dependency
+came along. `dnf history undo 7` would remove **all** of them - too much here - so the precise fix is
+`dnf remove -y tree`, then `rpm -q tree` ("package tree is not installed") and `rpm -q nmap` as proof. Use
+`history undo` when the whole transaction is wrong, and `history info N` first to see what it touched.
+
+### Reading `rpm -V`
+
+```console
+# echo "# local change" >> /etc/chrony.conf
+# rpm -V chrony
+S.5....T.  c /etc/chrony.conf
+```
+
+Nine flag positions then the file type. `S` size, `5` checksum and `T` modification time differ from the package;
+a dot means "same"; `c` marks a configuration file. A changed config file is normal, a changed file under `/usr/bin`
+is not. An empty output means every file matches.
+
+### Message, layer, first command
+
+| What you see | Layer | First command |
+|---|---|---|
+| `Status code: 404 ... repomd.xml` | Repository URL | `curl -I URL/repodata/repomd.xml`, fix `baseurl` |
+| `Public key ... is not installed` | Signature | `grep gpgkey /etc/yum.repos.d/*.repo`, `ls /etc/pki/rpm-gpg/` |
+| `Nothing provides X needed by Y` | Dependency | `dnf repolist --all`; is the repository holding X enabled? |
+| `No match for argument: X` | Package name | `dnf search X`, `dnf provides '*/X'` |
+| `Failed dependencies` with `rpm -i` | Wrong tool | `dnf install ./file.rpm` |
 
 ### Modules, versions and excludes
 

@@ -7,9 +7,9 @@ level: foundation
 summary: Find the processes that consume CPU and memory with ps and top, end them with the right signal using kill and pkill, and change scheduling priority with nice and renice.
 objectives: [RUN-04, RUN-05]
 skills: [processes]
-commands: [ps, top, pgrep, kill, nice, uptime, free]
-labs: [PROC-01, SYS-02]
-terms: [exit-status, tty]
+commands: [ps, top, pgrep, kill, nice, jobs, uptime, free]
+labs: [PROC-01, PROC-02, SYS-02]
+terms: [exit-status, tty, signal, niceness, zombie-process]
 related: [systemd-services, tuning, shell-basics]
 sources:
   - { title: "EX200 exam objectives (RHEL 10)", url: "https://www.redhat.com/en/services/training/ex200-red-hat-certified-system-administrator-rhcsa-exam" }
@@ -73,6 +73,48 @@ by user, `k` send a signal, `r` renice, `1` per-CPU view, `q` quit. `top -b -n 1
 
 Memory pressure shows in `free -h`: look at `available` rather than `free`, because Linux uses spare memory as cache.
 
+#### Reading the columns
+
+| Column | Short for | What it tells you |
+|---|---|---|
+| `PID` / `PPID` | process ID / parent process ID | the number you pass to `kill`; the PPID shows who started it (PID 1 is `systemd`) |
+| `USER` | owner | decides who may signal it; only the owner or root can |
+| `%CPU` | share of CPU time since the process started (`ps`) or in the last refresh (`top`) | `ps` averages over its whole life, so a freshly started hog can look small; `top` is the live value |
+| `RSS` / `VSZ` | resident set size / virtual size, in KiB | RSS is the RAM really used; VSZ is address space and is often huge without harm |
+| `NI` / `PR` | niceness / kernel priority | `NI` is the one you can change; `PR` is 20 + `NI` for normal processes |
+| `STAT` / `S` | state | see below |
+| `TTY` | terminal | `?` means no terminal: a daemon or a detached job |
+| `COMMAND` / `COMM` | program name (`COMM`) or name with arguments (`ps aux`, `ps -ef`) | `comm` is cut at 15 characters; use `pgrep -a` or `ps -ef` for the full line |
+
+The state letter: `R` running or runnable, `S` sleeping and waiting for an event (the normal state), `D` uninterruptible
+sleep (usually waiting for disk or NFS; `kill -9` has no effect until the I/O returns), `T` stopped (Ctrl+Z or
+SIGSTOP), `Z` zombie (finished, but its parent has not collected the exit status; there is nothing to kill, the parent
+must be fixed or ended). Extra letters in `ps` such as `s` (session leader), `+` (foreground group) or `<` (high
+priority) are decoration.
+
+#### A worked example: "the server is slow"
+
+The request: *"Find what slows servera down, free the CPU, but keep the batch job running at low priority."* Translate
+each word into a command:
+
+| Words in the request | Meaning | Command |
+|---|---|---|
+| "what slows it down" | the process with the highest %CPU | `ps -eo pid,user,ni,%cpu,comm --sort=-%cpu \| head -4` |
+| "free the CPU" | end that process | `pkill -x reportgen` (the name from the `COMM` column) |
+| "keep the batch job running" | do **not** signal it | leave PID of `batchjob` alone |
+| "at low priority" | raise its niceness while it runs | `renice -n 15 -p "$(pgrep -x batchjob)"` |
+
+Proof: `pgrep -x reportgen` prints nothing and returns 1; `ps -o pid,ni,comm -C batchjob` shows `NI 15`. If `NI` still
+shows 0, the PID was wrong (more than one instance?) - list with `pgrep -a batchjob` first.
+
+| What you see | Layer | First command |
+|---|---|---|
+| `kill: (2210) - No such process` | the PID is gone or was never yours | `pgrep -a NAME` |
+| `kill: (2210) - Operation not permitted` | another user's process | `sudo kill ...` or ask who owns it (`ps -o user= -p 2210`) |
+| `renice: failed to set priority ... Permission denied` | a normal user tried to lower the niceness | root, or only raise the value |
+| Process returns seconds after `kill` | a service supervises it | `systemctl stop UNIT`, not `kill` |
+| Process survives `kill` (SIGTERM) | it handles or ignores the signal, or is in state `D` | check `STAT`; `kill -9` only if not `D` |
+
 ### Signals
 
 A signal is a small notification to a process. The ones you will use:
@@ -118,6 +160,22 @@ The `NI` column of `ps -o pid,ni,comm` and `top` shows the value; `PRI` in top i
 A command followed by `&` runs in the background of your shell. `jobs` lists them, `fg %1` brings job 1 to the
 foreground, `Ctrl+Z` stops the foreground job and `bg` resumes it in the background. Background jobs receive SIGHUP
 when you log out; start long jobs with `nohup command &` or, better, as a systemd unit or a scheduled job.
+
+```console
+$ sleep 600 &                   # job 1, in the background
+[1] 4011
+$ sleep 900                     # job 2, in the foreground ...
+^Z                              # ... stopped with Ctrl+Z
+[2]+  Stopped                 sleep 900
+$ bg %2                         # resume it in the background
+$ jobs -l
+[1]- 4011 Running                 sleep 600 &
+[2]+ 4012 Running                 sleep 900 &
+$ fg %1                         # bring job 1 back; Ctrl+C would end it
+```
+
+`jobs` knows only the current shell. A job in another terminal, or one started before you logged in again, is found
+with `pgrep -a` (see [[cmd:jobs]] for the commands).
 
 ## Visualize
 
@@ -229,6 +287,10 @@ fix: "Stop and, if required, disable the unit: systemctl disable --now UNIT. Kil
 ## Lab
 
 Track down a runaway program, clean up a user's leftover processes, and re-prioritise two jobs.
+
+::lab[PROC-02]
+
+Then the assisted version, with less guidance:
 
 ::lab[PROC-01]
 

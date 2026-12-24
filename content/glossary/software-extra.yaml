@@ -15,3 +15,23 @@ terms:
     term: atd
     definition: The daemon that runs one-off jobs queued with at. Jobs queued while it is not running are never executed.
     see: [unit]
+  - id: package
+    term: Package (RPM)
+    definition: A single archive that holds the files of one piece of software plus its metadata - name, version, dependencies, install scripts and a signature. RPM is the format ("RPM Package Manager"); dnf and rpm are the tools that handle it.
+    see: [repodata, nvra]
+  - id: repository
+    term: Repository
+    definition: A location, reachable by URL or path, that holds packages together with an index (repodata) so dnf can search it and download from it. Each one is defined by a section in /etc/yum.repos.d/*.repo.
+    see: [repodata, baseos-repo, appstream-repo]
+  - id: dependency
+    term: Dependency
+    definition: Something a package needs in order to work - usually another package, a library or a file. dnf finds the dependencies in the enabled repositories and installs them in the same transaction; rpm -i does not.
+    see: [package]
+  - id: gpg-key
+    term: GPG key
+    definition: The public key that proves a package really comes from its publisher (GPG = GNU Privacy Guard). With gpgcheck=1, dnf verifies each package's signature against the key named in gpgkey and refuses the package if it does not match.
+    see: [repository]
+  - id: nvra
+    term: NVRA
+    definition: "The four parts of a full package name: Name, Version, Release, Architecture, as in tree-2.1.0-7.el10.x86_64. The release part usually ends with the distribution tag (el10)."
+    see: [package]

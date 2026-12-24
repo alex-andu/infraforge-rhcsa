@@ -8,7 +8,7 @@ summary: Understand how Flatpak complements RPM, add and inspect Flatpak remotes
 objectives: [SW-03, SW-04]
 skills: [flatpak]
 commands: [flatpak, dnf]
-labs: [SW-02]
+labs: [SW-02, SW-07]
 terms: [appstream-repo, subscription]
 related: [dnf-repositories, documentation]
 sources:
@@ -228,6 +228,10 @@ Configure the Flathub remote and install an application system-wide. (This lab n
 machines; your administrator enables it with `lab.internet`.)
 
 ::lab[SW-02]
+
+Practice with less guidance, including a repair and a removal by policy:
+
+::lab[SW-07]
 
 ## Quiz
 

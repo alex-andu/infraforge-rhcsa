@@ -132,6 +132,52 @@ has no password. [[cmd:visudo]] prevents this: `visudo -f /etc/sudoers.d/operato
 refuses to save it if it does not parse. If you create a drop-in with `echo` or a heredoc, validate immediately with
 `visudo -c`, and give the file mode 0440 as the sudoers documentation recommends.
 
+### Reading a sudoers line, field by field
+
+Take a rule that appears in many exam tasks and read it from left to right:
+
+```
+%support   ALL=(root)   NOPASSWD: /usr/bin/journalctl, /usr/bin/systemctl status *
+```
+
+| Piece | Meaning | Common slip |
+|---|---|---|
+| `%support` | The `%` marks a **group**. Without it `support` would mean a *user* of that name. | Forgetting `%`: the rule silently applies to nobody. |
+| `ALL` | The host field. On a single server it is always `ALL`. | Writing the host name here and later cloning the VM. |
+| `(root)` | The **run-as** field: sudo may become root. `(ALL)` means any user; `(ALL:ALL)` also any group. | Leaving it out when a command must run as another user. |
+| `NOPASSWD:` | A **tag**: the following commands need no password. The default tag is `PASSWD:`. | Putting `NOPASSWD:` before only the first command and expecting it to cover a second rule line. |
+| `/usr/bin/journalctl` | The command, always with its **full path** (find it with `command -v` or `rpm -ql`). With no arguments listed, **any** arguments are allowed. | Writing `journalctl` without the path: the file is parsed but the rule never matches. |
+| `/usr/bin/systemctl status *` | With arguments listed, only that argument pattern matches. | Assuming the `*` also covers `systemctl restart`: it does not, because `status` is part of the pattern. |
+
+A rule line may be split with a trailing backslash. Lines starting with `#` are comments, **except** `#includedir` and
+`#include`, which are directives. Rules are read top to bottom and the **last matching rule wins**, so a broad rule written
+after a narrow one overrides it.
+
+Larger files use *aliases* to avoid repeating lists. An alias name must be UPPERCASE:
+
+```
+Cmnd_Alias  WEBCTL = /usr/bin/systemctl restart httpd, /usr/bin/systemctl reload httpd
+User_Alias  WEBTEAM = alice, bob
+WEBTEAM     ALL=(root) NOPASSWD: WEBCTL
+Defaults:WEBTEAM    !requiretty
+```
+
+`Cmnd_Alias`, `User_Alias`, `Runas_Alias` and `Host_Alias` define a named list of commands, users, run-as users and hosts.
+`Defaults` changes sudo's behaviour (for everyone, or for one user with `Defaults:alice`). The `!requiretty` line is only
+an illustration of the syntax; whether it is needed on RHEL 10 is **not verified**.
+
+What sudo allows a user can be read back without trying each command: `sudo -l` as that user, or `sudo -l -U maria` as
+root.
+
+```
+$ sudo -l -U tessa
+User tessa may run the following commands on servera:
+    (root) NOPASSWD: /usr/bin/journalctl
+```
+
+The exact wording of that header is **to be verified on a RHEL 10 VM**. Test the *denied* side as well:
+`sudo -u tessa sudo -n cat /etc/shadow` must fail with a message that a password is required or that tessa may not run it.
+
 ### su versus sudo
 
 [[cmd:su]] starts a shell as another user and asks for **that user's** password (root never needs one). With `-` it is

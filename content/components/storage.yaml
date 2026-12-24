@@ -116,3 +116,27 @@ components:
       udevadm settle
     verify: |
       [ "$(blkid -p -s TYPE -o value {{disk}})" = xfs ]
+
+  - id: fstab-label-mismatch
+    kind: fault
+    volatile: true
+    title: fstab entry by a label that no file system carries
+    description: >
+      Unmounts an ext4 file system, changes its label to a different name (tune2fs -L) and rewrites its fstab entry to
+      `LABEL=<label>`, which no file system carries any more. `mount -a` fails with a "can't find LABEL" error and a
+      reboot would stop in emergency mode. The mount point directory stays in place.
+    params:
+      mountpoint: { type: path }
+      label: { type: name, description: Label written into fstab (no file system has it afterwards) }
+      wrong_label: { type: name, default: old-media, description: Label the file system really carries }
+    script: |
+      mp={{mountpoint}}
+      src=$(findmnt -n -o SOURCE "$mp") || { echo "$mp is not mounted" >&2; exit 1; }
+      umount "$mp"
+      tune2fs -L {{wrong_label}} "$src" >/dev/null
+      awk -v m="$mp" -v l="LABEL={{label}}" '$1 !~ /^#/ && $2==m {$1=l} {print}' /etc/fstab > /etc/fstab.new
+      cat /etc/fstab.new > /etc/fstab
+      rm -f /etc/fstab.new
+      systemctl daemon-reload
+    verify: |
+      ! blkid -L {{label}} >/dev/null 2>&1

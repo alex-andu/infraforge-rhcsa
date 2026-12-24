@@ -59,10 +59,7 @@ when the load average drops. Output is mailed to the user if local mail is confi
 
 A queued job belongs to the user who created it and runs with that user's rights. `atq` shows the user in the last
 column; root sees everybody's jobs, other users only their own. `atd` must be enabled (`systemctl enable --now atd`),
-otherwise jobs are queued but never run. Access is controlled by `/etc/at.allow` and `/etc/at.deny`: if `at.allow`
-exists only the listed users (and root) may use `at`; if it does not, everyone not listed in `at.deny` may. `cron`
-uses the same scheme with `/etc/cron.allow` and `/etc/cron.deny`. Whether an unlisted user's refusal message and the
-default files on RHEL 10 match this description: *needs real-VM verification*.
+otherwise jobs are queued but never run. Who may use `at` is decided by the access-control files described under *Access control* below.
 
 ### Recurring jobs with cron
 
@@ -101,7 +98,27 @@ using `date +%F` in a crontab.
 for `at`. If the allow file exists, only users listed in it may schedule jobs; otherwise everyone except those in the
 deny file may. Root is always allowed.
 
+| File exists | Who may schedule |
+|---|---|
+| `*.allow` | only the users listed in it (and root) |
+| no `*.allow`, `*.deny` exists | everyone except the users listed in `*.deny` |
+| neither | only root (the `at` documentation) - the default files shipped by RHEL 10, and the exact refusal message an unlisted user gets, *need real-VM verification* |
+
+The same rules apply to `crontab` (`/etc/cron.allow`, `/etc/cron.deny`) and to `at` (`/etc/at.allow`, `/etc/at.deny`). Test with `su - USER -c 'crontab -l'`.
+
 ### systemd timers
+
+The same job, once as a cron line and once as a timer, so that you can translate between them:
+
+| Wish | cron (`crontab -e`) | systemd timer |
+|---|---|---|
+| Every day at 02:30 | `30 2 * * * /usr/local/bin/backup.sh` | `OnCalendar=*-*-* 02:30:00` |
+| Weekdays at 08:00 | `0 8 * * 1-5 /usr/local/bin/report.sh` | `OnCalendar=Mon..Fri 08:00` |
+| Every 15 minutes | `*/15 * * * * /usr/local/bin/poll.sh` | `OnCalendar=*:0/15` |
+| Run a missed job after downtime | not possible (use anacron) | `Persistent=true` |
+| Where the output goes | mail or a redirect you write | the journal: `journalctl -u backup.service` |
+| Prove the schedule | `crontab -l`, `/var/log/cron` | `systemd-analyze calendar 'Mon..Fri 08:00'`, `systemctl list-timers` |
+
 
 A timer unit `NAME.timer` activates a unit - by default the service `NAME.service` - at times you define. Two files
 under `/etc/systemd/system/`:

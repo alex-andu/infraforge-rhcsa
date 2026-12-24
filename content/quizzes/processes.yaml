@@ -100,3 +100,44 @@ questions:
       - "If it is still there, send SIGKILL: kill -9 PID"
       - "Confirm it is gone: pgrep -a NAME"
     explanation: Measure, identify, ask politely, force only if needed, verify.
+
+  - id: pr-11
+    type: single
+    kind: scenario
+    level: intermediate
+    objectives: [RUN-04]
+    skills: [processes]
+    stem: |
+      You run `ps -eo pid,stat,comm | grep backup` and see `5120 D backup`. `kill -9 5120` changes nothing. What does the state tell you?
+    options:
+      - { id: a, text: "The process is a zombie and needs its parent to collect it.", why: "A zombie is shown as Z." }
+      - { id: b, text: "It is in uninterruptible sleep, usually waiting for disk or NFS I/O, so signals act only when the I/O returns.", correct: true, why: "State D ignores signals until the kernel call finishes; look at the storage or the mount." }
+      - { id: c, text: "It was stopped with Ctrl+Z.", why: "A stopped job is shown as T." }
+      - { id: d, text: "It is running normally on a CPU.", why: "That would be R." }
+    explanation: "Read STAT before escalating signals. D points at I/O (disk, NFS), Z at a parent that does not wait, T at a stop signal."
+
+  - id: pr-12
+    type: single
+    kind: scenario
+    level: foundation
+    objectives: [RUN-04]
+    skills: [processes]
+    stem: |
+      A task says the batch job must keep running after you close your SSH session. You typed `/usr/local/bin/batchjob 7200 &`. Why is that not enough?
+    options:
+      - { id: a, text: "`&` only changes the niceness.", why: "`&` puts the job in the background of the shell." }
+      - { id: b, text: "The shell sends SIGHUP to its jobs when the session closes; `nohup` (or a unit) prevents that.", correct: true, why: "A background job still belongs to the shell that started it." }
+      - { id: c, text: "Background jobs cannot use the network.", why: "They can." }
+      - { id: d, text: "`jobs` will delete it when you log out.", why: "`jobs` only lists." }
+    explanation: "`nohup COMMAND >/dev/null 2>&1 &` ignores SIGHUP; for anything permanent use a systemd unit or timer."
+
+  - id: pr-13
+    type: command
+    kind: command
+    level: foundation
+    objectives: [RUN-04]
+    skills: [processes]
+    stem: Print the PIDs of the processes whose name is exactly `indexer`.
+    answers: ['pgrep -x indexer', 'pidof indexer', 'pgrep -xl indexer', 'pgrep -x -l indexer', 'pgrep -xa indexer']
+    example: pgrep -x indexer
+    explanation: "`-x` matches the whole name, so `indexer-helper` is not included."
